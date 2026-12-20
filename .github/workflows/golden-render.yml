@@ -40,8 +40,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: ffmpeg
         run: ffmpeg -version && ffprobe -version
+      - name: Install Vulkan software driver
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - name: Render tests (frame-exact + determinism)
         run: cargo test -p freecuts-render -- --test-threads=1
+      - name: GPU compositor tests (blend modes)
+        run: cargo test -p freecuts-gpu
       # When the wgpu compositor lands, restore the backend matrix:
       #   backend: [vulkan, metal, dx12] across ubuntu/macos/windows runners,
       #   each compared against its golden clip at SSIM >= 0.995.

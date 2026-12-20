@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/freecuts-core", "crates/freecuts-ai", "crates/freecuts-render", "apps/cli"]
+members = ["crates/freecuts-core", "crates/freecuts-ai", "crates/freecuts-render", "crates/freecuts-gpu", "apps/cli"]
 
 [workspace.package]
 version = "0.2.0" # x-release-please-version

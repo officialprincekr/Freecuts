@@ -1,0 +1,13 @@
+[package]
+name = "freecuts-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "wgpu compositor for FreeCuts: blend modes, masks and GPU render targets."
+
+[dependencies]
+freecuts-core = { path = "../freecuts-core" }
+wgpu = { version = "31", default-features = false, features = ["vulkan", "wgsl"] }
+pollster = "1"
+bytemuck = { version = "1", features = ["derive"] }

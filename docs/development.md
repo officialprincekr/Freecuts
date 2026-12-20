@@ -40,3 +40,6 @@ cargo test --workspace
 - No `sudo`, no `/tmp`: use `$TMPDIR` on Termux.
 - FFmpeg is optional for the core and CLI; the render crate gates on it.
 - GPU backends are feature-flagged per platform with graceful degradation messages.
+- `freecuts-gpu` tests need a Vulkan adapter. On Termux install the software driver
+  (`apt-get install mesa-vulkan-icd-swrast`); on CI install `mesa-vulkan-drivers`.
+  Tests skip themselves when no adapter exists.
