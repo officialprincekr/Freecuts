@@ -166,6 +166,8 @@ pub enum Effect {
     Glitch { amount: f32 },
     Vhs { amount: f32 },
     Ripple { amount: f32 },
+    Bloom { amount: f32 },
+    Halation { amount: f32 },
 }
 
 impl Effect {
@@ -179,6 +181,8 @@ impl Effect {
             Effect::Glitch { .. } => 5,
             Effect::Vhs { .. } => 6,
             Effect::Ripple { .. } => 7,
+            Effect::Bloom { .. } => 8,
+            Effect::Halation { .. } => 9,
         }
     }
 
@@ -192,6 +196,8 @@ impl Effect {
             Effect::Glitch { amount } => amount,
             Effect::Vhs { amount } => amount,
             Effect::Ripple { amount } => amount,
+            Effect::Bloom { amount } => amount,
+            Effect::Halation { amount } => amount,
         }
     }
 
@@ -269,6 +275,19 @@ fn hash21(p: vec2<f32>, seed: u32) -> f32 {
     return f32(h & 0xffffu) / 65535.0;
 }
 
+fn glow(uv: vec2<f32>) -> vec3<f32> {
+    var acc = vec3<f32>(0.0);
+    for (var i = 1; i <= 4; i++) {
+        let o = f32(i) * 4.0 * p.texel.x;
+        let oy = f32(i) * 4.0 * p.texel.y;
+        acc += max(sample_top(uv + vec2<f32>(o, 0.0)) - vec3<f32>(0.6), vec3<f32>(0.0));
+        acc += max(sample_top(uv - vec2<f32>(o, 0.0)) - vec3<f32>(0.6), vec3<f32>(0.0));
+        acc += max(sample_top(uv + vec2<f32>(0.0, oy)) - vec3<f32>(0.6), vec3<f32>(0.0));
+        acc += max(sample_top(uv - vec2<f32>(0.0, oy)) - vec3<f32>(0.6), vec3<f32>(0.0));
+    }
+    return acc * 0.25;
+}
+
 fn apply_effect(uv: vec2<f32>) -> vec3<f32> {
     var c = sample_top(uv);
     switch p.effect_kind {
@@ -308,6 +327,16 @@ fn apply_effect(uv: vec2<f32>) -> vec3<f32> {
             let chroma = vec2<f32>(p.texel.x * 4.0 * p.amount, 0.0);
             let scan = 0.9 + 0.1 * sin(uv.y * 800.0);
             c = vec3<f32>(sample_top(uv2 + chroma).r, sample_top(uv2).g, sample_top(uv2 - chroma).b) * scan;
+        }
+        case 8u: {
+            // Bloom: ring-sampled glow from bright areas.
+            let acc = glow(uv);
+            c = c + acc * p.amount;
+        }
+        case 9u: {
+            // Halation: warm-tinted glow, like light bleeding through film.
+            let acc = glow(uv);
+            c = c + acc * p.amount * vec3<f32>(1.0, 0.55, 0.25);
         }
         case 7u: {
             // Ripple: radial sinusoidal warp.
@@ -1532,6 +1561,71 @@ mod tests {
         assert_eq!(luma([0, 0, 0, 255]), 0);
         // Pure green is the brightest primary in Rec.601.
         assert!(luma([0, 255, 0, 255]) > luma([255, 0, 0, 255]));
+    }
+    #[test]
+    fn bloom_spreads_brightness_into_dark_neighbours() {
+        let Some(g) = ctx() else { return };
+        let img = step_image(W, H); // dark 64 | bright 192
+        let plain =
+            g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, Effect::None, W, H);
+        let bloom = g.composite_image(
+            Rgba::BLACK,
+            &img,
+            BlendMode::Normal,
+            None,
+            Effect::Bloom { amount: 1.0 },
+            W,
+            H,
+        );
+        // Dark pixel just left of the bright half gains light...
+        let i = (8 * W + 6) as usize;
+        assert!(bloom[i][0] > plain[i][0], "bloom should bleed: {:?} vs {:?}", bloom[i], plain[i]);
+        // ...and the glow falls off with distance from the bright region.
+        let near = (8 * W + 6) as usize;
+        let far = (8 * W) as usize;
+        let near_gain = bloom[near][0] as i32 - plain[near][0] as i32;
+        let far_gain = bloom[far][0] as i32 - plain[far][0] as i32;
+        assert!(near_gain > far_gain, "near {near_gain} should exceed far {far_gain}");
+    }
+
+    #[test]
+    fn halation_is_warm_and_deterministic() {
+        let Some(g) = ctx() else { return };
+        let img = step_image(W, H);
+        let run = || {
+            g.composite_image(
+                Rgba::BLACK,
+                &img,
+                BlendMode::Normal,
+                None,
+                Effect::Halation { amount: 1.0 },
+                W,
+                H,
+            )
+        };
+        let a = run();
+        assert_eq!(a, run());
+        let i = (8 * W + 6) as usize;
+        // Warm tint: red bleeds more than blue.
+        assert!(a[i][0] > a[i][2], "halation should be warm: {:?}", a[i]);
+    }
+
+    #[test]
+    fn bloom_zero_amount_is_identity() {
+        let Some(g) = ctx() else { return };
+        let img = step_image(W, H);
+        let plain =
+            g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, Effect::None, W, H);
+        let out = g.composite_image(
+            Rgba::BLACK,
+            &img,
+            BlendMode::Normal,
+            None,
+            Effect::Bloom { amount: 0.0 },
+            W,
+            H,
+        );
+        assert_eq!(out, plain);
     }
 }
 
