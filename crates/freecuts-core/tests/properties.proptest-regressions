@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5e90a43539abc85a710da542f8b4a338a7d34fb9e5f287535eaacada293629f1 # shrinks to ops = [Insert { track: 0, name: 0, start: 0, dur: 1 }]
+cc 6e635e6277bde30b80d898a5825ac1917fdfa3790ce48ab8a70ce4497038e601 # shrinks to ops = [Insert { track: 0, name: 0, start: 0, dur: 11 }, Insert { track: 0, name: 0, start: 0, dur: 1 }, Split { track: 0, idx: 0, at: 1 }]

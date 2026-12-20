@@ -46,6 +46,8 @@ pub struct InsertClipCmd {
     duration: Frame,
     source_in: Frame,
     inserted: Option<Clip>,
+    /// Allocated once and reused on redo so later commands' ids stay valid.
+    allocated_id: Option<ClipId>,
 }
 
 impl InsertClipCmd {
@@ -57,6 +59,7 @@ impl InsertClipCmd {
             duration,
             source_in: Frame::ZERO,
             inserted: None,
+            allocated_id: None,
         }
     }
 
@@ -72,7 +75,14 @@ impl Command for InsertClipCmd {
         check_start(self.start)?;
         check_duration(self.duration)?;
         check_source_in(self.source_in)?;
-        let id = ClipId(tl.alloc_id());
+        let id = match self.allocated_id {
+            Some(id) => id,
+            None => {
+                let id = ClipId(tl.alloc_id());
+                self.allocated_id = Some(id);
+                id
+            }
+        };
         let track = tl.require_track_mut(self.track)?;
         track.check_free(self.start, self.duration, None)?;
         let clip = Clip::new(id, self.name.clone(), self.start, self.duration, self.source_in);
@@ -267,18 +277,34 @@ pub struct SplitClipCmd {
     at: Frame,
     right: Option<Clip>,
     prev_left_source_in: Option<Frame>,
+    /// Allocated once and reused on redo so later commands' ids stay valid.
+    allocated_right_id: Option<ClipId>,
 }
 
 impl SplitClipCmd {
     pub fn new(track: TrackId, clip: ClipId, at: Frame) -> Self {
-        SplitClipCmd { track, clip, at, right: None, prev_left_source_in: None }
+        SplitClipCmd {
+            track,
+            clip,
+            at,
+            right: None,
+            prev_left_source_in: None,
+            allocated_right_id: None,
+        }
     }
 }
 
 impl Command for SplitClipCmd {
     fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
         require_unlocked(tl, self.track)?;
-        let new_id = ClipId(tl.alloc_id());
+        let new_id = match self.allocated_right_id {
+            Some(id) => id,
+            None => {
+                let id = ClipId(tl.alloc_id());
+                self.allocated_right_id = Some(id);
+                id
+            }
+        };
         let track = tl.require_track_mut(self.track)?;
         let clip =
             track.clip_mut(self.clip).ok_or(DomainError::ClipNotFound { clip: self.clip })?;
@@ -492,17 +518,25 @@ pub struct AddTrackCmd {
     kind: TrackKind,
     name: String,
     added: Option<TrackId>,
+    allocated_id: Option<TrackId>,
 }
 
 impl AddTrackCmd {
     pub fn new(kind: TrackKind, name: impl Into<String>) -> Self {
-        AddTrackCmd { kind, name: name.into(), added: None }
+        AddTrackCmd { kind, name: name.into(), added: None, allocated_id: None }
     }
 }
 
 impl Command for AddTrackCmd {
     fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
-        let id = TrackId(tl.alloc_id());
+        let id = match self.allocated_id {
+            Some(id) => id,
+            None => {
+                let id = TrackId(tl.alloc_id());
+                self.allocated_id = Some(id);
+                id
+            }
+        };
         tl.tracks.push(crate::model::Track::new(id, self.kind, self.name.clone()));
         self.added = Some(id);
         Ok(())
