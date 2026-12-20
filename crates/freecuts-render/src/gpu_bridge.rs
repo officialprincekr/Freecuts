@@ -179,4 +179,61 @@ mod tests {
         assert_eq!(probe_frames(&path).unwrap(), 12);
         let _ = std::fs::remove_file(&path);
     }
+    #[test]
+    fn tracked_bbox_drives_the_mask_per_frame() {
+        use freecuts_core::attachments::{
+            MotionTrackAttachment, MotionTrackTarget, MotionTrackerKind, TrackedBbox,
+        };
+
+        let Some(g) = gpu() else { return };
+        let att = MotionTrackAttachment {
+            target_id: 1,
+            tracker: MotionTrackerKind::NccFallback,
+            target: MotionTrackTarget::Clip,
+            keyframes: vec![
+                TrackedBbox {
+                    frame: Frame(0),
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.5,
+                    height: 1.0,
+                    confidence: 1.0,
+                },
+                TrackedBbox {
+                    frame: Frame(10),
+                    x: 0.5,
+                    y: 0.0,
+                    width: 0.5,
+                    height: 1.0,
+                    confidence: 1.0,
+                },
+            ],
+            attach_position: true,
+            attach_scale: false,
+            attach_rotation: false,
+        };
+        let white = vec![[255u8, 255, 255, 255]; 16 * 16];
+        let composite_at = |frame: Frame| {
+            let bb = att.bbox_at(frame).unwrap();
+            let mask = freecuts_gpu::Mask::rect(bb.x, bb.y, bb.x + bb.width, bb.y + bb.height);
+            g.composite_layer(
+                Rgba::new(1.0, 0.0, 0.0, 1.0),
+                &white,
+                freecuts_gpu::LayerOptions { mask: Some(mask), ..Default::default() },
+                16,
+                16,
+            )
+        };
+        // Frame 0: mask on the left half.
+        let f0 = composite_at(Frame(0));
+        assert_eq!(f0[8 * 16 + 2][0], 255);
+        assert_eq!(f0[8 * 16 + 13], [255, 0, 0, 255]);
+        // Frame 10: mask on the right half.
+        let f10 = composite_at(Frame(10));
+        assert_eq!(f10[8 * 16 + 2], [255, 0, 0, 255]);
+        assert_eq!(f10[8 * 16 + 13][0], 255);
+        // Frame 5: halfway, the mask edge sits near the middle.
+        let f5 = composite_at(Frame(5));
+        assert!(f5[8 * 16 + 7][0] > 0, "mid-frame mask should cover x=7");
+    }
 }

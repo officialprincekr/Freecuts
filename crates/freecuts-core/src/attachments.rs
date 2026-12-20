@@ -298,6 +298,36 @@ pub struct MotionTrackAttachment {
 }
 
 impl MotionTrackAttachment {
+    /// Interpolated tracked bbox at `frame`: linear between keyframes,
+    /// clamped before the first and after the last. `None` with no keyframes.
+    ///
+    /// This is what drives a tracking-driven mask or a tracked-attach
+    /// position/scale: the mask rect at a frame is just this bbox.
+    pub fn bbox_at(&self, frame: Frame) -> Option<TrackedBbox> {
+        let first = self.keyframes.first()?;
+        if frame <= first.frame {
+            return Some(*first);
+        }
+        let last = self.keyframes.last()?;
+        if frame >= last.frame {
+            return Some(*last);
+        }
+        let i = self.keyframes.partition_point(|k| k.frame <= frame) - 1;
+        let a = &self.keyframes[i];
+        let b = &self.keyframes[i + 1];
+        let span = (b.frame - a.frame).as_i64() as f32;
+        let t = ((frame - a.frame).as_i64() as f32 / span).clamp(0.0, 1.0);
+        let lerp = |x: f32, y: f32| x + (y - x) * t;
+        Some(TrackedBbox {
+            frame,
+            x: lerp(a.x, b.x),
+            y: lerp(a.y, b.y),
+            width: lerp(a.width, b.width),
+            height: lerp(a.height, b.height),
+            confidence: lerp(a.confidence, b.confidence),
+        })
+    }
+
     pub fn validate(&self) -> Result<(), DomainError> {
         if self.keyframes.is_empty() {
             return Err(DomainError::OutOfBounds {
@@ -1470,5 +1500,59 @@ mod tests {
             h.execute(Box::new(SetTrackMuteCmd::new(track, false)), &mut tl),
             Err(DomainError::TrackLocked { .. })
         ));
+    }
+    #[test]
+    fn bbox_at_interpolates_and_clamps() {
+        let att = MotionTrackAttachment {
+            target_id: 1,
+            tracker: MotionTrackerKind::NccFallback,
+            target: MotionTrackTarget::Clip,
+            keyframes: vec![
+                TrackedBbox {
+                    frame: Frame(0),
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.2,
+                    height: 0.2,
+                    confidence: 1.0,
+                },
+                TrackedBbox {
+                    frame: Frame(10),
+                    x: 0.8,
+                    y: 0.4,
+                    width: 0.2,
+                    height: 0.2,
+                    confidence: 0.5,
+                },
+            ],
+            attach_position: true,
+            attach_scale: false,
+            attach_rotation: false,
+        };
+        // Clamped at both ends.
+        assert_eq!(att.bbox_at(Frame(0)).unwrap().x, 0.0);
+        assert_eq!(att.bbox_at(Frame(-5)).unwrap().x, 0.0);
+        assert_eq!(att.bbox_at(Frame(10)).unwrap().x, 0.8);
+        assert_eq!(att.bbox_at(Frame(99)).unwrap().x, 0.8);
+        // Linear in between.
+        let mid = att.bbox_at(Frame(5)).unwrap();
+        assert!((mid.x - 0.4).abs() < 1e-6);
+        assert!((mid.y - 0.2).abs() < 1e-6);
+        assert!((mid.confidence - 0.75).abs() < 1e-6);
+        assert_eq!(mid.frame, Frame(5));
+    }
+
+    #[test]
+    fn bbox_at_without_keyframes_is_none() {
+        let att = MotionTrackAttachment {
+            target_id: 1,
+            tracker: MotionTrackerKind::NccFallback,
+            target: MotionTrackTarget::Clip,
+            keyframes: vec![],
+            attach_position: true,
+            attach_scale: false,
+            attach_rotation: false,
+        };
+        assert!(att.bbox_at(Frame(0)).is_none());
     }
 }
