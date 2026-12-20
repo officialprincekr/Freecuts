@@ -579,6 +579,114 @@ impl Command for SetTrackLockCmd {
     }
 }
 
+// === Keyframes ===
+
+/// Sets (or replaces) a keyframe on a clip property. Undo restores the prior key.
+#[derive(Debug)]
+pub struct SetKeyframeCmd {
+    track: TrackId,
+    clip: ClipId,
+    property: String,
+    key: crate::keyframe::Keyframe,
+    old: Option<Option<crate::keyframe::Keyframe>>,
+}
+
+impl SetKeyframeCmd {
+    pub fn new(
+        track: TrackId,
+        clip: ClipId,
+        property: impl Into<String>,
+        key: crate::keyframe::Keyframe,
+    ) -> Self {
+        SetKeyframeCmd { track, clip, property: property.into(), key, old: None }
+    }
+}
+
+impl Command for SetKeyframeCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        require_unlocked(tl, self.track)?;
+        let track = tl.require_track_mut(self.track)?;
+        let clip =
+            track.clip_mut(self.clip).ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        let curve = clip.animations.curve_mut(&self.property);
+        self.old = Some(curve.key_at(self.key.frame));
+        curve.insert(self.key);
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let old = self
+            .old
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "keyframe undo without apply".into() })?;
+        let track = tl.require_track_mut(self.track)?;
+        let clip =
+            track.clip_mut(self.clip).ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        let curve = clip.animations.curve_mut(&self.property);
+        match old {
+            Some(prev) => {
+                curve.insert(prev);
+            }
+            None => {
+                curve.remove(self.key.frame);
+            }
+        }
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Set keyframe"
+    }
+}
+
+/// Removes a keyframe from a clip property. Undo re-inserts it.
+#[derive(Debug)]
+pub struct RemoveKeyframeCmd {
+    track: TrackId,
+    clip: ClipId,
+    property: String,
+    frame: Frame,
+    removed: Option<crate::keyframe::Keyframe>,
+}
+
+impl RemoveKeyframeCmd {
+    pub fn new(track: TrackId, clip: ClipId, property: impl Into<String>, frame: Frame) -> Self {
+        RemoveKeyframeCmd { track, clip, property: property.into(), frame, removed: None }
+    }
+}
+
+impl Command for RemoveKeyframeCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        require_unlocked(tl, self.track)?;
+        let track = tl.require_track_mut(self.track)?;
+        let clip =
+            track.clip_mut(self.clip).ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        let curve = clip.animations.curve_mut(&self.property);
+        self.removed = Some(
+            curve
+                .remove(self.frame)
+                .ok_or(DomainError::InvalidTime { msg: "no keyframe at this frame".into() })?,
+        );
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let key = self
+            .removed
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "keyframe undo without apply".into() })?;
+        let track = tl.require_track_mut(self.track)?;
+        let clip =
+            track.clip_mut(self.clip).ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        clip.animations.curve_mut(&self.property).insert(key);
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Remove keyframe"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -850,5 +958,70 @@ mod tests {
         // the semantic state: tracks and markers.
         assert_eq!(tl.tracks, initial.tracks);
         assert_eq!(tl.markers, initial.markers);
+    }
+    #[test]
+    fn keyframe_set_and_undo_restores_previous() {
+        let (mut tl, track) = setup();
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        let id = tl.track(track).unwrap().clips[0].id;
+        let k1 =
+            crate::keyframe::Keyframe::new(Frame(10), 0.5, crate::keyframe::Interpolation::Linear);
+        h.execute(Box::new(SetKeyframeCmd::new(track, id, "opacity", k1)), &mut tl).unwrap();
+        assert_eq!(
+            tl.track(track).unwrap().clip(id).unwrap().animations.value_at("opacity", Frame(10)),
+            Some(0.5)
+        );
+
+        let k2 =
+            crate::keyframe::Keyframe::new(Frame(10), 0.9, crate::keyframe::Interpolation::Hold);
+        h.execute(Box::new(SetKeyframeCmd::new(track, id, "opacity", k2)), &mut tl).unwrap();
+        assert_eq!(
+            tl.track(track).unwrap().clip(id).unwrap().animations.value_at("opacity", Frame(10)),
+            Some(0.9)
+        );
+
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(
+            tl.track(track).unwrap().clip(id).unwrap().animations.value_at("opacity", Frame(10)),
+            Some(0.5)
+        );
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(
+            tl.track(track).unwrap().clip(id).unwrap().animations.value_at("opacity", Frame(10)),
+            None
+        );
+    }
+
+    #[test]
+    fn keyframe_remove_and_undo() {
+        let (mut tl, track) = setup();
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        let id = tl.track(track).unwrap().clips[0].id;
+        let k = crate::keyframe::Keyframe::new(Frame(5), 1.0, crate::keyframe::Interpolation::Hold);
+        h.execute(Box::new(SetKeyframeCmd::new(track, id, "scale", k)), &mut tl).unwrap();
+        h.execute(Box::new(RemoveKeyframeCmd::new(track, id, "scale", Frame(5))), &mut tl).unwrap();
+        assert_eq!(
+            tl.track(track).unwrap().clip(id).unwrap().animations.value_at("scale", Frame(5)),
+            None
+        );
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(
+            tl.track(track).unwrap().clip(id).unwrap().animations.value_at("scale", Frame(5)),
+            Some(1.0)
+        );
+    }
+
+    #[test]
+    fn keyframe_remove_missing_is_an_error() {
+        let (mut tl, track) = setup();
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        let id = tl.track(track).unwrap().clips[0].id;
+        let err = h
+            .execute(Box::new(RemoveKeyframeCmd::new(track, id, "opacity", Frame(1))), &mut tl)
+            .unwrap_err();
+        assert!(matches!(err, DomainError::InvalidTime { .. }));
     }
 }

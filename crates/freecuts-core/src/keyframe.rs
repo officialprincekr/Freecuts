@@ -79,6 +79,11 @@ impl Curve {
         }
     }
 
+    /// Returns the key at exactly `frame`.
+    pub fn key_at(&self, frame: Frame) -> Option<Keyframe> {
+        self.keys.binary_search_by_key(&frame, |k| k.frame).ok().map(|i| self.keys[i])
+    }
+
     /// Removes the key at `frame`, returning it if present.
     pub fn remove(&mut self, frame: Frame) -> Option<Keyframe> {
         let i = self.keys.binary_search_by_key(&frame, |k| k.frame).ok()?;
@@ -240,6 +245,14 @@ mod tests {
         let frames: Vec<i64> = c.keys().iter().map(|k| k.frame.0).collect();
         assert_eq!(frames, vec![10, 20]);
         assert_eq!(c.keys()[0].value, 9.0);
+    }
+
+    #[test]
+    fn key_at_reads_exact_frame() {
+        let mut c = Curve::new();
+        c.insert(Keyframe::new(Frame(10), 1.5, Interpolation::Hold));
+        assert_eq!(c.key_at(Frame(10)), Some(Keyframe::new(Frame(10), 1.5, Interpolation::Hold)));
+        assert_eq!(c.key_at(Frame(11)), None);
     }
 
     #[test]

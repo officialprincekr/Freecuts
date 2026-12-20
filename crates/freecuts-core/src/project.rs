@@ -248,7 +248,7 @@ mod tests {
     #[test]
     fn atomic_save_leaves_no_temp_file() {
         let dir = std::env::temp_dir();
-        let path = dir.join(format!("freecuts-atomic-{}.fctsproj", std::process::id()));
+        let path = dir.join(format!("freecuts-atomic-nested-{}.fctsproj", std::process::id()));
         let p = sample_project();
         p.save_atomic(&path).unwrap();
         assert!(path.exists());
@@ -302,6 +302,52 @@ mod tests {
         journal.compact().unwrap();
         let lines = std::fs::read_to_string(&path).unwrap().lines().count();
         assert_eq!(lines, 1);
+        let _ = std::fs::remove_file(&path);
+    }
+    #[test]
+    fn atomic_save_replaces_and_leaves_no_tmp() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("freecuts-atomic-replace-{}.fctsproj", std::process::id()));
+        let tmp = path.with_extension("fctsproj.tmp");
+        let p = sample_project();
+        p.save_atomic(&path).unwrap();
+        let back = Project::load(&path).unwrap();
+        assert_eq!(p, back);
+        assert!(!tmp.exists());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn journal_replays_last_snapshot() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("freecuts-journal-{}.log", std::process::id()));
+        let journal = Journal::new(&path);
+        let p1 = sample_project();
+        journal.append(&p1).unwrap();
+        let mut tl = p1.timeline.clone();
+        let track = tl.add_track(crate::model::TrackKind::Audio, "A1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "music", Frame(0), Frame(400))), &mut tl)
+            .unwrap();
+        let p2 = Project::new("demo", tl);
+        journal.append(&p2).unwrap();
+        assert_eq!(journal.latest().unwrap(), Some(p2.clone()));
+        journal.compact().unwrap();
+        assert_eq!(journal.latest().unwrap(), Some(p2));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn journal_ignores_torn_final_line() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("freecuts-torn-{}.log", std::process::id()));
+        let journal = Journal::new(&path);
+        let p = sample_project();
+        journal.append(&p).unwrap();
+        // Simulate a crash mid-write: half a JSON line at the end.
+        let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        std::io::Write::write_all(&mut f, b"{\"schema_version\": 1, \"name\": \"tor").unwrap();
+        assert_eq!(journal.latest().unwrap(), Some(p));
         let _ = std::fs::remove_file(&path);
     }
 }

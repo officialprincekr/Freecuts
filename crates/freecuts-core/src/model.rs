@@ -2,7 +2,7 @@
 
 use crate::error::DomainError;
 use crate::keyframe::Animations;
-use crate::time::{Fps, Frame, Rational};
+use crate::time::{Fps, Frame};
 use serde::{Deserialize, Serialize};
 
 /// Stable identity for a clip. Never reused within a project.
@@ -315,15 +315,12 @@ impl Timeline {
     ) -> Result<(), DomainError> {
         for track in &self.tracks {
             for clip in &track.clips {
-                if let ClipSource::Sequence(sid) = clip.source {
-                    if self.sequence(sid).is_none() {
-                        return Err(DomainError::InvalidTime {
-                            msg: format!(
-                                "clip {} references missing sequence {}",
-                                clip.id.0, sid.0
-                            ),
-                        });
-                    }
+                if let ClipSource::Sequence(sid) = clip.source
+                    && self.sequence(sid).is_none()
+                {
+                    return Err(DomainError::InvalidTime {
+                        msg: format!("clip {} references missing sequence {}", clip.id.0, sid.0),
+                    });
                 }
             }
         }
