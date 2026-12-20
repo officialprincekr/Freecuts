@@ -67,14 +67,7 @@ impl Command for InsertClipCmd {
         let id = ClipId(tl.alloc_id());
         let track = tl.require_track_mut(self.track)?;
         track.check_free(self.start, self.duration, None)?;
-        let clip = Clip {
-            id,
-            name: self.name.clone(),
-            start: self.start,
-            duration: self.duration,
-            source_in: self.source_in,
-            animations: crate::keyframe::Animations::default(),
-        };
+        let clip = Clip::new(id, self.name.clone(), self.start, self.duration, self.source_in);
         track.clips.push(clip.clone());
         track.sort();
         self.inserted = Some(clip);
@@ -287,14 +280,17 @@ impl Command for SplitClipCmd {
         }
         let left_duration = self.at - clip.start;
         let right_duration = clip.end() - self.at;
-        let right = Clip {
-            id: new_id,
-            name: format!("{} (split)", clip.name),
-            start: self.at,
-            duration: right_duration,
-            source_in: clip.source_in + left_duration,
-            animations: crate::keyframe::Animations::default(),
-        };
+        let mut right = Clip::new(
+            new_id,
+            format!("{} (split)", clip.name),
+            self.at,
+            right_duration,
+            clip.source_in + left_duration,
+        );
+        right.reversed = clip.reversed;
+        right.speed_milli = clip.speed_milli;
+        right.freeze_frame = clip.freeze_frame;
+        right.group_id = clip.group_id;
         clip.duration = left_duration;
         track.clips.push(right.clone());
         track.sort();

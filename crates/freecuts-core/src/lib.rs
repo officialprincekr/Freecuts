@@ -9,6 +9,7 @@
 
 pub mod command;
 pub mod commands;
+pub mod editing;
 pub mod error;
 pub mod keyframe;
 pub mod model;
@@ -20,8 +21,15 @@ pub use commands::{
     AddMarkerCmd, AddTrackCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveMarkerCmd,
     RemoveTrackCmd, RippleDeleteCmd, SetTrackLockCmd, SplitClipCmd, TrimClipCmd,
 };
+pub use editing::{
+    GroupClipsCmd, NudgeClipCmd, OverwriteClipCmd, RollTrimCmd, SetClipReverseCmd, SetClipSpeedCmd,
+    SetFreezeFrameCmd, SlideTrimCmd, SlipTrimCmd, UngroupClipsCmd,
+};
 pub use error::DomainError;
 pub use keyframe::{Animations, Curve, Interpolation, Keyframe};
-pub use model::{Clip, ClipId, Marker, Timeline, Track, TrackId, TrackKind};
+pub use model::{
+    Clip, ClipId, DEFAULT_SPEED_MILLI, MAX_SPEED_MILLI, MIN_SPEED_MILLI, Marker, Timeline, Track,
+    TrackId, TrackKind,
+};
 pub use project::{CURRENT_SCHEMA, Journal, Project};
 pub use time::{Fps, Frame, Rational, Timestamp};

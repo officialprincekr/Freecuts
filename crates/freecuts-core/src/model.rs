@@ -23,6 +23,14 @@ pub enum TrackKind {
     Effect,
 }
 
+pub const DEFAULT_SPEED_MILLI: u32 = 1000;
+pub const MIN_SPEED_MILLI: u32 = 100; // 0.1x
+pub const MAX_SPEED_MILLI: u32 = 100_000; // 100x
+
+fn default_speed_milli() -> u32 {
+    DEFAULT_SPEED_MILLI
+}
+
 /// A clip on a track: integer start/duration at project fps, plus source range.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
@@ -37,9 +45,42 @@ pub struct Clip {
     /// Animated properties (opacity, scale, ...), keyed by property name.
     #[serde(default)]
     pub animations: Animations,
+    /// Reverse playback direction.
+    #[serde(default)]
+    pub reversed: bool,
+    /// Playback speed in milli-multiples (1000 = 1.0x, range 100..=100_000).
+    #[serde(default = "default_speed_milli")]
+    pub speed_milli: u32,
+    /// If set, holds playback on this source frame (freeze frame / frame hold).
+    #[serde(default)]
+    pub freeze_frame: Option<Frame>,
+    /// Optional group identifier so grouped clips can be manipulated together.
+    #[serde(default)]
+    pub group_id: Option<u64>,
 }
 
 impl Clip {
+    pub fn new(
+        id: ClipId,
+        name: impl Into<String>,
+        start: Frame,
+        duration: Frame,
+        source_in: Frame,
+    ) -> Self {
+        Clip {
+            id,
+            name: name.into(),
+            start,
+            duration,
+            source_in,
+            animations: Animations::default(),
+            reversed: false,
+            speed_milli: DEFAULT_SPEED_MILLI,
+            freeze_frame: None,
+            group_id: None,
+        }
+    }
+
     pub fn end(&self) -> Frame {
         self.start + self.duration
     }
@@ -170,6 +211,36 @@ impl Timeline {
         None
     }
 
+    /// Sorted, deduplicated cut points (clip start/end frames) across all tracks.
+    pub fn cut_points(&self) -> Vec<Frame> {
+        let mut pts: Vec<Frame> = self
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .flat_map(|c| [c.start, c.end()])
+            .collect();
+        pts.sort();
+        pts.dedup();
+        pts
+    }
+
+    /// Next cut point strictly after `after` (jump-to-cut navigation).
+    pub fn next_cut(&self, after: Frame) -> Option<Frame> {
+        self.cut_points().into_iter().find(|&p| p > after)
+    }
+
+    /// Previous cut point strictly before `before` (jump-to-cut navigation).
+    pub fn prev_cut(&self, before: Frame) -> Option<Frame> {
+        self.cut_points().into_iter().rev().find(|&p| p < before)
+    }
+
+    /// Steps the playhead by `delta` integer frames, clamped to `[0, duration]`.
+    pub fn frame_step(&self, current: Frame, delta: i64) -> Frame {
+        let max = self.duration().as_i64();
+        let next = current.as_i64().saturating_add(delta).clamp(0, max);
+        Frame(next)
+    }
+
     /// Highest end frame across all clips, or zero on an empty timeline.
     pub fn duration(&self) -> Frame {
         self.tracks
@@ -243,14 +314,7 @@ mod tests {
 
     #[test]
     fn overlap_is_half_open() {
-        let clip = Clip {
-            id: ClipId(1),
-            name: "a".into(),
-            start: Frame(10),
-            duration: Frame(20),
-            source_in: Frame::ZERO,
-            animations: crate::keyframe::Animations::default(),
-        };
+        let clip = Clip::new(ClipId(1), "a", Frame(10), Frame(20), Frame::ZERO);
         // [10, 30): touching at 30 is fine, at 29 overlaps
         assert!(!clip.overlaps(Frame(30), Frame(10)));
         assert!(clip.overlaps(Frame(29), Frame(10)));
@@ -263,22 +327,8 @@ mod tests {
         let mut tl = timeline();
         let t = tl.add_track(TrackKind::Video, "V1");
         let track = tl.track_mut(t).unwrap();
-        track.clips.push(Clip {
-            id: ClipId(2),
-            name: "late".into(),
-            start: Frame(100),
-            duration: Frame(10),
-            source_in: Frame::ZERO,
-            animations: crate::keyframe::Animations::default(),
-        });
-        track.clips.push(Clip {
-            id: ClipId(3),
-            name: "early".into(),
-            start: Frame(0),
-            duration: Frame(10),
-            source_in: Frame::ZERO,
-            animations: crate::keyframe::Animations::default(),
-        });
+        track.clips.push(Clip::new(ClipId(2), "late", Frame(100), Frame(10), Frame::ZERO));
+        track.clips.push(Clip::new(ClipId(3), "early", Frame(0), Frame(10), Frame::ZERO));
         assert!(tl.validate().is_err());
     }
 
@@ -287,22 +337,25 @@ mod tests {
         let mut tl = timeline();
         let t = tl.add_track(TrackKind::Video, "V1");
         let track = tl.track_mut(t).unwrap();
-        track.clips.push(Clip {
-            id: ClipId(1),
-            name: "a".into(),
-            start: Frame(0),
-            duration: Frame(10),
-            source_in: Frame::ZERO,
-            animations: crate::keyframe::Animations::default(),
-        });
-        track.clips.push(Clip {
-            id: ClipId(2),
-            name: "b".into(),
-            start: Frame(5),
-            duration: Frame(10),
-            source_in: Frame::ZERO,
-            animations: crate::keyframe::Animations::default(),
-        });
+        track.clips.push(Clip::new(ClipId(1), "a", Frame(0), Frame(10), Frame::ZERO));
+        track.clips.push(Clip::new(ClipId(2), "b", Frame(5), Frame(10), Frame::ZERO));
         assert!(matches!(tl.validate(), Err(DomainError::Overlap { .. })));
+    }
+
+    #[test]
+    fn cut_navigation_and_frame_step() {
+        let mut tl = timeline();
+        let t = tl.add_track(TrackKind::Video, "V1");
+        let track = tl.track_mut(t).unwrap();
+        track.clips.push(Clip::new(ClipId(1), "a", Frame(0), Frame(30), Frame::ZERO));
+        track.clips.push(Clip::new(ClipId(2), "b", Frame(30), Frame(20), Frame::ZERO));
+        assert_eq!(tl.cut_points(), vec![Frame(0), Frame(30), Frame(50)]);
+        assert_eq!(tl.next_cut(Frame(0)), Some(Frame(30)));
+        assert_eq!(tl.next_cut(Frame(50)), None);
+        assert_eq!(tl.prev_cut(Frame(50)), Some(Frame(30)));
+        assert_eq!(tl.prev_cut(Frame(0)), None);
+        assert_eq!(tl.frame_step(Frame(0), -1), Frame(0));
+        assert_eq!(tl.frame_step(Frame(10), 1), Frame(11));
+        assert_eq!(tl.frame_step(Frame(49), 5), Frame(50));
     }
 }
