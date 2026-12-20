@@ -26,6 +26,16 @@ pub enum BlendMode {
     SoftLight = 9,
     Difference = 10,
     Exclusion = 11,
+    Hue = 12,
+    Saturation = 13,
+    Color = 14,
+    Luminosity = 15,
+    LinearBurn = 16,
+    LinearDodge = 17,
+    VividLight = 18,
+    LinearLight = 19,
+    PinLight = 20,
+    HardMix = 21,
 }
 
 impl BlendMode {
@@ -42,6 +52,16 @@ impl BlendMode {
             9 => BlendMode::SoftLight,
             10 => BlendMode::Difference,
             11 => BlendMode::Exclusion,
+            12 => BlendMode::Hue,
+            13 => BlendMode::Saturation,
+            14 => BlendMode::Color,
+            15 => BlendMode::Luminosity,
+            16 => BlendMode::LinearBurn,
+            17 => BlendMode::LinearDodge,
+            18 => BlendMode::VividLight,
+            19 => BlendMode::LinearLight,
+            20 => BlendMode::PinLight,
+            21 => BlendMode::HardMix,
             _ => BlendMode::Normal,
         }
     }
@@ -282,6 +302,53 @@ fn soft_v(b: vec3<f32>, t: vec3<f32>) -> vec3<f32> {
     return o;
 }
 
+fn lum(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.3, 0.59, 0.11));
+}
+
+fn clip_color(c_in: vec3<f32>) -> vec3<f32> {
+    var c = c_in;
+    let l = lum(c);
+    let n = min(min(c.r, c.g), c.b);
+    let x = max(max(c.r, c.g), c.b);
+    if n < 0.0 {
+        c = l + (c - l) * l / (l - n);
+    }
+    if x > 1.0 {
+        c = l + (c - l) * (1.0 - l) / (x - l);
+    }
+    return c;
+}
+
+fn set_lum(c: vec3<f32>, l: f32) -> vec3<f32> {
+    return clip_color(c + (l - lum(c)));
+}
+
+fn sat(c: vec3<f32>) -> f32 {
+    return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+}
+
+fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
+    let mn = min(min(c.r, c.g), c.b);
+    let mx = max(max(c.r, c.g), c.b);
+    let md = c.r + c.g + c.b - mn - mx;
+    if mx <= mn {
+        return vec3<f32>(0.0);
+    }
+    let mid2 = (md - mn) * s / (mx - mn);
+    var o = c;
+    for (var i = 0; i < 3; i++) {
+        if c[i] >= mx {
+            o[i] = s;
+        } else if c[i] <= mn {
+            o[i] = 0.0;
+        } else {
+            o[i] = mid2;
+        }
+    }
+    return o;
+}
+
 fn mask_coverage(uv: vec2<f32>) -> f32 {
     let rect_min = p.mask_rect.xy;
     let rect_max = p.mask_rect.zw;
@@ -326,6 +393,36 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         case 9u: { blended = soft_v(b, t); }
         case 10u: { blended = abs(b - t); }
         case 11u: { blended = b + t - 2.0 * b * t; }
+        case 12u: { blended = set_lum(set_sat(t, sat(b)), lum(b)); }
+        case 13u: { blended = set_lum(set_sat(b, sat(t)), lum(b)); }
+        case 14u: { blended = set_lum(t, lum(b)); }
+        case 15u: { blended = set_lum(b, lum(t)); }
+        case 16u: { blended = b + t - 1.0; }
+        case 17u: { blended = b + t; }
+        case 18u: {
+            var o: vec3<f32>;
+            for (var i = 0; i < 3; i++) {
+                if t[i] <= 0.5 {
+                    o[i] = burn(b[i], 2.0 * t[i]);
+                } else {
+                    o[i] = dodge(b[i], 2.0 * t[i] - 1.0);
+                }
+            }
+            blended = o;
+        }
+        case 19u: { blended = b + 2.0 * t - 1.0; }
+        case 20u: {
+            var o: vec3<f32>;
+            for (var i = 0; i < 3; i++) {
+                if t[i] <= 0.5 {
+                    o[i] = min(b[i], 2.0 * t[i]);
+                } else {
+                    o[i] = max(b[i], 2.0 * t[i] - 1.0);
+                }
+            }
+            blended = o;
+        }
+        case 21u: { blended = select(vec3<f32>(0.0), vec3<f32>(1.0), b + t >= vec3<f32>(1.0)); }
         default: { blended = t; }
     }
     let cover = mask_coverage(in.uv);
@@ -992,5 +1089,145 @@ mod tests {
         let min = *values.iter().min().unwrap();
         let max = *values.iter().max().unwrap();
         assert!(max > min, "grain should vary across pixels");
+    }
+    // Reference implementations of the W3C compositing formulas.
+    fn lum(c: [f32; 3]) -> f32 {
+        0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+    }
+
+    fn clip_color(mut c: [f32; 3]) -> [f32; 3] {
+        let l = lum(c);
+        let n = c.iter().cloned().fold(f32::INFINITY, f32::min);
+        let x = c.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+        if n < 0.0 {
+            c = c.map(|v| l + (v - l) * l / (l - n));
+        }
+        if x > 1.0 {
+            c = c.map(|v| l + (v - l) * (1.0 - l) / (x - l));
+        }
+        c
+    }
+
+    fn set_lum(c: [f32; 3], l: f32) -> [f32; 3] {
+        let d = l - lum(c);
+        clip_color(c.map(|v| v + d))
+    }
+
+    fn sat(c: [f32; 3]) -> f32 {
+        c.iter().cloned().fold(f32::NEG_INFINITY, f32::max)
+            - c.iter().cloned().fold(f32::INFINITY, f32::min)
+    }
+
+    fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
+        let mn = c.iter().cloned().fold(f32::INFINITY, f32::min);
+        let mx = c.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+        let md = c[0] + c[1] + c[2] - mn - mx;
+        if mx <= mn {
+            return [0.0; 3];
+        }
+        let mid2 = (md - mn) * s / (mx - mn);
+        c.map(|v| {
+            if v >= mx {
+                s
+            } else if v <= mn {
+                0.0
+            } else {
+                mid2
+            }
+        })
+    }
+
+    #[test]
+    fn hsl_blend_modes_match_w3c() {
+        let Some(g) = ctx() else { return };
+        let b = Rgba::new(0.2, 0.6, 0.9, 1.0);
+        let t = Rgba::new(0.8, 0.3, 0.5, 1.0);
+        let bc = [0.2, 0.6, 0.9];
+        let tc = [0.8, 0.3, 0.5];
+        let cases: [(BlendMode, [f32; 3]); 4] = [
+            (BlendMode::Hue, set_lum(set_sat(tc, sat(bc)), lum(bc))),
+            (BlendMode::Saturation, set_lum(set_sat(bc, sat(tc)), lum(bc))),
+            (BlendMode::Color, set_lum(tc, lum(bc))),
+            (BlendMode::Luminosity, set_lum(bc, lum(tc))),
+        ];
+        for (mode, expected) in cases {
+            let px = g.composite_pixel(b, t, mode);
+            assert_pixel(px, [expected[0], expected[1], expected[2], 1.0]);
+        }
+    }
+
+    #[test]
+    fn remaining_separable_modes_match_formulas() {
+        let Some(g) = ctx() else { return };
+        let b = Rgba::new(0.6, 0.3, 0.8, 1.0);
+        let t = Rgba::new(0.7, 0.4, 0.2, 1.0);
+        // linear burn: b + t - 1
+        assert_pixel(g.composite_pixel(b, t, BlendMode::LinearBurn), [0.3, 0.0, 0.0, 1.0]);
+        // linear dodge (add): b + t
+        assert_pixel(g.composite_pixel(b, t, BlendMode::LinearDodge), [1.0, 0.7, 1.0, 1.0]);
+        // linear light: b + 2t - 1
+        assert_pixel(
+            g.composite_pixel(b, t, BlendMode::LinearLight),
+            [0.6 + 1.4 - 1.0, 0.3 + 0.8 - 1.0, 0.8 + 0.4 - 1.0, 1.0],
+        );
+        // hard mix: 1 when b + t >= 1 else 0
+        assert_pixel(g.composite_pixel(b, t, BlendMode::HardMix), [1.0, 0.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn vivid_and_pin_light_match_reference() {
+        let Some(g) = ctx() else { return };
+        let b = Rgba::new(0.4, 0.7, 0.2, 1.0);
+        let t = Rgba::new(0.25, 0.75, 0.5, 1.0);
+        fn dodge(b: f32, t: f32) -> f32 {
+            if b <= 0.0 {
+                0.0
+            } else if t >= 1.0 {
+                1.0
+            } else {
+                (b / (1.0 - t)).min(1.0)
+            }
+        }
+        fn burn(b: f32, t: f32) -> f32 {
+            if b >= 1.0 {
+                1.0
+            } else if t <= 0.0 {
+                0.0
+            } else {
+                1.0 - ((1.0 - b) / t).min(1.0)
+            }
+        }
+        let vivid = |b: f32, t: f32| {
+            if t <= 0.5 { burn(b, 2.0 * t) } else { dodge(b, 2.0 * t - 1.0) }
+        };
+        let pin = |b: f32, t: f32| {
+            if t <= 0.5 { b.min(2.0 * t) } else { b.max(2.0 * t - 1.0) }
+        };
+        assert_pixel(
+            g.composite_pixel(b, t, BlendMode::VividLight),
+            [vivid(0.4, 0.25), vivid(0.7, 0.75), vivid(0.2, 0.5), 1.0],
+        );
+        assert_pixel(
+            g.composite_pixel(b, t, BlendMode::PinLight),
+            [pin(0.4, 0.25), pin(0.7, 0.75), pin(0.2, 0.5), 1.0],
+        );
+    }
+
+    #[test]
+    fn new_blend_modes_roundtrip_from_u32() {
+        for (v, m) in [
+            (12, BlendMode::Hue),
+            (13, BlendMode::Saturation),
+            (14, BlendMode::Color),
+            (15, BlendMode::Luminosity),
+            (16, BlendMode::LinearBurn),
+            (17, BlendMode::LinearDodge),
+            (18, BlendMode::VividLight),
+            (19, BlendMode::LinearLight),
+            (20, BlendMode::PinLight),
+            (21, BlendMode::HardMix),
+        ] {
+            assert_eq!(BlendMode::from_u32(v), m);
+        }
     }
 }
