@@ -1,4 +1,4 @@
-import { unzipSync, strFromU8 } from "fflate";
+import { strToU8, unzipSync, strFromU8, zipSync } from "fflate";
 import { CURRENT_SCHEMA, type Project, type Timeline } from "./types";
 
 /** Parses project.json text, rejecting newer schemas with a clear message. */
@@ -63,4 +63,9 @@ export function demoProject(): Project {
       ],
     },
   };
+}
+
+/** Serializes a project back into a zipped .fctsproj archive. */
+export function serializeProject(project: Project): Uint8Array {
+  return zipSync({ "project.json": strToU8(JSON.stringify(project, null, 2)) });
 }

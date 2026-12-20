@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Inspector } from "./components/Inspector";
 import { Timeline } from "./components/Timeline";
 import { Transport } from "./components/Transport";
-import { parseProjectArchive } from "./project";
+import { parseProjectArchive, serializeProject } from "./project";
 import { useEditor } from "./store";
 
 export function App() {
@@ -44,6 +44,24 @@ export function App() {
           className="rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1 text-sm hover:bg-zinc-700"
         >
           Open .fctsproj
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const bytes = serializeProject(useEditor.getState().project);
+            // zipSync returns a fresh full-buffer array, so its buffer is the archive.
+            const url = URL.createObjectURL(
+              new Blob([bytes.buffer as ArrayBuffer], { type: "application/zip" }),
+            );
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `${project.name}.fctsproj`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+          className="rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1 text-sm hover:bg-zinc-700"
+        >
+          Save .fctsproj
         </button>
         <label className="flex items-center gap-2 text-xs text-zinc-500">
           Zoom

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zipSync, strToU8 } from "fflate";
-import { demoProject, parseProjectArchive, parseProjectJson } from "./project";
+import { demoProject, parseProjectArchive, parseProjectJson, serializeProject } from "./project";
 
 describe("project import", () => {
   it("parses a valid project", () => {
@@ -18,6 +18,11 @@ describe("project import", () => {
   it("rejects an archive without project.json", () => {
     const zip = zipSync({ "other.txt": strToU8("hi") });
     expect(() => parseProjectArchive(zip)).toThrow(/project.json/);
+  });
+
+  it("roundtrips through save", () => {
+    const p = demoProject();
+    expect(parseProjectArchive(serializeProject(p))).toEqual(p);
   });
 
   it("reads a zipped .fctsproj", () => {
