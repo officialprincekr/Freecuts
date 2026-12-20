@@ -10,15 +10,18 @@
 pub mod command;
 pub mod commands;
 pub mod error;
+pub mod keyframe;
 pub mod model;
 pub mod project;
 pub mod time;
 
 pub use command::{Command, History};
 pub use commands::{
-    InsertClipCmd, MoveClipCmd, RemoveClipCmd, RippleDeleteCmd, SplitClipCmd, TrimClipCmd,
+    AddMarkerCmd, AddTrackCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveMarkerCmd,
+    RemoveTrackCmd, RippleDeleteCmd, SetTrackLockCmd, SplitClipCmd, TrimClipCmd,
 };
 pub use error::DomainError;
+pub use keyframe::{Animations, Curve, Interpolation, Keyframe};
 pub use model::{Clip, ClipId, Marker, Timeline, Track, TrackId, TrackKind};
 pub use project::{CURRENT_SCHEMA, Project};
 pub use time::{Fps, Frame, Rational, Timestamp};

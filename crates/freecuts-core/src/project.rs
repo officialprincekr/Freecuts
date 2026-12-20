@@ -13,7 +13,7 @@ pub const CURRENT_SCHEMA: u32 = 1;
 const PROJECT_ENTRY: &str = "project.json";
 
 /// Root document stored inside a `.fctsproj` archive.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub schema_version: u32,
     pub name: String,

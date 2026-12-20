@@ -3,7 +3,7 @@
 
 use crate::command::Command;
 use crate::error::DomainError;
-use crate::model::{Clip, ClipId, Timeline, TrackId};
+use crate::model::{Clip, ClipId, Timeline, TrackId, TrackKind};
 use crate::time::Frame;
 
 fn require_unlocked(tl: &mut Timeline, track: TrackId) -> Result<(), DomainError> {
@@ -73,6 +73,7 @@ impl Command for InsertClipCmd {
             start: self.start,
             duration: self.duration,
             source_in: self.source_in,
+            animations: crate::keyframe::Animations::default(),
         };
         track.clips.push(clip.clone());
         track.sort();
@@ -292,6 +293,7 @@ impl Command for SplitClipCmd {
             start: self.at,
             duration: right_duration,
             source_in: clip.source_in + left_duration,
+            animations: crate::keyframe::Animations::default(),
         };
         clip.duration = left_duration;
         track.clips.push(right.clone());
@@ -380,6 +382,207 @@ impl Command for RippleDeleteCmd {
     }
 }
 
+// === Markers ===
+
+/// Adds a marker at a frame. Rejects a duplicate frame.
+#[derive(Debug)]
+pub struct AddMarkerCmd {
+    frame: Frame,
+    label: String,
+    added: bool,
+}
+
+impl AddMarkerCmd {
+    pub fn new(frame: Frame, label: impl Into<String>) -> Self {
+        AddMarkerCmd { frame, label: label.into(), added: false }
+    }
+}
+
+impl Command for AddMarkerCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        check_start(self.frame)?;
+        if tl.markers.iter().any(|m| m.frame == self.frame) {
+            return Err(DomainError::InvalidTime {
+                msg: "a marker already exists at this frame".into(),
+            });
+        }
+        tl.markers.push(crate::model::Marker {
+            frame: self.frame,
+            label: self.label.clone(),
+            color: None,
+        });
+        tl.markers.sort_by_key(|m| m.frame);
+        self.added = true;
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        if self.added {
+            tl.markers.retain(|m| m.frame != self.frame);
+            self.added = false;
+        }
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Add marker"
+    }
+}
+
+/// Removes the marker at a frame.
+#[derive(Debug)]
+pub struct RemoveMarkerCmd {
+    frame: Frame,
+    removed: Option<(usize, crate::model::Marker)>,
+}
+
+impl RemoveMarkerCmd {
+    pub fn new(frame: Frame) -> Self {
+        RemoveMarkerCmd { frame, removed: None }
+    }
+}
+
+impl Command for RemoveMarkerCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let idx = tl
+            .markers
+            .iter()
+            .position(|m| m.frame == self.frame)
+            .ok_or(DomainError::InvalidTime { msg: "no marker at this frame".into() })?;
+        self.removed = Some((idx, tl.markers.remove(idx)));
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let (idx, marker) = self
+            .removed
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "marker undo without apply".into() })?;
+        let idx = idx.min(tl.markers.len());
+        tl.markers.insert(idx, marker);
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Remove marker"
+    }
+}
+
+// === Tracks ===
+
+/// Adds a track. Removes it again on undo.
+#[derive(Debug)]
+pub struct AddTrackCmd {
+    kind: TrackKind,
+    name: String,
+    added: Option<TrackId>,
+}
+
+impl AddTrackCmd {
+    pub fn new(kind: TrackKind, name: impl Into<String>) -> Self {
+        AddTrackCmd { kind, name: name.into(), added: None }
+    }
+}
+
+impl Command for AddTrackCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let id = TrackId(tl.alloc_id());
+        tl.tracks.push(crate::model::Track::new(id, self.kind, self.name.clone()));
+        self.added = Some(id);
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        if let Some(id) = self.added.take() {
+            tl.tracks.retain(|t| t.id != id);
+        }
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Add track"
+    }
+}
+
+/// Removes a track (with all its clips). Undo restores it exactly.
+#[derive(Debug)]
+pub struct RemoveTrackCmd {
+    track: TrackId,
+    removed: Option<(usize, crate::model::Track)>,
+}
+
+impl RemoveTrackCmd {
+    pub fn new(track: TrackId) -> Self {
+        RemoveTrackCmd { track, removed: None }
+    }
+}
+
+impl Command for RemoveTrackCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let idx = tl
+            .tracks
+            .iter()
+            .position(|t| t.id == self.track)
+            .ok_or(DomainError::TrackNotFound { track: self.track })?;
+        if tl.tracks[idx].locked {
+            return Err(DomainError::TrackLocked { track: self.track });
+        }
+        self.removed = Some((idx, tl.tracks.remove(idx)));
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let (idx, track) = self
+            .removed
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "track undo without apply".into() })?;
+        let idx = idx.min(tl.tracks.len());
+        tl.tracks.insert(idx, track);
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Remove track"
+    }
+}
+
+/// Locks or unlocks a track.
+#[derive(Debug)]
+pub struct SetTrackLockCmd {
+    track: TrackId,
+    locked: bool,
+    old: Option<bool>,
+}
+
+impl SetTrackLockCmd {
+    pub fn new(track: TrackId, locked: bool) -> Self {
+        SetTrackLockCmd { track, locked, old: None }
+    }
+}
+
+impl Command for SetTrackLockCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let t = tl.require_track_mut(self.track)?;
+        self.old = Some(t.locked);
+        t.locked = self.locked;
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let old = self
+            .old
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "lock undo without apply".into() })?;
+        let t = tl.require_track_mut(self.track)?;
+        t.locked = old;
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Set track lock"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,6 +598,77 @@ mod tests {
 
     fn clip_ids(tl: &Timeline, track: TrackId) -> Vec<u64> {
         tl.track(track).unwrap().clips.iter().map(|c| c.id.0).collect()
+    }
+
+    #[test]
+    fn marker_add_and_undo() {
+        let (mut tl, _track) = setup();
+        let mut h = History::new();
+        h.execute(Box::new(AddMarkerCmd::new(Frame(30), "beat")), &mut tl).unwrap();
+        assert_eq!(tl.markers.len(), 1);
+        let err = h.execute(Box::new(AddMarkerCmd::new(Frame(30), "dup")), &mut tl).unwrap_err();
+        assert!(matches!(err, DomainError::InvalidTime { .. }));
+        h.undo(&mut tl).unwrap().unwrap();
+        assert!(tl.markers.is_empty());
+    }
+
+    #[test]
+    fn marker_remove_and_undo() {
+        let (mut tl, _track) = setup();
+        let mut h = History::new();
+        h.execute(Box::new(AddMarkerCmd::new(Frame(30), "beat")), &mut tl).unwrap();
+        h.execute(Box::new(RemoveMarkerCmd::new(Frame(30))), &mut tl).unwrap();
+        assert!(tl.markers.is_empty());
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl.markers.len(), 1);
+        assert_eq!(tl.markers[0].label, "beat");
+    }
+
+    #[test]
+    fn track_add_remove_lock_are_undoable() {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let mut h = History::new();
+        h.execute(Box::new(AddTrackCmd::new(TrackKind::Audio, "A1")), &mut tl).unwrap();
+        assert_eq!(tl.tracks.len(), 1);
+        let id = tl.tracks[0].id;
+        h.execute(Box::new(SetTrackLockCmd::new(id, true)), &mut tl).unwrap();
+        assert!(tl.tracks[0].locked);
+        // locked track refuses removal
+        let err = h.execute(Box::new(RemoveTrackCmd::new(id)), &mut tl).unwrap_err();
+        assert!(matches!(err, DomainError::TrackLocked { .. }));
+        h.undo(&mut tl).unwrap().unwrap(); // unlock
+        assert!(!tl.tracks[0].locked);
+        h.execute(Box::new(RemoveTrackCmd::new(id)), &mut tl).unwrap();
+        assert!(tl.tracks.is_empty());
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl.tracks.len(), 1);
+        assert_eq!(tl.tracks[0].id, id);
+        h.undo(&mut tl).unwrap().unwrap(); // undo add
+        assert!(tl.tracks.is_empty());
+    }
+
+    #[test]
+    fn clip_animations_survive_project_roundtrip() {
+        let (mut tl, track) = setup();
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        let id = tl.track(track).unwrap().clips[0].id;
+        let clip = tl.track_mut(track).unwrap().clip_mut(id).unwrap();
+        clip.animations.curve_mut("opacity").insert(crate::keyframe::Keyframe::new(
+            Frame(0),
+            0.0,
+            crate::keyframe::Interpolation::Linear,
+        ));
+        clip.animations.curve_mut("opacity").insert(crate::keyframe::Keyframe::new(
+            Frame(30),
+            1.0,
+            crate::keyframe::Interpolation::Linear,
+        ));
+        let json = serde_json::to_string(&tl).unwrap();
+        let back: Timeline = serde_json::from_str(&json).unwrap();
+        let v =
+            back.track(track).unwrap().clip(id).unwrap().animations.value_at("opacity", Frame(15));
+        assert_eq!(v, Some(0.5));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Timeline model: tracks, clips, markers. Pure data, no UI, no FFmpeg.
 
 use crate::error::DomainError;
+use crate::keyframe::Animations;
 use crate::time::{Fps, Frame};
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +24,7 @@ pub enum TrackKind {
 }
 
 /// A clip on a track: integer start/duration at project fps, plus source range.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
     pub id: ClipId,
     pub name: String,
@@ -33,6 +34,9 @@ pub struct Clip {
     pub duration: Frame,
     /// First source frame used (for trim/slip), integer frames.
     pub source_in: Frame,
+    /// Animated properties (opacity, scale, ...), keyed by property name.
+    #[serde(default)]
+    pub animations: Animations,
 }
 
 impl Clip {
@@ -48,7 +52,7 @@ impl Clip {
 }
 
 /// A track: ordered clips plus lock/mute/visibility state.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub id: TrackId,
     pub kind: TrackKind,
@@ -117,7 +121,7 @@ pub struct Marker {
 }
 
 /// The project timeline: project fps + tracks + markers + id allocator.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Timeline {
     pub fps: Fps,
     pub tracks: Vec<Track>,
@@ -245,6 +249,7 @@ mod tests {
             start: Frame(10),
             duration: Frame(20),
             source_in: Frame::ZERO,
+            animations: crate::keyframe::Animations::default(),
         };
         // [10, 30): touching at 30 is fine, at 29 overlaps
         assert!(!clip.overlaps(Frame(30), Frame(10)));
@@ -264,6 +269,7 @@ mod tests {
             start: Frame(100),
             duration: Frame(10),
             source_in: Frame::ZERO,
+            animations: crate::keyframe::Animations::default(),
         });
         track.clips.push(Clip {
             id: ClipId(3),
@@ -271,6 +277,7 @@ mod tests {
             start: Frame(0),
             duration: Frame(10),
             source_in: Frame::ZERO,
+            animations: crate::keyframe::Animations::default(),
         });
         assert!(tl.validate().is_err());
     }
@@ -286,6 +293,7 @@ mod tests {
             start: Frame(0),
             duration: Frame(10),
             source_in: Frame::ZERO,
+            animations: crate::keyframe::Animations::default(),
         });
         track.clips.push(Clip {
             id: ClipId(2),
@@ -293,6 +301,7 @@ mod tests {
             start: Frame(5),
             duration: Frame(10),
             source_in: Frame::ZERO,
+            animations: crate::keyframe::Animations::default(),
         });
         assert!(matches!(tl.validate(), Err(DomainError::Overlap { .. })));
     }
