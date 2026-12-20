@@ -149,9 +149,22 @@
 | 133 | Cancel AI | Cancel button on AI operations | ☐ | Issue: cancel running AI task |
 | 134 | Progress on AI | Progress indicator on AI operations | ☐ | Issue: show progress during AI generation |
 | 135 | Offline "no model" path | Offline path when no model installed | ☐ | Issue: graceful fallback when model missing |
+| **Timeline & editing (continued — split out of grouped rows)** |
+| 136 | Slip trim | Slip trim (shift in/out points, position fixed) | ☐ | Issue: slip changes source range without moving clip |
+| 137 | Insert trims | Insert and overwrite edits (patch) | ☐ | Issue: insert edit pushes later clips, overwrite replaces |
+| 138 | Frame hold | Frame hold (distinct from freeze frame) | ☐ | Issue: hold a single frame for a duration |
+| 139 | Compound clips | Compound clips (distinct from nested sequences) | ☐ | Issue: combine clips into one compound clip |
+| 140 | Frame-step | Frame-step navigation | ☐ | Issue: step one frame forward/backward |
 | **DROP list (excluded)** |
 | — | Watermark on export | **DROP** | — | Concept excluded per governance |
 | — | Pro gating, credits | **DROP** | — | No paid gates |
 | — | Mandatory login | **DROP** | — | No account required |
 | — | Autoplay template carousel | **DROP** | — | Not included |
 | — | Telemetry‑on‑by‑default | **DROP** | — | Opt‑in only |
+## Clean-room statement
+
+FreeCuts is not derived from CapCut. The parity target above is the *documented behaviour* of CapCut as surfaced in §2 of the FreeCuts specification, reimplemented clean-room from public documentation and general knowledge of non-linear editing. No CapCut binary has been decompiled, disassembled or otherwise reverse engineered in the course of this project.
+
+## Cloud-dependent rows
+
+Some CapCut features depend on their hosted services and cannot be byte-identical. The resolution for each (local model, BYO key, or user-chosen folder sync) is documented in [parity-gaps.md](./parity-gaps.md) rather than pretended.

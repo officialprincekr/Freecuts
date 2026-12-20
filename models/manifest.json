@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "note": "Every model is optional, user-installed and license-tracked. URLs and sha256 are pinned when a model is first published to our release mirror; nothing is auto-downloaded.",
+  "models": [
+    {
+      "id": "faster-whisper-small",
+      "kind": "asr",
+      "name": "faster-whisper small (CTranslate2)",
+      "url": null,
+      "sha256": null,
+      "license": "MIT",
+      "size_mb": 460,
+      "used_by": ["auto-captions", "word-level timestamps"]
+    },
+    {
+      "id": "sam2-tiny",
+      "kind": "segmentation",
+      "name": "SAM 2 tiny (ONNX)",
+      "url": null,
+      "sha256": null,
+      "license": "Apache-2.0",
+      "size_mb": 150,
+      "used_by": ["background-removal", "mask-refinement"]
+    },
+    {
+      "id": "rvm-mobilenetv3",
+      "kind": "matting",
+      "name": "Robust Video Matting MobileNetV3 (ONNX)",
+      "url": null,
+      "sha256": null,
+      "license": "MIT",
+      "size_mb": 70,
+      "used_by": ["background-removal", "hair-refinement"]
+    },
+    {
+      "id": "rnnoise",
+      "kind": "denoise",
+      "name": "RNNoise",
+      "url": null,
+      "sha256": null,
+      "license": "BSD-3-Clause",
+      "size_mb": 5,
+      "used_by": ["noise-reduction"]
+    },
+    {
+      "id": "deepfilternet2",
+      "kind": "denoise",
+      "name": "DeepFilterNet2 (ONNX)",
+      "url": null,
+      "sha256": null,
+      "license": "MIT",
+      "size_mb": 12,
+      "used_by": ["noise-reduction", "voice-isolation"]
+    },
+    {
+      "id": "piper-en-amy",
+      "kind": "tts",
+      "name": "Piper voice (en_US amy)",
+      "url": null,
+      "sha256": null,
+      "license": "MIT",
+      "size_mb": 60,
+      "used_by": ["text-to-speech"]
+    },
+    {
+      "id": "nllb-200-distilled-600m",
+      "kind": "translation",
+      "name": "NLLB-200 distilled 600M (ONNX)",
+      "url": null,
+      "sha256": null,
+      "license": "CC-BY-NC-4.0",
+      "size_mb": 2400,
+      "used_by": ["auto-translate-captions"]
+    }
+  ]
+}

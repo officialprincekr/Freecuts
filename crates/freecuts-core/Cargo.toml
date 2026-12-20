@@ -1,9 +1,17 @@
 [package]
 name = "freecuts-core"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Timeline model, command pipeline and integer time domain for FreeCuts. Zero UI, zero FFmpeg."
 
 [lib]
-crate-type = ["cdylib"]
+# rlib: consumed by the CLI and desktop crates.
+# cdylib: consumed by the web (WASM) build.
+crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }

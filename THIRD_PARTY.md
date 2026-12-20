@@ -1,40 +1,43 @@
 # Third-Party Licenses
 
-## Rust Dependencies
+FreeCuts is Apache-2.0. This file tracks every third-party component, its license,
+and how it is linked. Update it in the same PR that adds a dependency.
 
-- `ffmpeg-next` — LGPL-2.1+ (exception: aggregate binary; GPL build variant with x264 offered)
-- `tauri` — MIT + Apache-2.0 dual
-- `zstd` — BSD-3-Clause
-- etc.
+## Currently in the tree
 
-## JS/TS Dependencies
+| Component | License | How it ships |
+|---|---|---|
+| serde | MIT OR Apache-2.0 | Rust dependency |
+| serde_json | MIT OR Apache-2.0 | Rust dependency |
+| zip | MIT | Rust dependency |
 
-- `react` — MIT
-- `react-dom` — MIT
-- `vite` — MIT
-- `tailwindcss` — MIT
-- `radix-ui` — MIT
-- `zustand` — MIT
-- `dnd-kit` — MIT
-- `tanstack/router` — MIT
-- `medibunny` — Apache-2.0
-- `transformers.js` — Apache-2.0
-- `kokoro.js` — MIT
+## Planned, gated behind future crates/apps (not yet in the build)
 
-## ML/Runtime Dependencies
+| Component | License | How it ships |
+|---|---|---|
+| FFmpeg | LGPL-2.1+ (default build) | Aggregate binary: invoked as an external process / dynamically linked. No GPL-only components by default. A "GPL build" variant with x264 is offered separately. |
+| libfdk-aac | Non-free | Not in default builds. Offered as an explicit "non-free build" variant only. |
+| Tauri | MIT OR Apache-2.0 | Desktop shell |
+| React, React DOM | MIT | Web/desktop UI |
+| Tailwind CSS | MIT | UI styling |
+| Radix UI | MIT | UI primitives |
+| Zustand | MIT | State |
+| dnd-kit | MIT | Drag and drop |
+| wgpu | MIT OR Apache-2.0 | GPU compositor |
+| ONNX Runtime | MIT | AI inference |
+| CTranslate2 / faster-whisper | MIT / Apache-2.0 | Speech recognition |
+| SAM 2 | Apache-2.0 | Background removal |
+| RVM (Robust Video Matting) | MIT | Background removal |
+| RNNoise | BSD-3-Clause | Noise reduction |
+| DeepFilterNet2 | MIT | Noise reduction |
+| Piper | MPL-2.0 | Text to speech |
 
-- `faster-whisper` (CTranslate2) — Apache-2.0
-- `onnxruntime` — MIT
-- `sam2` (SAM 2 model) — Apache-2.0
-- `piper` (TTS) — Mozilla Public License 2.0
-- `rnnoise` / `deepfilternet2` — MIT
-- etc.
+## Shader sources
 
-## Shaders / WGSL
+WGSL in `shaders/` is original FreeCuts work under the project license, except where
+a file header says otherwise.
 
-- Generator sources in `shaders/` — MIT or CC0 (where public domain)
+## Model weights
 
-## See Also
-
-- `LICENSE` — Full Apache-2.0 text
-- `NOTICE` — Brief copyright notice
+Model licenses are tracked per model in `models/manifest.json` (e.g. NLLB is
+CC-BY-NC-4.0). Models are user-installed and never bundled by default.

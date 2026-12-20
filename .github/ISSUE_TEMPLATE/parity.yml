@@ -1,0 +1,18 @@
+name: Parity row
+description: One row from the parity matrix in docs/parity.md.
+labels: ["parity"]
+body:
+  - type: input
+    id: row
+    attributes:
+      label: Parity row
+      description: Section + row, e.g. "Timeline & editing #3"
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance test
+      description: The automated test that proves this row works.
+    validations:
+      required: true

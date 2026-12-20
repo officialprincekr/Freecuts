@@ -42,8 +42,14 @@ while IFS= read -r line; do
     continue
   fi
 
-  # Extract the Feature column (5th pipe-delimited field after #, Category, Status)
-  FEATURE=$(echo "$line" | awk -F'|' '{gsub(/^ +| +$/, "", $5); print $5}')
+  # Matrix rows look like: | 1 | Multitrack | Feature text | ☐ | acceptance |
+  # Only rows with a checkbox in the status column are issues.
+  if ! echo "$line" | grep -q '☐'; then
+    continue
+  fi
+
+  # Feature column is the 4th pipe-delimited field.
+  FEATURE=$(echo "$line" | awk -F'|' '{gsub(/^ +| +$/, "", $4); print $4}')
 
   # Trim whitespace
   FEATURE=$(echo "$FEATURE" | xargs)

@@ -1,0 +1,90 @@
+//! freecuts CLI: project inspection and headless helpers.
+//!
+//! Rendering (`freecuts render`) requires the freecuts-render crate and an
+//! FFmpeg build; it is gated until that lands. This binary always builds with
+//! just the shared core.
+
+use freecuts_core::command::History;
+use freecuts_core::commands::InsertClipCmd;
+use freecuts_core::model::{Timeline, TrackKind};
+use freecuts_core::project::Project;
+use freecuts_core::time::{Fps, Frame};
+use std::path::Path;
+
+const USAGE: &str = "\
+freecuts <command>
+
+commands:
+  info <project.fctsproj>    print a project summary
+  demo <out.fctsproj>        build a small demo project and save it
+  version                    print the version
+";
+
+fn main() -> std::process::ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [cmd, path] if cmd == "info" => match info(Path::new(path)) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+        [cmd, path] if cmd == "demo" => match demo(Path::new(path)) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+        [cmd] if cmd == "version" || cmd == "--version" => {
+            println!("freecuts {}", env!("CARGO_PKG_VERSION"));
+            std::process::ExitCode::SUCCESS
+        }
+        _ => {
+            print!("{USAGE}");
+            std::process::ExitCode::from(2)
+        }
+    }
+}
+
+fn info(path: &Path) -> Result<(), freecuts_core::DomainError> {
+    let project = Project::load(path)?;
+    println!("project:        {}", project.name);
+    println!("schema:         v{}", project.schema_version);
+    println!("fps:            {}", project.timeline.fps);
+    println!("duration:       {}", project.timeline.duration());
+    for track in &project.timeline.tracks {
+        println!(
+            "track {:<3} {:<8} {:>3} clip(s){}",
+            track.id.0,
+            format!("{:?}", track.kind),
+            track.clips.len(),
+            if track.locked { " [locked]" } else { "" }
+        );
+    }
+    Ok(())
+}
+
+fn demo(path: &Path) -> Result<(), freecuts_core::DomainError> {
+    let mut timeline = Timeline::new(Fps::FPS_29_97);
+    let video = timeline.add_track(TrackKind::Video, "V1");
+    let audio = timeline.add_track(TrackKind::Audio, "A1");
+    let mut history = History::new();
+    history.execute(
+        Box::new(InsertClipCmd::new(video, "intro", Frame(0), Frame(90))),
+        &mut timeline,
+    )?;
+    history.execute(
+        Box::new(InsertClipCmd::new(video, "main", Frame(90), Frame(300))),
+        &mut timeline,
+    )?;
+    history.execute(
+        Box::new(InsertClipCmd::new(audio, "music", Frame(0), Frame(390))),
+        &mut timeline,
+    )?;
+    let project = Project::new("demo", timeline);
+    project.save(path)?;
+    println!("wrote {} ({})", path.display(), project.timeline.duration());
+    Ok(())
+}
