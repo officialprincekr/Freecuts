@@ -14,6 +14,7 @@ pub mod editing;
 pub mod error;
 pub mod keyframe;
 pub mod model;
+pub mod paste;
 pub mod project;
 pub mod time;
 

@@ -27,7 +27,7 @@
 | 18 | Align | Align tools | ✅ | Issue: align selected clips to playhead/each other |
 | 19 | Distribute | Distribute spacing | ✅ | Issue: distribute selected clips evenly |
 | 20 | Group | Group / Ungroup tracks | ✅ | Issue: group clips, move as unit |
-| 21 | Cross-timeline paste | Cross-timeline paste with ripple | ☐ | Issue: paste from clipboard with ripple |
+| 21 | Cross-timeline paste | Cross-timeline paste with ripple | ✅ | Issue: paste from clipboard with ripple |
 | 22 | Audio scrubbing | Playhead‑locked audio scrubbing | ☐ | Issue: audio scrub follows playhead |
 | 23 | Timeline zoom | Timeline zoom to fit/selection | ☐ | Issue: zoom to fit project, zoom to selection |
 | 24 | Minimap | Minimap | ☐ | Issue: minimap overview with zoom sync |
