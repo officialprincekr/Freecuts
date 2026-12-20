@@ -23,5 +23,5 @@ pub use commands::{
 pub use error::DomainError;
 pub use keyframe::{Animations, Curve, Interpolation, Keyframe};
 pub use model::{Clip, ClipId, Marker, Timeline, Track, TrackId, TrackKind};
-pub use project::{CURRENT_SCHEMA, Project};
+pub use project::{CURRENT_SCHEMA, Journal, Project};
 pub use time::{Fps, Frame, Rational, Timestamp};

@@ -68,6 +68,97 @@ impl Project {
             .map_err(|e| DomainError::InvalidTime { msg: format!("read project: {e}") })?;
         Self::from_json(&json)
     }
+
+    /// Crash-safe save: writes to a sibling temp file, fsyncs, then renames
+    /// over the target. A crash either leaves the old file intact or the new one
+    /// complete, never a half-written project.
+    pub fn save_atomic(&self, path: &Path) -> Result<(), DomainError> {
+        let tmp = path.with_extension("fctsproj.tmp");
+        self.save(&tmp)?;
+        // fsync the temp file before the rename so the rename never publishes
+        // unflushed data.
+        let file = File::open(&tmp)
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("open {tmp:?}: {e}") })?;
+        file.sync_all()
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("fsync {tmp:?}: {e}") })?;
+        std::fs::rename(&tmp, path)
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("rename into {path:?}: {e}") })?;
+        Ok(())
+    }
+}
+
+/// Append-only autosave journal of project snapshots (JSON lines).
+///
+/// After a crash, [`Journal::latest`] returns the last complete snapshot; a
+/// torn final line is simply ignored. [`Journal::compact`] truncates history
+/// to the latest snapshot.
+pub struct Journal {
+    path: std::path::PathBuf,
+}
+
+impl Journal {
+    pub fn new(path: impl Into<std::path::PathBuf>) -> Self {
+        Journal { path: path.into() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Appends one snapshot as a single line. Lines are written atomically
+    /// enough for recovery: a torn tail is discarded by [`latest`](Self::latest).
+    pub fn append(&self, project: &Project) -> Result<(), DomainError> {
+        use std::fs::OpenOptions;
+        let line = serde_json::to_string(project)
+            .map_err(|e| DomainError::InvalidTime { msg: format!("serialize snapshot: {e}") })?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("open journal: {e}") })?;
+        writeln!(file, "{line}")
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("append journal: {e}") })?;
+        file.sync_data()
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("fsync journal: {e}") })?;
+        Ok(())
+    }
+
+    /// Returns the most recent complete snapshot, or `None` when the journal
+    /// is empty or every line is corrupt.
+    pub fn latest(&self) -> Result<Option<Project>, DomainError> {
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(DomainError::OutOfBounds { msg: format!("read journal: {e}") });
+            }
+        };
+        for line in text.lines().rev() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            if let Ok(project) = Project::from_json(line) {
+                return Ok(Some(project));
+            }
+            // torn or corrupt snapshot: fall through to the previous one
+        }
+        Ok(None)
+    }
+
+    /// Rewrites the journal to contain only the latest snapshot.
+    pub fn compact(&self) -> Result<(), DomainError> {
+        let Some(project) = self.latest()? else {
+            return Ok(());
+        };
+        let line = serde_json::to_string(&project)
+            .map_err(|e| DomainError::InvalidTime { msg: format!("serialize snapshot: {e}") })?;
+        let tmp = self.path.with_extension("journal.tmp");
+        std::fs::write(&tmp, format!("{line}\n"))
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("write journal tmp: {e}") })?;
+        std::fs::rename(&tmp, &self.path)
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("rename journal: {e}") })?;
+        Ok(())
+    }
 }
 
 /// Applies schema migrations in place up to [`CURRENT_SCHEMA`].
@@ -151,6 +242,66 @@ mod tests {
         let path = dir.join(format!("freecuts-bad-{}.fctsproj", std::process::id()));
         std::fs::write(&path, b"definitely not a zip").unwrap();
         assert!(Project::load(&path).is_err());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn atomic_save_leaves_no_temp_file() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("freecuts-atomic-{}.fctsproj", std::process::id()));
+        let p = sample_project();
+        p.save_atomic(&path).unwrap();
+        assert!(path.exists());
+        assert!(!path.with_extension("fctsproj.tmp").exists());
+        assert_eq!(Project::load(&path).unwrap(), p);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn journal_recovers_latest_snapshot() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("freecuts-journal-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let journal = Journal::new(&path);
+        assert_eq!(journal.latest().unwrap(), None);
+        let mut p1 = sample_project();
+        p1.name = "one".into();
+        journal.append(&p1).unwrap();
+        let mut p2 = sample_project();
+        p2.name = "two".into();
+        journal.append(&p2).unwrap();
+        assert_eq!(journal.latest().unwrap().unwrap().name, "two");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn journal_ignores_torn_last_line() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("freecuts-torn-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let journal = Journal::new(&path);
+        let mut good = sample_project();
+        good.name = "good".into();
+        journal.append(&good).unwrap();
+        // simulate a crash mid-write: half a JSON line
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(f, "{{\"schema_version\": 1, \"name\": \"tor").unwrap();
+        assert_eq!(journal.latest().unwrap().unwrap().name, "good");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn journal_compact_keeps_one_snapshot() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("freecuts-compact-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let journal = Journal::new(&path);
+        journal.append(&sample_project()).unwrap();
+        journal.append(&sample_project()).unwrap();
+        journal.compact().unwrap();
+        let lines = std::fs::read_to_string(&path).unwrap().lines().count();
+        assert_eq!(lines, 1);
         let _ = std::fs::remove_file(&path);
     }
 }
