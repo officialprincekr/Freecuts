@@ -2,44 +2,46 @@
 
 *Generated from the FreeCuts spec. Every row is a GitHub issue with an acceptance test. Only rows marked **DROP** are excluded. 100% tick‑by‑tick parity is the ship gate.*
 
+*✅ = implemented and unit‑tested in `freecuts-core`; the desktop/web UI wiring is tracked in `apps/`. ☐ = not yet.*
+
 | # | Category | Feature | Status | Acceptance Test / Notes |
 |---|---|---|---|---|
 | **Timeline & editing** |
-| 1 | Multitrack | Multitrack video/audio/text/sticker/effect overlay tracks; unlimited tracks | ☐ | Issue: create timeline with N tracks, test adding 10+ tracks |
+| 1 | Multitrack | Multitrack video/audio/text/sticker/effect overlay tracks; unlimited tracks | ✅ | Issue: create timeline with N tracks, test adding 10+ tracks |
 | 2 | Ripple | Ripple trim | ☐ | Issue: ripple delete shifts subsequent clips |
-| 3 | Roll | Roll trim | ☐ | Issue: roll adjusts in/out points of two clips |
-| 4 | Slip | Slide trim | ☐ | Issue: slide moves clip while preserving in/out points |
+| 3 | Roll | Roll trim | ✅ | Issue: roll adjusts in/out points of two clips |
+| 4 | Slip | Slide trim | ✅ | Issue: slide moves clip while preserving in/out points |
 | 5 | Magnetic | Magnetic timeline | ☐ | Issue: clips snap to playhead without gaps |
 | 6 | J/K/L | J/K/L navigation | ☐ | Issue: J=previous, K=pause, L=next, frame-step |
-| 7 | Jump-to-cut | Jump to cut navigation | ☐ | Issue: jump-to-next-cut shortcut |
+| 7 | Jump-to-cut | Jump to cut navigation | ✅ | Issue: jump-to-next-cut shortcut |
 | 8 | Snapping | Snapping with modifier override | ☐ | Issue: snap modifier (Ctrl) toggles snapping |
 | 9 | Scrub | Playhead scrub | ☐ | Issue: smooth scrub at proxy resolution |
 | 10 | Playhead-range loop | Playhead-range loop | ☐ | Issue: loop playback between two markers |
 | 11 | Marker track | Marker track | ☐ | Issue: add/move/delete markers, jump to marker |
 | 12 | Source viewer | Source viewer with in/out | ☐ | Issue: set in/out points from source monitor |
-| 13 | Nested sequences | Nested sequences / compound clips | ☐ | Issue: create nest, edit nested, update from nest |
+| 13 | Nested sequences | Nested sequences / compound clips | ✅ | Issue: create nest, edit nested, update from nest |
 | 14 | Adjustment layers | Adjustment layers | ☐ | Issue: apply effect stack to adjustment layer |
-| 15 | Freeze frame | Freeze frame / frame hold | ☐ | Issue: freeze frame at playhead position |
-| 16 | Reverse | Reverse clip | ☐ | Issue: reverse video clip direction |
-| 17 | Nudge | Nudge clips | ☐ | Issue: nudge with arrow keys (1px/10px) |
+| 15 | Freeze frame | Freeze frame / frame hold | ✅ | Issue: freeze frame at playhead position |
+| 16 | Reverse | Reverse clip | ✅ | Issue: reverse video clip direction |
+| 17 | Nudge | Nudge clips | ✅ | Issue: nudge with arrow keys (1px/10px) |
 | 18 | Align | Align tools | ☐ | Issue: align selected clips to playhead/each other |
 | 19 | Distribute | Distribute spacing | ☐ | Issue: distribute selected clips evenly |
-| 20 | Group | Group / Ungroup tracks | ☐ | Issue: group clips, move as unit |
+| 20 | Group | Group / Ungroup tracks | ✅ | Issue: group clips, move as unit |
 | 21 | Cross-timeline paste | Cross-timeline paste with ripple | ☐ | Issue: paste from clipboard with ripple |
 | 22 | Audio scrubbing | Playhead‑locked audio scrubbing | ☐ | Issue: audio scrub follows playhead |
 | 23 | Timeline zoom | Timeline zoom to fit/selection | ☐ | Issue: zoom to fit project, zoom to selection |
 | 24 | Minimap | Minimap | ☐ | Issue: minimap overview with zoom sync |
 | **Speed & motion** |
-| 25 | Speed range | 0.1x–100x speed | ☐ | Issue: speed slider 0.1x to 100x |
+| 25 | Speed range | 0.1x–100x speed | ✅ | Issue: speed slider 0.1x to 100x |
 | 26 | Speed ramps | Speed ramps pre‑ and post‑keyframe | ☐ | Issue: create speed ramp with keyframes |
 | 27 | Retiming curves | Retiming curves / time remap graph | ☐ | Issue: editable retiming curve |
 | 28 | Optical flow | Optical‑flow retime via minterpolate (RIFE via ONNX) | ☐ | Issue: optical flow retime, test with sample clip |
 | 29 | Pitch‑preserved stretch | Pitch‑preserved audio time‑stretch (rubberband/atempo) | ☐ | Issue: audio stretch preserves pitch |
 | **Keyframes & animation** |
-| 30 | Bezier keyframes | Bezier keyframes on any property | ☐ | Issue: create Bezier keyframe, edit handles |
-| 31 | Hold keyframes | Hold keyframes | ☐ | Issue: hold keyframe maintains value |
+| 30 | Bezier keyframes | Bezier keyframes on any property | ✅ | Issue: create Bezier keyframe, edit handles |
+| 31 | Hold keyframes | Hold keyframes | ✅ | Issue: hold keyframe maintains value |
 | 32 | Value graphs | Value graphs / ease curves | ☐ | Issue: edit value graph curves |
-| 33 | Easing presets | Easing presets (linear, ease-in, etc.) | ☐ | Issue: apply easing preset to keyframe |
+| 33 | Easing presets | Easing presets (linear, ease-in, etc.) | ✅ | Issue: apply easing preset to keyframe |
 | 34 | Auto‑bezier | Auto‑bezier | ☐ | Issue: auto‑bezier from linear keys |
 | 35 | Motion tracking | OpenCV CSRT/KCF motion tracking with attach | ☐ | Issue: track object, attach text/sticker/mask |
 | 36 | Stabilization | 3‑pass vidstabdetect → vidstabtransform (no clipping) | ☐ | Issue: stabilize shaky clip, test balanced/full modes |
@@ -150,11 +152,11 @@
 | 134 | Progress on AI | Progress indicator on AI operations | ☐ | Issue: show progress during AI generation |
 | 135 | Offline "no model" path | Offline path when no model installed | ☐ | Issue: graceful fallback when model missing |
 | **Timeline & editing (continued — split out of grouped rows)** |
-| 136 | Slip trim | Slip trim (shift in/out points, position fixed) | ☐ | Issue: slip changes source range without moving clip |
+| 136 | Slip trim | Slip trim (shift in/out points, position fixed) | ✅ | Issue: slip changes source range without moving clip |
 | 137 | Insert trims | Insert and overwrite edits (patch) | ☐ | Issue: insert edit pushes later clips, overwrite replaces |
-| 138 | Frame hold | Frame hold (distinct from freeze frame) | ☐ | Issue: hold a single frame for a duration |
+| 138 | Frame hold | Frame hold (distinct from freeze frame) | ✅ | Issue: hold a single frame for a duration |
 | 139 | Compound clips | Compound clips (distinct from nested sequences) | ☐ | Issue: combine clips into one compound clip |
-| 140 | Frame-step | Frame-step navigation | ☐ | Issue: step one frame forward/backward |
+| 140 | Frame-step | Frame-step navigation | ✅ | Issue: step one frame forward/backward |
 | **DROP list (excluded)** |
 | — | Watermark on export | **DROP** | — | Concept excluded per governance |
 | — | Pro gating, credits | **DROP** | — | No paid gates |

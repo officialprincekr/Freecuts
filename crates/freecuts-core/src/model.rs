@@ -2,7 +2,7 @@
 
 use crate::error::DomainError;
 use crate::keyframe::Animations;
-use crate::time::{Fps, Frame};
+use crate::time::{Fps, Frame, Rational};
 use serde::{Deserialize, Serialize};
 
 /// Stable identity for a clip. Never reused within a project.
@@ -12,6 +12,26 @@ pub struct ClipId(pub u64);
 /// Stable identity for a track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TrackId(pub u64);
+
+/// Stable identity for a nested sequence (compound clip source).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SequenceId(pub u64);
+
+/// What a clip shows: imported media, or another sequence rendered as one clip.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClipSource {
+    #[default]
+    Media,
+    Sequence(SequenceId),
+}
+
+/// A sequence nested inside a project. Its timeline renders like one clip.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NestedSequence {
+    pub id: SequenceId,
+    pub name: String,
+    pub timeline: Box<Timeline>,
+}
 
 /// What a track carries. Mirrors the parity matrix's track kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +77,9 @@ pub struct Clip {
     /// Optional group identifier so grouped clips can be manipulated together.
     #[serde(default)]
     pub group_id: Option<u64>,
+    /// What this clip shows: imported media or a nested sequence.
+    #[serde(default)]
+    pub source: ClipSource,
 }
 
 impl Clip {
@@ -78,6 +101,7 @@ impl Clip {
             speed_milli: DEFAULT_SPEED_MILLI,
             freeze_frame: None,
             group_id: None,
+            source: ClipSource::Media,
         }
     }
 
@@ -167,12 +191,15 @@ pub struct Timeline {
     pub fps: Fps,
     pub tracks: Vec<Track>,
     pub markers: Vec<Marker>,
+    /// Nested sequences addressable by clips via [`ClipSource::Sequence`].
+    #[serde(default)]
+    pub sequences: Vec<NestedSequence>,
     next_id: u64,
 }
 
 impl Timeline {
     pub fn new(fps: Fps) -> Self {
-        Timeline { fps, tracks: Vec::new(), markers: Vec::new(), next_id: 1 }
+        Timeline { fps, tracks: Vec::new(), markers: Vec::new(), sequences: Vec::new(), next_id: 1 }
     }
 
     /// Allocates an id unique within this timeline. Call before borrowing tracks
@@ -199,6 +226,25 @@ impl Timeline {
 
     pub fn require_track_mut(&mut self, id: TrackId) -> Result<&mut Track, DomainError> {
         self.track_mut(id).ok_or(DomainError::TrackNotFound { track: id })
+    }
+
+    /// Creates an empty nested sequence at the project fps and returns its id.
+    pub fn create_sequence(&mut self, name: impl Into<String>) -> SequenceId {
+        let id = SequenceId(self.alloc_id());
+        self.sequences.push(NestedSequence {
+            id,
+            name: name.into(),
+            timeline: Box::new(Timeline::new(self.fps)),
+        });
+        id
+    }
+
+    pub fn sequence(&self, id: SequenceId) -> Option<&NestedSequence> {
+        self.sequences.iter().find(|s| s.id == id)
+    }
+
+    pub fn sequence_mut(&mut self, id: SequenceId) -> Option<&mut NestedSequence> {
+        self.sequences.iter_mut().find(|s| s.id == id)
     }
 
     /// Finds (track id, clip) for a clip id.
@@ -254,6 +300,53 @@ impl Timeline {
     /// Validates the whole timeline: non-negative starts, positive durations,
     /// no overlaps within a track, sorted tracks.
     pub fn validate(&self) -> Result<(), DomainError> {
+        self.validate_tracks()?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut path = Vec::new();
+        self.validate_sequences(&mut seen, &mut path)
+    }
+
+    /// Validates nested sequences recursively: unique ids, no cycles, and every
+    /// clip source resolving inside its own timeline.
+    fn validate_sequences(
+        &self,
+        seen: &mut std::collections::BTreeSet<SequenceId>,
+        path: &mut Vec<SequenceId>,
+    ) -> Result<(), DomainError> {
+        for track in &self.tracks {
+            for clip in &track.clips {
+                if let ClipSource::Sequence(sid) = clip.source {
+                    if self.sequence(sid).is_none() {
+                        return Err(DomainError::InvalidTime {
+                            msg: format!(
+                                "clip {} references missing sequence {}",
+                                clip.id.0, sid.0
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        for seq in &self.sequences {
+            if path.contains(&seq.id) {
+                return Err(DomainError::InvalidTime {
+                    msg: format!("nested sequence cycle at {}", seq.id.0),
+                });
+            }
+            if !seen.insert(seq.id) {
+                return Err(DomainError::InvalidTime {
+                    msg: format!("duplicate nested sequence id {}", seq.id.0),
+                });
+            }
+            path.push(seq.id);
+            seq.timeline.validate_sequences(seen, path)?;
+            path.pop();
+            seq.timeline.validate_tracks()?;
+        }
+        Ok(())
+    }
+
+    fn validate_tracks(&self) -> Result<(), DomainError> {
         for track in &self.tracks {
             let mut prev_end = Frame::ZERO;
             let mut sorted = track.clips.clone();
@@ -357,5 +450,67 @@ mod tests {
         assert_eq!(tl.frame_step(Frame(0), -1), Frame(0));
         assert_eq!(tl.frame_step(Frame(10), 1), Frame(11));
         assert_eq!(tl.frame_step(Frame(49), 5), Frame(50));
+    }
+    #[test]
+    fn nested_sequence_holds_its_own_timeline() {
+        let mut tl = timeline();
+        let seq = tl.create_sequence("intro");
+        let inner = tl.sequence_mut(seq).unwrap();
+        let t = inner.timeline.add_track(TrackKind::Video, "inner");
+        inner.timeline.track_mut(t).unwrap().clips.push(Clip::new(
+            ClipId(999),
+            "in",
+            Frame(0),
+            Frame(10),
+            Frame::ZERO,
+        ));
+        tl.validate().unwrap();
+        assert_eq!(tl.sequence(seq).unwrap().timeline.tracks.len(), 1);
+    }
+
+    #[test]
+    fn duplicate_sequence_id_is_rejected() {
+        let mut tl = timeline();
+        let seq = tl.create_sequence("a");
+        let dup = tl.sequence(seq).unwrap().clone();
+        tl.sequences.push(dup);
+        assert!(tl.validate().is_err());
+    }
+
+    #[test]
+    fn sequence_cycle_is_rejected() {
+        let mut tl = timeline();
+        let seq = tl.create_sequence("a");
+        let inner = tl.sequence_mut(seq).unwrap();
+        inner.timeline.sequences.push(NestedSequence {
+            id: seq,
+            name: "loop".into(),
+            timeline: Box::new(Timeline::new(Fps::FPS_30)),
+        });
+        assert!(tl.validate().is_err());
+    }
+
+    #[test]
+    fn clip_referencing_missing_sequence_is_rejected() {
+        let mut tl = timeline();
+        let t = tl.add_track(TrackKind::Video, "V1");
+        let mut clip = Clip::new(ClipId(1), "orphan", Frame(0), Frame(10), Frame::ZERO);
+        clip.source = ClipSource::Sequence(SequenceId(404));
+        tl.track_mut(t).unwrap().clips.push(clip);
+        assert!(tl.validate().is_err());
+    }
+
+    #[test]
+    fn clip_source_roundtrips_through_json() {
+        let mut tl = timeline();
+        let seq = tl.create_sequence("intro");
+        let t = tl.add_track(TrackKind::Video, "V1");
+        let mut clip = Clip::new(ClipId(1), "nested", Frame(0), Frame(10), Frame::ZERO);
+        clip.source = ClipSource::Sequence(seq);
+        tl.track_mut(t).unwrap().clips.push(clip);
+        let json = serde_json::to_string(&tl).unwrap();
+        let back: Timeline = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, tl);
+        assert_eq!(back.track(t).unwrap().clips[0].source, ClipSource::Sequence(seq));
     }
 }
