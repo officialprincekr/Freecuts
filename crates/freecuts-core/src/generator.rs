@@ -16,6 +16,10 @@ pub enum Generator {
     Noise { seed: u32, strength: u8 },
     /// SMPTE color bars.
     Bars,
+    /// Running timecode HH:MM:SS:FF at the project rate (non-drop).
+    Timecode,
+    /// Incrementing number: value = start + frame / step.
+    Counter { start: i64, step: u32 },
 }
 
 impl Generator {
@@ -35,6 +39,8 @@ mod tests {
             Generator::Gradient { from: (0, 0, 0), to: (255, 255, 255), angle_deg: 90 },
             Generator::Noise { seed: 42, strength: 60 },
             Generator::Bars,
+            Generator::Timecode,
+            Generator::Counter { start: 3, step: 5 },
         ] {
             let json = serde_json::to_string(&g).unwrap();
             let back: Generator = serde_json::from_str(&json).unwrap();

@@ -17,6 +17,25 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// Bundled OFL/Apache font: drawtext needs a real font file, and CI has none.
+const FONT_TTF: &[u8] = include_bytes!("../../../assets/fonts/Roboto-Regular.ttf");
+
+fn write_font() -> Result<std::path::PathBuf, RenderError> {
+    let path = std::env::temp_dir().join(format!("freecuts-font-{}.ttf", std::process::id()));
+    if !path.exists() {
+        std::fs::write(&path, FONT_TTF)?;
+    }
+    Ok(path)
+}
+
+/// Non-drop HH:MM:SS:FF at an integer rate.
+fn timecode_at(frame: Frame, fps: i64) -> String {
+    let f = frame.as_i64();
+    let ff = f % fps;
+    let secs = f / fps;
+    format!("{:02}:{:02}:{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60, secs % 60, ff)
+}
+
 /// Render target geometry and encoder settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderSettings {
@@ -155,7 +174,13 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
 
 /// Builds the `-filter_complex` graph: one frame-exact color source per segment,
 /// spliced with concat.
-fn source_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
+fn source_expr(
+    seg: &Segment,
+    fps: &str,
+    width: u32,
+    height: u32,
+    font: Option<&std::path::Path>,
+) -> String {
     let d = seg.frames + 1; // one extra frame, trimmed exactly below
     match seg.generator {
         Some(Generator::Solid { r, g, b }) => {
@@ -176,6 +201,29 @@ fn source_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
         Some(Generator::Noise { seed, strength }) => format!(
             "nullsrc=s={width}x{height}:r={fps}:d={d},format=gray,geq=lum='128+(mod(X*7919+Y*104729+N*15485863+{seed}*2654435761,256)-128)*{strength}/100',format=yuv420p"
         ),
+        Some(Generator::Timecode) => {
+            let fps_int = fps
+                .split('/')
+                .next()
+                .and_then(|n| n.parse::<i64>().ok())
+                .zip(fps.split('/').nth(1).and_then(|n| n.parse::<i64>().ok()))
+                .map(|(n, dd)| (n as f64 / dd as f64).round().max(1.0) as i64)
+                .unwrap_or(30);
+            let tc = timecode_at(seg.start, fps_int).replace(':', "\\:");
+            let font = font.map(|f| f.display().to_string()).unwrap_or_default();
+            let size = (height / 8).max(12);
+            format!(
+                "color=c=black:s={width}x{height}:r={fps}:d={d},drawtext=fontfile={font}:fontsize={size}:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:timecode='{tc}':rate={fps_int}"
+            )
+        }
+        Some(Generator::Counter { start, step }) => {
+            let step = step.max(1);
+            let font = font.map(|f| f.display().to_string()).unwrap_or_default();
+            let size = (height / 8).max(12);
+            format!(
+                "color=c=black:s={width}x{height}:r={fps}:d={d},drawtext=fontfile={font}:fontsize={size}:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:text='%{{eif\\:trunc(n/{step})+{start}\\:d}}'"
+            )
+        }
         None => {
             let (r, g, b) = seg.color;
             format!("color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:r={fps}:d={d}")
@@ -183,10 +231,16 @@ fn source_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
     }
 }
 
-fn filter_graph(segments: &[Segment], fps: &str, width: u32, height: u32) -> String {
+fn filter_graph(
+    segments: &[Segment],
+    fps: &str,
+    width: u32,
+    height: u32,
+    font: Option<&std::path::Path>,
+) -> String {
     let mut parts = Vec::with_capacity(segments.len() + 1);
     for (i, seg) in segments.iter().enumerate() {
-        let source = source_expr(seg, fps, width, height);
+        let source = source_expr(seg, fps, width, height, font);
         parts.push(format!("{source},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]", seg.frames));
     }
     let labels: String = (0..segments.len()).map(|i| format!("[v{i}]")).collect();
@@ -214,7 +268,11 @@ fn render_segments(
     out_path: &Path,
     settings: &RenderSettings,
 ) -> Result<(), RenderError> {
-    let graph = filter_graph(segments, fps, settings.width, settings.height);
+    let needs_text = segments
+        .iter()
+        .any(|s| matches!(s.generator, Some(Generator::Timecode | Generator::Counter { .. })));
+    let font = if needs_text { Some(write_font()?) } else { None };
+    let graph = filter_graph(segments, fps, settings.width, settings.height, font.as_deref());
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
     if let Some(chapters) = chapters {
@@ -624,5 +682,55 @@ mod tests {
         render_timeline(&generator_timeline(g, 12), &out, &RenderSettings::default()).unwrap();
         assert_eq!(probe_frames(&out).unwrap(), 12);
         let _ = std::fs::remove_file(&out);
+    }
+    #[test]
+    fn timecode_generator_renders_and_is_deterministic() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let a = tmp_out("freecuts-gen-tc-a");
+        let b = tmp_out("freecuts-gen-tc-b");
+        let settings = RenderSettings::default();
+        render_timeline(&generator_timeline(Generator::Timecode, 15), &a, &settings).unwrap();
+        render_timeline(&generator_timeline(Generator::Timecode, 15), &b, &settings).unwrap();
+        assert_eq!(probe_frames(&a).unwrap(), 15);
+        assert_eq!(decoded_frames_hash(&a).unwrap(), decoded_frames_hash(&b).unwrap());
+        let _ = std::fs::remove_file(&a);
+        let _ = std::fs::remove_file(&b);
+    }
+
+    #[test]
+    fn timecode_at_formats_frames() {
+        assert_eq!(timecode_at(Frame(0), 30), "00:00:00:00");
+        assert_eq!(timecode_at(Frame(29), 30), "00:00:00:29");
+        assert_eq!(timecode_at(Frame(30), 30), "00:00:01:00");
+        assert_eq!(timecode_at(Frame(30 * 3661 + 5), 30), "01:01:01:05");
+    }
+
+    #[test]
+    fn counter_generator_differs_by_step() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let a = tmp_out("freecuts-gen-count-a");
+        let b = tmp_out("freecuts-gen-count-b");
+        let settings = RenderSettings::default();
+        render_timeline(
+            &generator_timeline(Generator::Counter { start: 0, step: 1 }, 10),
+            &a,
+            &settings,
+        )
+        .unwrap();
+        render_timeline(
+            &generator_timeline(Generator::Counter { start: 0, step: 10 }, 10),
+            &b,
+            &settings,
+        )
+        .unwrap();
+        assert_ne!(decoded_frames_hash(&a).unwrap(), decoded_frames_hash(&b).unwrap());
+        let _ = std::fs::remove_file(&a);
+        let _ = std::fs::remove_file(&b);
     }
 }
