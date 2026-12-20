@@ -36,6 +36,10 @@ pub enum BlendMode {
     LinearLight = 19,
     PinLight = 20,
     HardMix = 21,
+    Subtract = 22,
+    Divide = 23,
+    DarkerColor = 24,
+    LighterColor = 25,
 }
 
 impl BlendMode {
@@ -62,6 +66,10 @@ impl BlendMode {
             19 => BlendMode::LinearLight,
             20 => BlendMode::PinLight,
             21 => BlendMode::HardMix,
+            22 => BlendMode::Subtract,
+            23 => BlendMode::Divide,
+            24 => BlendMode::DarkerColor,
+            25 => BlendMode::LighterColor,
             _ => BlendMode::Normal,
         }
     }
@@ -548,6 +556,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             blended = o;
         }
         case 21u: { blended = select(vec3<f32>(0.0), vec3<f32>(1.0), b + t >= vec3<f32>(1.0)); }
+        case 22u: { blended = b - t; }
+        case 23u: { blended = b / max(t, vec3<f32>(0.0001)); }
+        case 24u: { blended = select(t, b, lum(b) <= lum(t)); }
+        case 25u: { blended = select(t, b, lum(b) >= lum(t)); }
         default: { blended = t; }
     }
     let cover = mask_coverage(in.uv, t4) * p.opacity;
@@ -1736,6 +1748,40 @@ mod tests {
         );
         assert_pixel(px(&out, 2, 8), [1.0, 1.0, 1.0, 1.0]); // opaque: white top
         assert_pixel(px(&out, 13, 8), [1.0, 0.0, 0.0, 1.0]); // transparent: red bottom
+    }
+
+    #[test]
+    fn subtract_and_divide_match_formulas() {
+        let Some(g) = ctx() else { return };
+        let b = Rgba::new(0.8, 0.5, 0.3, 1.0);
+        let t = Rgba::new(0.3, 0.5, 0.6, 1.0);
+        assert_pixel(g.composite_pixel(b, t, BlendMode::Subtract), [0.5, 0.0, 0.0, 1.0]);
+        assert_pixel(
+            g.composite_pixel(b, t, BlendMode::Divide),
+            [(0.8f32 / 0.3).min(1.0), 1.0, 0.5, 1.0],
+        );
+    }
+
+    #[test]
+    fn darker_and_lighter_color_pick_whole_color_by_luma() {
+        let Some(g) = ctx() else { return };
+        // bottom is brighter overall, top is darker overall
+        let bottom = Rgba::new(0.9, 0.9, 0.9, 1.0);
+        let top = Rgba::new(0.2, 0.1, 0.1, 1.0);
+        assert_pixel(g.composite_pixel(bottom, top, BlendMode::DarkerColor), [0.2, 0.1, 0.1, 1.0]);
+        assert_pixel(g.composite_pixel(bottom, top, BlendMode::LighterColor), [0.9, 0.9, 0.9, 1.0]);
+    }
+
+    #[test]
+    fn final_blend_modes_roundtrip_from_u32() {
+        for (v, m) in [
+            (22, BlendMode::Subtract),
+            (23, BlendMode::Divide),
+            (24, BlendMode::DarkerColor),
+            (25, BlendMode::LighterColor),
+        ] {
+            assert_eq!(BlendMode::from_u32(v), m);
+        }
     }
 }
 
