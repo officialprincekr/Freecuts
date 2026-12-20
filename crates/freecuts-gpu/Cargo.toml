@@ -10,3 +10,6 @@ description = "wgpu compositor for FreeCuts: blend modes, masks and GPU render t
 wgpu = { version = "31", default-features = false, features = ["vulkan", "wgsl"] }
 pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+naga = { version = "31.0.1", features = ["wgsl-in"] }

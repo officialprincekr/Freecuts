@@ -91,6 +91,11 @@ impl Rgba {
 pub enum MaskShape {
     Rect = 0,
     Ellipse = 1,
+    /// Mask by the top layer's luminance. `x0` is the threshold.
+    Luma = 2,
+    /// Mask by distance from a target color. `x0..x1` is the target RGB,
+    /// `y1` the tolerance.
+    Color = 3,
 }
 
 /// Normalized mask region (0..=1 in both axes) with feather and inversion.
@@ -113,6 +118,30 @@ impl Mask {
 
     pub fn ellipse(x0: f32, y0: f32, x1: f32, y1: f32) -> Self {
         Mask { shape: MaskShape::Ellipse, x0, y0, x1, y1, feather: 0.0, invert: false }
+    }
+
+    pub fn luma(threshold: f32) -> Self {
+        Mask {
+            shape: MaskShape::Luma,
+            x0: threshold,
+            y0: 0.0,
+            x1: 1.0,
+            y1: 1.0,
+            feather: 0.0,
+            invert: false,
+        }
+    }
+
+    pub fn color(target: [f32; 3], tolerance: f32) -> Self {
+        Mask {
+            shape: MaskShape::Color,
+            x0: target[0],
+            y0: target[1],
+            x1: target[2],
+            y1: tolerance,
+            feather: 0.0,
+            invert: false,
+        }
     }
 
     pub fn with_feather(mut self, feather: f32) -> Self {
@@ -349,7 +378,7 @@ fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
     return o;
 }
 
-fn mask_coverage(uv: vec2<f32>) -> f32 {
+fn mask_coverage(uv: vec2<f32>, t: vec3<f32>) -> f32 {
     let rect_min = p.mask_rect.xy;
     let rect_max = p.mask_rect.zw;
     // smoothstep with equal edges is undefined; keep a minimum softness.
@@ -360,6 +389,14 @@ fn mask_coverage(uv: vec2<f32>) -> f32 {
         let radius = max((rect_max - rect_min) * 0.5, vec2<f32>(1e-5));
         let d = length((uv - center) / radius);
         cover = smoothstep(1.0 + f, 1.0 - f, d);
+    } else if p.mask_kind == 2u {
+        let l = lum(t);
+        cover = smoothstep(p.mask_rect.x - f, p.mask_rect.x + f, l);
+    } else if p.mask_kind == 3u {
+        let target_rgb = p.mask_rect.xyz;
+        let tol = max(p.mask_rect.w, 0.0001);
+        let d = distance(t, target_rgb);
+        cover = 1.0 - smoothstep(tol - f, tol + f, d);
     } else {
         let inside = vec2<f32>(min(uv.x - rect_min.x, rect_max.x - uv.x),
                               min(uv.y - rect_min.y, rect_max.y - uv.y));
@@ -425,7 +462,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         case 21u: { blended = select(vec3<f32>(0.0), vec3<f32>(1.0), b + t >= vec3<f32>(1.0)); }
         default: { blended = t; }
     }
-    let cover = mask_coverage(in.uv);
+    let cover = mask_coverage(in.uv, t);
     let out = mix(b, blended, cover);
     return vec4<f32>(out, 1.0);
 }
@@ -1228,6 +1265,91 @@ mod tests {
             (21, BlendMode::HardMix),
         ] {
             assert_eq!(BlendMode::from_u32(v), m);
+        }
+    }
+    #[test]
+    fn luma_mask_selects_bright_regions() {
+        let Some(g) = ctx() else { return };
+        let mut img = Vec::with_capacity((W * H) as usize);
+        for _y in 0..H {
+            for x in 0..W {
+                let v: u8 = if x < W / 2 { 25 } else { 230 };
+                img.push([v, v, v, 255]);
+            }
+        }
+        let out = g.composite_image(
+            Rgba::new(1.0, 0.0, 0.0, 1.0), // bottom: red
+            &img,
+            BlendMode::Normal,
+            Some(Mask::luma(0.5)),
+            Effect::None,
+            W,
+            H,
+        );
+        // Dark half: mask off -> bottom red. Bright half: mask on -> top gray.
+        assert_pixel(px(&out, 2, 8), [1.0, 0.0, 0.0, 1.0]);
+        assert!(px(&out, 13, 8)[0] > 200 && px(&out, 13, 8)[1] > 200);
+    }
+
+    #[test]
+    fn color_mask_selects_matching_color() {
+        let Some(g) = ctx() else { return };
+        let mut img = Vec::with_capacity((W * H) as usize);
+        for _y in 0..H {
+            for x in 0..W {
+                img.push(if x < W / 2 { [220, 20, 20, 255] } else { [20, 20, 220, 255] });
+            }
+        }
+        let out = g.composite_image(
+            Rgba::BLACK,
+            &img,
+            BlendMode::Normal,
+            Some(Mask::color([0.86, 0.08, 0.08], 0.2)),
+            Effect::None,
+            W,
+            H,
+        );
+        // Matching red half keeps the top layer; the blue half is masked out.
+        assert!(px(&out, 2, 8)[0] > 200);
+        assert_eq!(px(&out, 13, 8), [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn luma_mask_invert_swaps_sides() {
+        let Some(g) = ctx() else { return };
+        let mut img = Vec::with_capacity((W * H) as usize);
+        for _y in 0..H {
+            for x in 0..W {
+                let v: u8 = if x < W / 2 { 25 } else { 230 };
+                img.push([v, v, v, 255]);
+            }
+        }
+        let out = g.composite_image(
+            Rgba::new(1.0, 0.0, 0.0, 1.0),
+            &img,
+            BlendMode::Normal,
+            Some(Mask::luma(0.5).inverted()),
+            Effect::None,
+            W,
+            H,
+        );
+        assert!(px(&out, 2, 8)[0] > 20 && px(&out, 2, 8)[1] > 20); // dark half now shows top
+        assert_pixel(px(&out, 13, 8), [1.0, 0.0, 0.0, 1.0]); // bright half now bottom
+    }
+}
+
+#[cfg(test)]
+mod shader_validation {
+    use super::*;
+
+    #[test]
+    fn shader_is_valid_wgsl() {
+        match naga::front::wgsl::parse_str(SHADER) {
+            Ok(_) => {}
+            Err(e) => {
+                let msg = e.emit_to_string(SHADER);
+                panic!("WGSL parse error:\n{msg}");
+            }
         }
     }
 }
