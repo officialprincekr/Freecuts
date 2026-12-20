@@ -866,6 +866,7 @@ impl GpuContext {
     }
 
     /// Convenience: layer with a blend mode, mask and effect at opacity 1.
+    #[allow(clippy::too_many_arguments)]
     pub fn composite_image(
         &self,
         bottom: Rgba,
