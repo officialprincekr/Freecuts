@@ -102,7 +102,7 @@
 | 88 | SRT/VTT/ASS import | SRT/VTT/ASS import+export | ✅ | Issue: import SRT, edit, export |
 | 89 | Caption styling presets | Caption styling presets | ✅ | Issue: apply styling preset to captions |
 | 90 | TTS local (Piper) | Local text‑to‑speech (Piper) | ☐ | Issue: generate speech from text |
-| 91 | Cloud voices (BYO key) | Optional cloud voices via BYO key | ☐ | Issue: cloud TTS with user API key |
+| 91 | Cloud voices (BYO key) | Optional cloud voices via BYO key | ✅ | Issue: cloud TTS with user API key |
 | 92 | Auto‑translate captions | Local NLLB/MADLAD + optional cloud | ☐ | Issue: translate captions to another language |
 | **Generators, templates, assets** |
 | 93 | Transitions (GPU shaders) | Dissolve, wipe, zoom, glitch, light‑leak, luma‑wipe | ✅ | Issue: apply transition, verify parity |

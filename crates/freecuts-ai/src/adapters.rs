@@ -9,7 +9,7 @@
 use crate::error::AiError;
 use crate::job::{CancelToken, ProgressFn};
 use crate::models::{ModelManifest, ModelStatus};
-use crate::provider::ByoKeyConfig;
+use crate::provider::{ByoKeyConfig, HttpTransport};
 use crate::runtime::{ProbeEnv, RuntimeCapability, RuntimeKind};
 use crate::tracker::LumaFrame;
 use freecuts_core::{CaptionCue, Fps};
@@ -576,11 +576,33 @@ impl TtsAdapter for PiperTtsAdapter {
 #[derive(Clone, Debug)]
 pub struct CloudTtsAdapter {
     pub config: ByoKeyConfig,
+    /// OpenAI-compatible speech endpoint.
+    pub endpoint: String,
+    pub model: String,
+    pub voice: String,
+    /// Host-supplied transport. Without one the adapter reports the offline path.
+    pub transport: Option<std::sync::Arc<dyn HttpTransport>>,
 }
 
 impl CloudTtsAdapter {
     pub fn new(provider: impl Into<String>, api_key: Option<String>) -> Self {
-        CloudTtsAdapter { config: ByoKeyConfig::new(provider, api_key) }
+        CloudTtsAdapter {
+            config: ByoKeyConfig::new(provider, api_key),
+            endpoint: "https://api.openai.com/v1/audio/speech".into(),
+            model: "tts-1".into(),
+            voice: "alloy".into(),
+            transport: None,
+        }
+    }
+
+    pub fn with_transport(mut self, transport: std::sync::Arc<dyn HttpTransport>) -> Self {
+        self.transport = Some(transport);
+        self
+    }
+
+    pub fn with_endpoint(mut self, endpoint: impl Into<String>) -> Self {
+        self.endpoint = endpoint.into();
+        self
     }
 }
 
@@ -619,15 +641,41 @@ impl TtsAdapter for CloudTtsAdapter {
                 msg: "TTS requires non-empty text and sample_rate_hz > 0".into(),
             });
         }
-        let _key = self.config.require_key()?;
-        Err(AiError::RuntimeUnavailable {
+        let key = self.config.require_key()?;
+        let transport = self.transport.as_ref().ok_or_else(|| AiError::RuntimeUnavailable {
             runtime: "HTTP transport".into(),
             feature: "cloud-tts (#91)".into(),
-            reason: "offline-first crate performs zero network calls".into(),
+            reason: "no host HTTP transport attached".into(),
             fallback: Some("Use local PiperTtsAdapter".into()),
             install_hint: "Attach a host HTTP client adapter to invoke BYO cloud TTS".into(),
+        })?;
+        let body = serde_json::json!({
+            "model": self.model,
+            "input": req.text,
+            "voice": self.voice,
+            "response_format": "pcm",
         })
+        .to_string();
+        let response = transport.post_json(&self.endpoint, key, &body)?;
+        decode_pcm_response(&response, req.sample_rate_hz)
     }
+}
+
+/// Decodes `{"audio": "<base64 pcm16le>"}` into float samples.
+fn decode_pcm_response(response: &str, sample_rate_hz: u32) -> Result<TtsAudio, AiError> {
+    use base64::Engine;
+    let value: serde_json::Value = serde_json::from_str(response)
+        .map_err(|e| AiError::InvalidInput { msg: format!("bad TTS response: {e}") })?;
+    let b64 = value
+        .get("audio")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AiError::InvalidInput { msg: "TTS response has no audio field".into() })?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| AiError::InvalidInput { msg: format!("bad base64 audio: {e}") })?;
+    let (words, _) = bytes.as_chunks::<2>();
+    let samples = words.iter().map(|c| i16::from_le_bytes(*c) as f32 / 32768.0).collect();
+    Ok(TtsAudio { sample_rate_hz, samples })
 }
 
 // === #92: Caption Translation (NLLB ONNX / Cloud BYO-key) ===
@@ -719,11 +767,25 @@ impl TranslateAdapter for NllbOnnxTranslateAdapter {
 #[derive(Clone, Debug)]
 pub struct CloudTranslateAdapter {
     pub config: ByoKeyConfig,
+    /// OpenAI-compatible chat completions endpoint.
+    pub endpoint: String,
+    pub model: String,
+    pub transport: Option<std::sync::Arc<dyn HttpTransport>>,
 }
 
 impl CloudTranslateAdapter {
     pub fn new(provider: impl Into<String>, api_key: Option<String>) -> Self {
-        CloudTranslateAdapter { config: ByoKeyConfig::new(provider, api_key) }
+        CloudTranslateAdapter {
+            config: ByoKeyConfig::new(provider, api_key),
+            endpoint: "https://api.openai.com/v1/chat/completions".into(),
+            model: "gpt-4o-mini".into(),
+            transport: None,
+        }
+    }
+
+    pub fn with_transport(mut self, transport: std::sync::Arc<dyn HttpTransport>) -> Self {
+        self.transport = Some(transport);
+        self
     }
 }
 
@@ -762,18 +824,76 @@ impl TranslateAdapter for CloudTranslateAdapter {
                 msg: "source_lang and target_lang must be non-empty".into(),
             });
         }
-        let _key = self.config.require_key()?;
-        Err(AiError::RuntimeUnavailable {
+        let key = self.config.require_key()?;
+        let transport = self.transport.as_ref().ok_or_else(|| AiError::RuntimeUnavailable {
             runtime: "HTTP transport".into(),
             feature: "caption-translation (#92)".into(),
-            reason: "offline-first crate performs zero network calls".into(),
+            reason: "no host HTTP transport attached".into(),
             fallback: Some(
                 "Edit bilingual secondary_text directly or import dual-language captions".into(),
             ),
             install_hint: "Attach a host HTTP client adapter to invoke BYO cloud translation"
                 .into(),
+        })?;
+        if req.cues.is_empty() {
+            return Ok(Vec::new());
+        }
+        let numbered: String = req
+            .cues
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("{}. {}", i + 1, c.text))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let body = serde_json::json!({
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": format!(
+                    "Translate subtitle lines from {} to {}. Reply with exactly one line per input line, no numbering.",
+                    req.source_lang, req.target_lang
+                )},
+                {"role": "user", "content": numbered},
+            ],
         })
+        .to_string();
+        let response = transport.post_json(&self.endpoint, key, &body)?;
+        let content = parse_chat_content(&response)?;
+        let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
+        // Every cue keeps its exact timing; untranslated ones keep their text
+        // rather than being dropped.
+        Ok(req
+            .cues
+            .iter()
+            .enumerate()
+            .map(|(i, cue)| {
+                let mut out = cue.clone();
+                if let Some(line) = lines.get(i) {
+                    let line = line.trim();
+                    if line != cue.text {
+                        out.secondary_text = Some(cue.text.clone());
+                    }
+                    out.text = line.to_string();
+                }
+                out
+            })
+            .collect())
     }
+}
+
+/// Extracts `choices[0].message.content` from a chat completions response.
+fn parse_chat_content(response: &str) -> Result<String, AiError> {
+    let value: serde_json::Value = serde_json::from_str(response)
+        .map_err(|e| AiError::InvalidInput { msg: format!("bad chat response: {e}") })?;
+    value
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|c| c.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| AiError::InvalidInput {
+            msg: "chat response has no choices[0].message.content".into(),
+        })
 }
 
 #[cfg(test)]
@@ -933,5 +1053,169 @@ mod tests {
         ));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+    // === BYO-key cloud paths (#91, #92) with an injected mock transport ===
+
+    #[derive(Debug)]
+    struct MockTransport {
+        responses: std::sync::Mutex<std::collections::VecDeque<String>>,
+        calls: std::sync::Mutex<Vec<(String, String, String)>>,
+    }
+
+    impl MockTransport {
+        fn new(responses: Vec<String>) -> std::sync::Arc<Self> {
+            std::sync::Arc::new(MockTransport {
+                responses: std::sync::Mutex::new(responses.into()),
+                calls: std::sync::Mutex::new(Vec::new()),
+            })
+        }
+
+        fn calls(&self) -> Vec<(String, String, String)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl HttpTransport for MockTransport {
+        fn post_json(&self, url: &str, bearer: &str, body: &str) -> Result<String, AiError> {
+            self.calls.lock().unwrap().push((url.into(), bearer.into(), body.into()));
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or(AiError::InvalidInput { msg: "mock: no response queued".into() })
+        }
+    }
+
+    fn cloud_ctx<'a>(
+        env: &'a ProbeEnv,
+        manifest: &'a ModelManifest,
+        root: &'a Path,
+    ) -> AdapterContext<'a> {
+        AdapterContext::new(env, manifest, root)
+    }
+
+    fn tts_req() -> TtsRequest {
+        TtsRequest { text: "hello world".into(), voice: "alloy".into(), sample_rate_hz: 16_000 }
+    }
+
+    #[test]
+    fn cloud_tts_requires_key() {
+        let manifest = repo_manifest();
+        let env = ProbeEnv::default();
+        let root = std::env::temp_dir();
+        let ctx = cloud_ctx(&env, &manifest, &root);
+        let adapter = CloudTtsAdapter::new("openai", None);
+        let err = adapter.synthesize(&tts_req(), &ctx, &CancelToken::new(), None).unwrap_err();
+        assert!(matches!(err, AiError::ProviderUnconfigured { .. }));
+    }
+
+    #[test]
+    fn cloud_tts_requires_transport() {
+        let manifest = repo_manifest();
+        let env = ProbeEnv::default();
+        let root = std::env::temp_dir();
+        let ctx = cloud_ctx(&env, &manifest, &root);
+        let adapter = CloudTtsAdapter::new("openai", Some("sk-test".into()));
+        let err = adapter.synthesize(&tts_req(), &ctx, &CancelToken::new(), None).unwrap_err();
+        assert!(matches!(err, AiError::RuntimeUnavailable { .. }));
+    }
+
+    #[test]
+    fn cloud_tts_posts_and_decodes_pcm() {
+        use base64::Engine;
+        let manifest = repo_manifest();
+        let env = ProbeEnv::default();
+        let root = std::env::temp_dir();
+        let ctx = cloud_ctx(&env, &manifest, &root);
+
+        let pcm: Vec<u8> = [0i16, 16384, -16384].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(pcm);
+        let transport = MockTransport::new(vec![format!("{{\"audio\": \"{b64}\"}}")]);
+        let adapter = CloudTtsAdapter::new("openai", Some("sk-test".into()))
+            .with_endpoint("http://localhost:9999/v1/audio/speech")
+            .with_transport(transport.clone());
+        let audio = adapter.synthesize(&tts_req(), &ctx, &CancelToken::new(), None).unwrap();
+        assert_eq!(audio.sample_rate_hz, 16_000);
+        assert_eq!(audio.samples.len(), 3);
+        assert!((audio.samples[0] - 0.0).abs() < 1e-6);
+        assert!((audio.samples[1] - 0.5).abs() < 1e-6);
+        assert!((audio.samples[2] + 0.5).abs() < 1e-6);
+
+        let calls = transport.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "http://localhost:9999/v1/audio/speech");
+        assert_eq!(calls[0].1, "sk-test");
+        assert!(calls[0].2.contains("hello world"));
+        assert!(calls[0].2.contains("alloy"));
+    }
+
+    #[test]
+    fn cloud_tts_respects_cancel() {
+        let manifest = repo_manifest();
+        let env = ProbeEnv::default();
+        let root = std::env::temp_dir();
+        let ctx = cloud_ctx(&env, &manifest, &root);
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let adapter = CloudTtsAdapter::new("openai", Some("sk-test".into()))
+            .with_transport(MockTransport::new(vec![]));
+        let err = adapter.synthesize(&tts_req(), &ctx, &cancel, None).unwrap_err();
+        assert!(matches!(err, AiError::Cancelled { .. }));
+    }
+
+    fn cue(start: i64, end: i64, text: &str) -> CaptionCue {
+        CaptionCue {
+            start: Frame(start),
+            end: Frame(end),
+            text: text.into(),
+            secondary_text: None,
+            words: vec![],
+        }
+    }
+
+    fn translate_req(cues: &[CaptionCue]) -> TranslateRequest<'_> {
+        TranslateRequest { cues, source_lang: "en".into(), target_lang: "de".into() }
+    }
+
+    #[test]
+    fn cloud_translate_requires_key() {
+        let manifest = repo_manifest();
+        let env = ProbeEnv::default();
+        let root = std::env::temp_dir();
+        let ctx = cloud_ctx(&env, &manifest, &root);
+        let cues = [cue(0, 10, "Hello")];
+        let adapter = CloudTranslateAdapter::new("openai", None);
+        let err = adapter
+            .translate_cues(&translate_req(&cues), &ctx, &CancelToken::new(), None)
+            .unwrap_err();
+        assert!(matches!(err, AiError::ProviderUnconfigured { .. }));
+    }
+
+    #[test]
+    fn cloud_translate_preserves_timing_and_bilingual_text() {
+        let manifest = repo_manifest();
+        let env = ProbeEnv::default();
+        let root = std::env::temp_dir();
+        let ctx = cloud_ctx(&env, &manifest, &root);
+        let cues = [cue(0, 10, "Hello"), cue(10, 25, "World")];
+        let response = serde_json::json!({
+            "choices": [{"message": {"content": "Hallo\nWelt"}}]
+        })
+        .to_string();
+        let transport = MockTransport::new(vec![response]);
+        let adapter = CloudTranslateAdapter::new("openai", Some("sk-test".into()))
+            .with_transport(transport.clone());
+        let out =
+            adapter.translate_cues(&translate_req(&cues), &ctx, &CancelToken::new(), None).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].text, "Hallo");
+        assert_eq!(out[1].text, "Welt");
+        assert_eq!(out[0].start, Frame(0));
+        assert_eq!(out[0].end, Frame(10));
+        assert_eq!(out[1].start, Frame(10));
+        assert_eq!(out[1].end, Frame(25));
+        assert_eq!(out[0].secondary_text.as_deref(), Some("Hello"));
+        assert_eq!(out[1].secondary_text.as_deref(), Some("World"));
+        assert_eq!(transport.calls().len(), 1);
     }
 }

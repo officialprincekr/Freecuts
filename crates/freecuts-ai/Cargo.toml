@@ -7,6 +7,7 @@ repository.workspace = true
 description = "Pure-Rust AI model manager, cancel/progress runner, local deterministic analysis ops, and BYO-key provider traits for FreeCuts."
 
 [dependencies]
+base64 = "0.23.1"
 freecuts-core = { path = "../freecuts-core" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

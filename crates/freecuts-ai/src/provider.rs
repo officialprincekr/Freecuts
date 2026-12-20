@@ -45,6 +45,17 @@ impl ByoKeyConfig {
     }
 }
 
+/// Minimal synchronous JSON-over-HTTP transport for BYO-key cloud adapters.
+///
+/// The AI crate never opens sockets itself: the host (desktop / web / CLI)
+/// injects an implementation, and tests inject a mock. This keeps the
+/// offline-first guarantee while making cloud paths real and testable.
+pub trait HttpTransport: Send + Sync + std::fmt::Debug {
+    /// POST `body` (JSON) to `url` with `Authorization: Bearer <bearer>`.
+    /// Returns the response body as a string.
+    fn post_json(&self, url: &str, bearer: &str, body: &str) -> Result<String, AiError>;
+}
+
 pub trait ProviderAdapter {
     fn name(&self) -> &str;
     fn is_configured(&self) -> bool;
