@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["apps/desktop/src-tauri"]
 members = ["crates/freecuts-core", "crates/freecuts-ai", "crates/freecuts-render", "crates/freecuts-gpu", "apps/cli"]
 
 [workspace.package]
