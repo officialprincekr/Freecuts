@@ -15,6 +15,20 @@ fn require_unlocked(tl: &mut Timeline, track: TrackId) -> Result<(), DomainError
     Ok(())
 }
 
+fn checked_add_frame(a: Frame, b: i64, ctx: &str) -> Result<Frame, DomainError> {
+    a.as_i64()
+        .checked_add(b)
+        .map(Frame)
+        .ok_or_else(|| DomainError::OutOfBounds { msg: format!("{ctx} frame overflow") })
+}
+
+fn checked_sub_frame(a: Frame, b: i64, ctx: &str) -> Result<Frame, DomainError> {
+    a.as_i64()
+        .checked_sub(b)
+        .map(Frame)
+        .ok_or_else(|| DomainError::OutOfBounds { msg: format!("{ctx} frame overflow") })
+}
+
 // === Roll trim (Issue #3) ===
 
 /// Shifts the shared cut between two adjacent clips `left` and `right` by
@@ -47,10 +61,10 @@ impl Command for RollTrimCmd {
                 msg: "roll trim requires adjacent clips touching at the cut".into(),
             });
         }
-        let new_l_dur = Frame(l.duration.as_i64() + self.delta);
-        let new_r_start = Frame(r.start.as_i64() + self.delta);
-        let new_r_dur = Frame(r.duration.as_i64() - self.delta);
-        let new_r_src = Frame(r.source_in.as_i64() + self.delta);
+        let new_l_dur = checked_add_frame(l.duration, self.delta, "roll trim")?;
+        let new_r_start = checked_add_frame(r.start, self.delta, "roll trim")?;
+        let new_r_dur = checked_sub_frame(r.duration, self.delta, "roll trim")?;
+        let new_r_src = checked_add_frame(r.source_in, self.delta, "roll trim")?;
         if new_l_dur.as_i64() <= 0 || new_r_dur.as_i64() <= 0 {
             return Err(DomainError::OutOfBounds {
                 msg: "roll trim would make clip duration non-positive".into(),
@@ -126,7 +140,7 @@ impl Command for SlipTrimCmd {
         let track = tl.require_track_mut(self.track)?;
         let clip =
             track.clip_mut(self.clip).ok_or(DomainError::ClipNotFound { clip: self.clip })?;
-        let new_src = Frame(clip.source_in.as_i64() + self.delta);
+        let new_src = checked_add_frame(clip.source_in, self.delta, "slip trim")?;
         if new_src.as_i64() < 0 {
             return Err(DomainError::OutOfBounds {
                 msg: "slip trim would make source_in negative".into(),
@@ -182,57 +196,63 @@ impl Command for SlideTrimCmd {
             .position(|c| c.id == self.clip)
             .ok_or(DomainError::ClipNotFound { clip: self.clip })?;
         let cur = &track.clips[idx];
-        let new_start = Frame(cur.start.as_i64() + self.delta);
+        let new_start = checked_add_frame(cur.start, self.delta, "slide trim")?;
         if new_start.as_i64() < 0 {
             return Err(DomainError::OutOfBounds {
                 msg: "slide trim would move clip before frame 0".into(),
             });
         }
+        let new_end = checked_add_frame(new_start, cur.duration.as_i64(), "slide trim")?;
         let has_prev = idx > 0 && track.clips[idx - 1].end() == cur.start;
         let has_next = idx + 1 < track.clips.len() && track.clips[idx + 1].start == cur.end();
-        if has_prev {
-            let new_prev_dur = track.clips[idx - 1].duration.as_i64() + self.delta;
-            if new_prev_dur <= 0 {
+        let new_prev_dur = if has_prev {
+            let d = checked_add_frame(track.clips[idx - 1].duration, self.delta, "slide trim")?;
+            if d.as_i64() <= 0 {
                 return Err(DomainError::OutOfBounds {
                     msg: "slide trim would make previous clip non-positive".into(),
                 });
             }
-        } else if idx > 0 && new_start < track.clips[idx - 1].end() {
-            return Err(DomainError::Overlap {
-                clip: track.clips[idx - 1].name.clone(),
-                start: new_start,
-                end: new_start + cur.duration,
-            });
-        }
-        if has_next {
-            let new_next_dur = track.clips[idx + 1].duration.as_i64() - self.delta;
-            let new_next_src = track.clips[idx + 1].source_in.as_i64() + self.delta;
-            if new_next_dur <= 0 || new_next_src < 0 {
+            Some(d)
+        } else {
+            if idx > 0 && new_start < track.clips[idx - 1].end() {
+                return Err(DomainError::Overlap {
+                    clip: track.clips[idx - 1].name.clone(),
+                    start: new_start,
+                    end: new_end,
+                });
+            }
+            None
+        };
+        let next_vals = if has_next {
+            let next_clip = &track.clips[idx + 1];
+            let new_next_start = checked_add_frame(next_clip.start, self.delta, "slide trim")?;
+            let new_next_dur = checked_sub_frame(next_clip.duration, self.delta, "slide trim")?;
+            let new_next_src = checked_add_frame(next_clip.source_in, self.delta, "slide trim")?;
+            if new_next_dur.as_i64() <= 0 || new_next_src.as_i64() < 0 {
                 return Err(DomainError::OutOfBounds {
                     msg: "slide trim exceeds adjacent next clip bounds".into(),
                 });
             }
-        } else if idx + 1 < track.clips.len()
-            && new_start + cur.duration > track.clips[idx + 1].start
-        {
-            return Err(DomainError::Overlap {
-                clip: track.clips[idx + 1].name.clone(),
-                start: new_start,
-                end: new_start + cur.duration,
-            });
-        }
+            Some((new_next_start, new_next_dur, new_next_src))
+        } else {
+            if idx + 1 < track.clips.len() && new_end > track.clips[idx + 1].start {
+                return Err(DomainError::Overlap {
+                    clip: track.clips[idx + 1].name.clone(),
+                    start: new_start,
+                    end: new_end,
+                });
+            }
+            None
+        };
         self.snapshot = Some(track.clips.clone());
-        if has_prev {
-            track.clips[idx - 1].duration =
-                Frame(track.clips[idx - 1].duration.as_i64() + self.delta);
+        if let Some(d) = new_prev_dur {
+            track.clips[idx - 1].duration = d;
         }
         track.clips[idx].start = new_start;
-        if has_next {
-            track.clips[idx + 1].start = Frame(track.clips[idx + 1].start.as_i64() + self.delta);
-            track.clips[idx + 1].duration =
-                Frame(track.clips[idx + 1].duration.as_i64() - self.delta);
-            track.clips[idx + 1].source_in =
-                Frame(track.clips[idx + 1].source_in.as_i64() + self.delta);
+        if let Some((ns, nd, nsrc)) = next_vals {
+            track.clips[idx + 1].start = ns;
+            track.clips[idx + 1].duration = nd;
+            track.clips[idx + 1].source_in = nsrc;
         }
         track.sort();
         Ok(())
@@ -275,13 +295,15 @@ impl Command for NudgeClipCmd {
         require_unlocked(tl, self.track)?;
         let track = tl.require_track_mut(self.track)?;
         let cur = track.clip(self.clip).ok_or(DomainError::ClipNotFound { clip: self.clip })?;
-        let new_start = Frame(cur.start.as_i64() + self.delta);
+        let new_start = checked_add_frame(cur.start, self.delta, "nudge clip")?;
         if new_start.as_i64() < 0 {
             return Err(DomainError::OutOfBounds { msg: "nudge before frame 0".into() });
         }
         let dur = cur.duration;
+        let _new_end = checked_add_frame(new_start, dur.as_i64(), "nudge clip")?;
+        let cur_start = cur.start;
         track.check_free(new_start, dur, Some(self.clip))?;
-        self.prev_start = Some(cur.start);
+        self.prev_start = Some(cur_start);
         track.clip_mut(self.clip).unwrap().start = new_start;
         track.sort();
         Ok(())
@@ -315,6 +337,8 @@ pub struct OverwriteClipCmd {
     start: Frame,
     duration: Frame,
     source_in: Frame,
+    new_id: Option<ClipId>,
+    right_ids: Vec<ClipId>,
     snapshot: Option<Vec<Clip>>,
 }
 
@@ -326,6 +350,8 @@ impl OverwriteClipCmd {
             start,
             duration,
             source_in: Frame::ZERO,
+            new_id: None,
+            right_ids: Vec::new(),
             snapshot: None,
         }
     }
@@ -339,23 +365,28 @@ impl Command for OverwriteClipCmd {
                 msg: "overwrite requires non-negative start and positive duration".into(),
             });
         }
-        let end = self.start + self.duration;
-        let new_id = ClipId(tl.alloc_id());
-        // Pre-allocate potential right-split ids in a single pass.
-        let mut right_ids = Vec::new();
-        let existing_len = tl
-            .track(self.track)
-            .ok_or(DomainError::TrackNotFound { track: self.track })?
-            .clips
-            .len();
-        for _ in 0..existing_len {
-            right_ids.push(ClipId(tl.alloc_id()));
+        let end = checked_add_frame(self.start, self.duration.as_i64(), "overwrite clip")?;
+        let mut split_count = 0usize;
+        for clip in
+            &tl.track(self.track).ok_or(DomainError::TrackNotFound { track: self.track })?.clips
+        {
+            if clip.overlaps(self.start, self.duration) && clip.end() > end {
+                let offset = checked_sub_frame(end, clip.start.as_i64(), "overwrite clip")?;
+                checked_add_frame(clip.source_in, offset.as_i64(), "overwrite clip")?;
+                if clip.start < self.start {
+                    split_count += 1;
+                }
+            }
+        }
+        let new_id = *self.new_id.get_or_insert_with(|| ClipId(tl.alloc_id()));
+        while self.right_ids.len() < split_count {
+            self.right_ids.push(ClipId(tl.alloc_id()));
         }
         let track = tl.require_track_mut(self.track)?;
         self.snapshot = Some(track.clips.clone());
 
         let mut next_clips = Vec::with_capacity(track.clips.len() + 2);
-        let mut rid_iter = right_ids.into_iter();
+        let mut rid_idx = 0usize;
         for clip in track.clips.drain(..) {
             if !clip.overlaps(self.start, self.duration) {
                 next_clips.push(clip);
@@ -371,7 +402,12 @@ impl Command for OverwriteClipCmd {
             if clip.end() > end {
                 let offset = end - clip.start;
                 let mut right = clip.clone();
-                right.id = if clip.start < self.start { rid_iter.next().unwrap() } else { clip.id };
+                if clip.start < self.start {
+                    right.id = self.right_ids[rid_idx];
+                    rid_idx += 1;
+                } else {
+                    right.id = clip.id;
+                }
                 right.start = end;
                 right.duration = clip.end() - end;
                 right.source_in = clip.source_in + offset;
@@ -559,12 +595,13 @@ impl Command for SetFreezeFrameCmd {
 #[derive(Debug)]
 pub struct GroupClipsCmd {
     clips: Vec<(TrackId, ClipId)>,
+    group_id: Option<u64>,
     prev: Option<Vec<(TrackId, ClipId, Option<u64>)>>,
 }
 
 impl GroupClipsCmd {
     pub fn new(clips: Vec<(TrackId, ClipId)>) -> Self {
-        GroupClipsCmd { clips, prev: None }
+        GroupClipsCmd { clips, group_id: None, prev: None }
     }
 }
 
@@ -587,7 +624,7 @@ impl Command for GroupClipsCmd {
             let c = t.clip(cid).ok_or(DomainError::ClipNotFound { clip: cid })?;
             prev.push((tid, cid, c.group_id));
         }
-        let gid = tl.alloc_id();
+        let gid = *self.group_id.get_or_insert_with(|| tl.alloc_id());
         for &(tid, cid) in &self.clips {
             tl.require_track_mut(tid)?.clip_mut(cid).unwrap().group_id = Some(gid);
         }
@@ -1016,6 +1053,7 @@ mod tests {
         assert_eq!(tl.track(a1).unwrap().clip(a).unwrap().group_id, None);
         h.redo(&mut tl).unwrap().unwrap();
         let gid2 = tl.track(v1).unwrap().clip(v).unwrap().group_id.unwrap();
+        assert_eq!(gid2, gid);
         assert_eq!(tl.track(a1).unwrap().clip(a).unwrap().group_id, Some(gid2));
 
         // Cross-track locked ungroup fails atomically without clearing unlocked track.
@@ -1026,5 +1064,127 @@ mod tests {
         );
         assert_eq!(tl.track(v1).unwrap().clip(v).unwrap().group_id, Some(gid2));
         assert_eq!(tl.track(a1).unwrap().clip(a).unwrap().group_id, Some(gid2));
+    }
+
+    #[test]
+    fn overwrite_redo_reuses_ids_for_downstream_commands() {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let v1 = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(v1, "base", Frame(0), Frame(100))), &mut tl).unwrap();
+        let pre_overwrite = tl.clone();
+
+        h.execute(Box::new(OverwriteClipCmd::new(v1, "over", Frame(20), Frame(30))), &mut tl)
+            .unwrap();
+        let t = tl.track(v1).unwrap();
+        assert_eq!(t.clips.len(), 3);
+        let over_id = t.clips[1].id;
+        let right_id = t.clips[2].id;
+
+        h.execute(Box::new(SetClipSpeedCmd::new(v1, over_id, 2000)), &mut tl).unwrap();
+        let post_apply = tl.clone();
+
+        h.undo(&mut tl).unwrap().unwrap();
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl.tracks, pre_overwrite.tracks);
+
+        h.redo(&mut tl).unwrap().unwrap();
+        h.redo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl, post_apply);
+        assert_eq!(tl.track(v1).unwrap().clips[1].id, over_id);
+        assert_eq!(tl.track(v1).unwrap().clips[2].id, right_id);
+        assert_eq!(tl.track(v1).unwrap().clip(over_id).unwrap().speed_milli, 2000);
+        assert_eq!(tl.validate(), Ok(()));
+    }
+
+    #[test]
+    fn group_ungroup_redo_reuses_group_id() {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let v1 = tl.add_track(TrackKind::Video, "V1");
+        let a1 = tl.add_track(TrackKind::Audio, "A1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(v1, "v", Frame(0), Frame(30))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(a1, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        let v = tl.track(v1).unwrap().clips[0].id;
+        let a = tl.track(a1).unwrap().clips[0].id;
+        let pre_group = tl.clone();
+
+        h.execute(Box::new(GroupClipsCmd::new(vec![(v1, v), (a1, a)])), &mut tl).unwrap();
+        let gid = tl.track(v1).unwrap().clip(v).unwrap().group_id.unwrap();
+        let post_group = tl.clone();
+
+        h.execute(Box::new(UngroupClipsCmd::new(gid)), &mut tl).unwrap();
+        let post_ungroup = tl.clone();
+        assert_eq!(tl.track(v1).unwrap().clip(v).unwrap().group_id, None);
+
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl, post_group);
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl.tracks, pre_group.tracks);
+
+        h.redo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl, post_group);
+        assert_eq!(tl.track(v1).unwrap().clip(v).unwrap().group_id, Some(gid));
+        assert_eq!(tl.track(a1).unwrap().clip(a).unwrap().group_id, Some(gid));
+
+        h.redo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl, post_ungroup);
+        assert_eq!(tl.track(v1).unwrap().clip(v).unwrap().group_id, None);
+        assert_eq!(tl.track(a1).unwrap().clip(a).unwrap().group_id, None);
+    }
+
+    #[test]
+    fn extreme_frame_deltas_return_out_of_bounds_without_panic() {
+        let (mut tl, mut h, v1, a, b) = setup_two_adjacent();
+        h.execute(Box::new(InsertClipCmd::new(v1, "c", Frame(70), Frame(20))), &mut tl).unwrap();
+        let c = tl.track(v1).unwrap().clips[2].id;
+        let snapshot = tl.clone();
+
+        for delta in [i64::MAX, i64::MIN] {
+            assert!(matches!(
+                h.execute(Box::new(RollTrimCmd::new(v1, a, b, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+            assert!(matches!(
+                h.execute(Box::new(SlipTrimCmd::new(v1, b, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+            assert!(matches!(
+                h.execute(Box::new(SlideTrimCmd::new(v1, a, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+            assert!(matches!(
+                h.execute(Box::new(SlideTrimCmd::new(v1, b, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+            assert!(matches!(
+                h.execute(Box::new(SlideTrimCmd::new(v1, c, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+            assert!(matches!(
+                h.execute(Box::new(NudgeClipCmd::new(v1, a, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+            assert!(matches!(
+                h.execute(Box::new(NudgeClipCmd::new(v1, b, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+        }
+
+        assert!(matches!(
+            h.execute(
+                Box::new(OverwriteClipCmd::new(v1, "ov", Frame(i64::MAX - 5), Frame(10))),
+                &mut tl
+            ),
+            Err(DomainError::OutOfBounds { .. })
+        ));
+        assert!(matches!(
+            h.execute(
+                Box::new(OverwriteClipCmd::new(v1, "ov", Frame(1), Frame(i64::MAX))),
+                &mut tl
+            ),
+            Err(DomainError::OutOfBounds { .. })
+        ));
+        assert_eq!(tl, snapshot);
     }
 }
