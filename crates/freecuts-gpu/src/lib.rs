@@ -19,6 +19,14 @@ pub enum BlendMode {
     Multiply = 1,
     Screen = 2,
     Overlay = 3,
+    Darken = 4,
+    Lighten = 5,
+    ColorDodge = 6,
+    ColorBurn = 7,
+    HardLight = 8,
+    SoftLight = 9,
+    Difference = 10,
+    Exclusion = 11,
 }
 
 impl BlendMode {
@@ -27,6 +35,14 @@ impl BlendMode {
             1 => BlendMode::Multiply,
             2 => BlendMode::Screen,
             3 => BlendMode::Overlay,
+            4 => BlendMode::Darken,
+            5 => BlendMode::Lighten,
+            6 => BlendMode::ColorDodge,
+            7 => BlendMode::ColorBurn,
+            8 => BlendMode::HardLight,
+            9 => BlendMode::SoftLight,
+            10 => BlendMode::Difference,
+            11 => BlendMode::Exclusion,
             _ => BlendMode::Normal,
         }
     }
@@ -162,6 +178,56 @@ fn mask_coverage(uv: vec2<f32>) -> f32 {
     return clamp(cover, 0.0, 1.0);
 }
 
+
+fn dodge(b: f32, t: f32) -> f32 {
+    if b <= 0.0 { return 0.0; }
+    if t >= 1.0 { return 1.0; }
+    return min(1.0, b / (1.0 - t));
+}
+
+fn burn(b: f32, t: f32) -> f32 {
+    if b >= 1.0 { return 1.0; }
+    if t <= 0.0 { return 0.0; }
+    return 1.0 - min(1.0, (1.0 - b) / t);
+}
+
+fn soft(b: f32, t: f32) -> f32 {
+    var d: f32;
+    if b <= 0.25 {
+        d = ((16.0 * b - 12.0) * b + 4.0) * b;
+    } else {
+        d = sqrt(b);
+    }
+    if t <= 0.5 {
+        return b - (1.0 - 2.0 * t) * b * (1.0 - b);
+    }
+    return b + (2.0 * t - 1.0) * (d - b);
+}
+
+fn dodge_v(b: vec3<f32>, t: vec3<f32>) -> vec3<f32> {
+    var o: vec3<f32>;
+    for (var i = 0; i < 3; i++) {
+        o[i] = dodge(b[i], t[i]);
+    }
+    return o;
+}
+
+fn burn_v(b: vec3<f32>, t: vec3<f32>) -> vec3<f32> {
+    var o: vec3<f32>;
+    for (var i = 0; i < 3; i++) {
+        o[i] = burn(b[i], t[i]);
+    }
+    return o;
+}
+
+fn soft_v(b: vec3<f32>, t: vec3<f32>) -> vec3<f32> {
+    var o: vec3<f32>;
+    for (var i = 0; i < 3; i++) {
+        o[i] = soft(b[i], t[i]);
+    }
+    return o;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let b = p.bottom.rgb;
@@ -173,6 +239,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         case 3u: {
             blended = select(2.0 * b * t, 1.0 - 2.0 * (1.0 - b) * (1.0 - t), b > vec3<f32>(0.5));
         }
+        case 4u: { blended = min(b, t); }
+        case 5u: { blended = max(b, t); }
+        case 6u: { blended = dodge_v(b, t); }
+        case 7u: { blended = burn_v(b, t); }
+        case 8u: {
+            blended = select(2.0 * b * t, 1.0 - 2.0 * (1.0 - b) * (1.0 - t), t > vec3<f32>(0.5));
+        }
+        case 9u: { blended = soft_v(b, t); }
+        case 10u: { blended = abs(b - t); }
+        case 11u: { blended = b + t - 2.0 * b * t; }
         default: { blended = t; }
     }
     let cover = mask_coverage(in.uv);
@@ -557,5 +633,101 @@ mod tests {
             )
         };
         assert_eq!(run(), run());
+    }
+    #[test]
+    fn darken_and_lighten_pick_extremes() {
+        let Some(g) = ctx() else { return };
+        let bottom = Rgba::new(0.2, 0.6, 0.9, 1.0);
+        let top = Rgba::new(0.8, 0.3, 0.5, 1.0);
+        assert_pixel(g.composite_pixel(bottom, top, BlendMode::Darken), [0.2, 0.3, 0.5, 1.0]);
+        assert_pixel(g.composite_pixel(bottom, top, BlendMode::Lighten), [0.8, 0.6, 0.9, 1.0]);
+    }
+
+    #[test]
+    fn color_dodge_and_burn_match_formulas() {
+        let Some(g) = ctx() else { return };
+        let bottom = Rgba::new(0.4, 1.0, 0.0, 1.0);
+        let top = Rgba::new(0.5, 0.5, 0.5, 1.0);
+        let dodge = g.composite_pixel(bottom, top, BlendMode::ColorDodge);
+        assert_pixel(
+            dodge,
+            [
+                (0.4f32 / (1.0 - 0.5)).min(1.0),
+                1.0,
+                0.0, // b == 0 => 0
+                1.0,
+            ],
+        );
+        let burn = g.composite_pixel(bottom, top, BlendMode::ColorBurn);
+        assert_pixel(
+            burn,
+            [
+                1.0 - ((1.0f32 - 0.4) / 0.5).min(1.0),
+                1.0, // b == 1 => 1
+                0.0, // t > 0, b == 0 => 1 - min(1, 1/0.5) = 0
+                1.0,
+            ],
+        );
+    }
+
+    #[test]
+    fn hard_light_is_overlay_with_swapped_layers() {
+        let Some(g) = ctx() else { return };
+        let bottom = Rgba::new(0.3, 0.7, 0.5, 1.0);
+        let top = Rgba::new(0.2, 0.8, 0.5, 1.0);
+        let hl = g.composite_pixel(bottom, top, BlendMode::HardLight);
+        let ov = g.composite_pixel(top, bottom, BlendMode::Overlay);
+        assert_eq!(hl, ov);
+    }
+
+    #[test]
+    fn soft_light_matches_w3c() {
+        let Some(g) = ctx() else { return };
+        let bottom = Rgba::new(0.2, 0.8, 0.5, 1.0);
+        let top = Rgba::new(0.9, 0.1, 0.5, 1.0);
+        let px = g.composite_pixel(bottom, top, BlendMode::SoftLight);
+        // reference implementation of the same W3C formula
+        fn soft(b: f32, t: f32) -> f32 {
+            let d = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() };
+            if t <= 0.5 {
+                b - (1.0 - 2.0 * t) * b * (1.0 - b)
+            } else {
+                b + (2.0 * t - 1.0) * (d - b)
+            }
+        }
+        assert_pixel(px, [soft(0.2, 0.9), soft(0.8, 0.1), soft(0.5, 0.5), 1.0]);
+    }
+
+    #[test]
+    fn difference_and_exclusion_match_formulas() {
+        let Some(g) = ctx() else { return };
+        let bottom = Rgba::new(0.8, 0.3, 0.5, 1.0);
+        let top = Rgba::new(0.3, 0.3, 0.9, 1.0);
+        assert_pixel(g.composite_pixel(bottom, top, BlendMode::Difference), [0.5, 0.0, 0.4, 1.0]);
+        assert_pixel(
+            g.composite_pixel(bottom, top, BlendMode::Exclusion),
+            [
+                0.8 + 0.3 - 2.0 * 0.8 * 0.3,
+                0.3 + 0.3 - 2.0 * 0.3 * 0.3,
+                0.5 + 0.9 - 2.0 * 0.5 * 0.9,
+                1.0,
+            ],
+        );
+    }
+
+    #[test]
+    fn blend_mode_roundtrips_from_u32() {
+        for (v, m) in [
+            (4, BlendMode::Darken),
+            (5, BlendMode::Lighten),
+            (6, BlendMode::ColorDodge),
+            (7, BlendMode::ColorBurn),
+            (8, BlendMode::HardLight),
+            (9, BlendMode::SoftLight),
+            (10, BlendMode::Difference),
+            (11, BlendMode::Exclusion),
+        ] {
+            assert_eq!(BlendMode::from_u32(v), m);
+        }
     }
 }
