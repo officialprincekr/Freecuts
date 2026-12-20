@@ -359,6 +359,8 @@ impl GpuContext {
         Some(GpuContext { device, queue })
     }
 
+    // The parameters mirror one GPU draw: layer, blend, mask, effect, geometry.
+    #[allow(clippy::too_many_arguments)]
     fn render(
         &self,
         bottom: Rgba,
@@ -624,6 +626,8 @@ impl GpuContext {
 
     /// Composites a solid bottom layer with an image top layer, an optional
     /// mask, and an effect shader.
+    // The parameters mirror one GPU draw: layer, blend, mask, effect, geometry.
+    #[allow(clippy::too_many_arguments)]
     pub fn composite_image(
         &self,
         bottom: Rgba,
