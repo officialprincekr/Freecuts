@@ -36,6 +36,25 @@ fn timecode_at(frame: Frame, fps: i64) -> String {
     format!("{:02}:{:02}:{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60, secs % 60, ff)
 }
 
+/// Hardware encoder request. Availability is negotiated; a missing path
+/// falls back to software with a reported warning, never silently.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HardwareAccel {
+    #[default]
+    None,
+    Nvenc,
+    Qsv,
+    VideoToolbox,
+    Amf,
+}
+
+/// What a render actually used, plus anything that degraded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenderReport {
+    pub encoder: String,
+    pub warnings: Vec<String>,
+}
+
 /// Output video codec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoCodec {
@@ -55,15 +74,97 @@ pub struct RenderSettings {
     /// Quality knob (CRF); lower is better quality.
     pub crf: u8,
     pub codec: VideoCodec,
+    pub hw: HardwareAccel,
 }
 
 impl Default for RenderSettings {
     fn default() -> Self {
-        RenderSettings { width: 1280, height: 720, crf: 18, codec: VideoCodec::H264 }
+        RenderSettings {
+            width: 1280,
+            height: 720,
+            crf: 18,
+            codec: VideoCodec::H264,
+            hw: HardwareAccel::None,
+        }
     }
 }
 
+fn software_encoder(codec: VideoCodec) -> &'static str {
+    match codec {
+        VideoCodec::H264 => "libx264",
+        VideoCodec::Hevc => "libx265",
+        VideoCodec::Av1 => "libsvtav1",
+        VideoCodec::Vp9 => "libvpx-vp9",
+        VideoCodec::ProRes => "prores_ks",
+        VideoCodec::DnxHr => "dnxhd",
+    }
+}
+
+fn ffmpeg_encoders() -> &'static Vec<String> {
+    static ENCODERS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    ENCODERS.get_or_init(|| {
+        Command::new("ffmpeg")
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .filter_map(|l| l.split_whitespace().nth(1).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// Picks the encoder for these settings. Returns the encoder name and any
+/// degradation warnings (e.g. requested hardware path missing).
+pub fn select_encoder(settings: &RenderSettings) -> (String, Vec<String>) {
+    let software = software_encoder(settings.codec).to_string();
+    let candidate = match settings.hw {
+        HardwareAccel::None => return (software, Vec::new()),
+        HardwareAccel::Nvenc => "h264_nvenc",
+        HardwareAccel::Qsv => "h264_qsv",
+        HardwareAccel::VideoToolbox => "h264_videotoolbox",
+        HardwareAccel::Amf => "h264_amf",
+    };
+    if settings.codec != VideoCodec::H264 {
+        return (
+            software.clone(),
+            vec![format!(
+                "hardware acceleration is only wired for H.264; using software {software}"
+            )],
+        );
+    }
+    if ffmpeg_encoders().iter().any(|e| e == candidate) {
+        (candidate.to_string(), Vec::new())
+    } else {
+        (
+            software.clone(),
+            vec![format!(
+                "{candidate} is not available in this FFmpeg build; falling back to software {software}"
+            )],
+        )
+    }
+}
+
+/// Social aspect presets: short-form vertical, YouTube, square.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SocialPreset {
+    TiktokReelsShorts,
+    Youtube1080p,
+    Square,
+}
+
 impl RenderSettings {
+    pub fn social_preset(preset: SocialPreset) -> Self {
+        let (width, height) = match preset {
+            SocialPreset::TiktokReelsShorts => (1080, 1920),
+            SocialPreset::Youtube1080p => (1920, 1080),
+            SocialPreset::Square => (1080, 1080),
+        };
+        RenderSettings { width, height, ..RenderSettings::default() }
+    }
+
     /// Codec-specific encoder arguments. Every codec here is a software path;
     /// hardware paths negotiate separately and fall back with a message.
     fn encoder_args(&self) -> Vec<String> {
@@ -347,6 +448,41 @@ fn render_segments(
     chapters: Option<&Path>,
     out_path: &Path,
     settings: &RenderSettings,
+    warnings: &mut Vec<String>,
+) -> Result<(), RenderError> {
+    let (encoder, selection_warnings) = select_encoder(settings);
+    warnings.extend(selection_warnings);
+    match run_ffmpeg(segments, fps, chapters, out_path, settings, &encoder) {
+        Ok(()) => Ok(()),
+        Err(first)
+            if settings.hw != HardwareAccel::None
+                && encoder != software_encoder(settings.codec) =>
+        {
+            warnings.push(format!(
+                "hardware encode with {encoder} failed; re-rendered with software {}",
+                software_encoder(settings.codec)
+            ));
+            run_ffmpeg(
+                segments,
+                fps,
+                chapters,
+                out_path,
+                settings,
+                software_encoder(settings.codec),
+            )
+            .map_err(|_| first)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn run_ffmpeg(
+    segments: &[Segment],
+    fps: &str,
+    chapters: Option<&Path>,
+    out_path: &Path,
+    settings: &RenderSettings,
+    encoder: &str,
 ) -> Result<(), RenderError> {
     let needs_text = segments
         .iter()
@@ -363,7 +499,12 @@ fn render_segments(
         cmd.args(["-map_chapters", "0"]);
     }
     cmd.args(["-r", fps]);
-    cmd.args(settings.encoder_args());
+    if encoder == software_encoder(settings.codec) {
+        cmd.args(settings.encoder_args());
+    } else {
+        // Hardware encoder: bitrate-based, still yuv420p.
+        cmd.args(["-c:v", encoder, "-b:v", "6M", "-pix_fmt", "yuv420p"]);
+    }
     cmd.args(["-threads", "1", "-fflags", "+bitexact", "-flags:v", "+bitexact"]);
     cmd.arg(out_path);
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
@@ -423,7 +564,7 @@ pub fn render_timeline(
     timeline: &Timeline,
     out_path: &Path,
     settings: &RenderSettings,
-) -> Result<(), RenderError> {
+) -> Result<RenderReport, RenderError> {
     let segments = segments(timeline)?;
     let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
     let chapter_path = std::env::temp_dir().join(format!(
@@ -435,17 +576,21 @@ pub fn render_timeline(
             .unwrap_or(0)
     ));
     let has_chapters = write_chapters(timeline, &chapter_path)?;
+    let mut warnings = Vec::new();
     let result = render_segments(
         &segments,
         &fps,
         if has_chapters { Some(&chapter_path) } else { None },
         out_path,
         settings,
+        &mut warnings,
     );
     if has_chapters {
         let _ = std::fs::remove_file(&chapter_path);
     }
-    result
+    result?;
+    let (encoder, _) = select_encoder(settings);
+    Ok(RenderReport { encoder, warnings })
 }
 
 /// Renders only `range` of the timeline.
@@ -454,7 +599,7 @@ pub fn render_timeline_range(
     range: FrameRange,
     out_path: &Path,
     settings: &RenderSettings,
-) -> Result<(), RenderError> {
+) -> Result<RenderReport, RenderError> {
     if range.end <= range.start || range.start.as_i64() < 0 {
         return Err(RenderError::EmptyRange);
     }
@@ -478,7 +623,10 @@ pub fn render_timeline_range(
         return Err(RenderError::EmptyRange);
     }
     let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
-    render_segments(&clipped, &fps, None, out_path, settings)
+    let mut warnings = Vec::new();
+    render_segments(&clipped, &fps, None, out_path, settings, &mut warnings)?;
+    let (encoder, _) = select_encoder(settings);
+    Ok(RenderReport { encoder, warnings })
 }
 
 /// Chapter titles of a rendered file, via ffprobe.
@@ -505,6 +653,31 @@ pub fn probe_chapters(path: &Path) -> Result<Vec<String>, RenderError> {
             })
         })
         .collect())
+}
+
+/// Probes the first video stream's dimensions.
+pub fn probe_dimensions(path: &Path) -> Result<(u32, u32), RenderError> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height"])
+        .args(["-of", "csv=p=0:s=x"])
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let text = text.trim();
+    let (w, h) = text.split_once('x').ok_or_else(|| RenderError::FfmpegFailed {
+        code: None,
+        stderr: format!("bad ffprobe output: {text}"),
+    })?;
+    Ok((
+        w.parse().map_err(|_| RenderError::FfmpegFailed { code: None, stderr: text.into() })?,
+        h.parse().map_err(|_| RenderError::FfmpegFailed { code: None, stderr: text.into() })?,
+    ))
 }
 
 /// Probes the first video stream's codec name.
@@ -853,5 +1026,64 @@ mod tests {
             assert_eq!(probe_frames(&out).unwrap(), 5, "{codec:?}");
             let _ = std::fs::remove_file(&out);
         }
+    }
+    #[test]
+    fn hardware_on_unsupported_codec_warns_and_uses_software() {
+        // Deterministic on every platform: hardware paths only exist for H.264.
+        let settings = RenderSettings {
+            codec: VideoCodec::Hevc,
+            hw: HardwareAccel::Nvenc,
+            ..RenderSettings::default()
+        };
+        let (encoder, warnings) = select_encoder(&settings);
+        assert_eq!(encoder, "libx265");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("only wired for H.264"));
+    }
+
+    #[test]
+    fn hardware_render_never_degrades_silently() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let out = tmp_out("freecuts-hw-fallback");
+        let settings = RenderSettings { hw: HardwareAccel::Nvenc, ..RenderSettings::default() };
+        // Either selection warns (encoder missing) or the encode fails and
+        // retries with software: either way the report must carry a warning.
+        let report =
+            render_timeline(&generator_timeline(Generator::Bars, 5), &out, &settings).unwrap();
+        assert!(!report.warnings.is_empty(), "hardware degradation must be reported");
+        assert_eq!(probe_frames(&out).unwrap(), 5);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn social_presets_have_expected_aspects() {
+        assert_eq!(
+            RenderSettings::social_preset(SocialPreset::TiktokReelsShorts),
+            RenderSettings { width: 1080, height: 1920, ..RenderSettings::default() }
+        );
+        assert_eq!(
+            RenderSettings::social_preset(SocialPreset::Youtube1080p),
+            RenderSettings { width: 1920, height: 1080, ..RenderSettings::default() }
+        );
+        assert_eq!(
+            RenderSettings::social_preset(SocialPreset::Square),
+            RenderSettings { width: 1080, height: 1080, ..RenderSettings::default() }
+        );
+    }
+
+    #[test]
+    fn social_preset_renders_vertical() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let out = tmp_out("freecuts-social-vertical");
+        let settings = RenderSettings::social_preset(SocialPreset::TiktokReelsShorts);
+        render_timeline(&generator_timeline(Generator::Bars, 2), &out, &settings).unwrap();
+        assert_eq!(probe_dimensions(&out).unwrap(), (1080, 1920));
+        let _ = std::fs::remove_file(&out);
     }
 }
