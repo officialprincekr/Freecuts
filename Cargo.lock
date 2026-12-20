@@ -234,6 +234,7 @@ name = "freecuts-render"
 version = "0.2.0"
 dependencies = [
  "freecuts-core",
+ "freecuts-gpu",
 ]
 
 [[package]]

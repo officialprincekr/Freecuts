@@ -6,5 +6,9 @@ license.workspace = true
 repository.workspace = true
 description = "FFmpeg-backed rendering pipeline for FreeCuts timelines."
 
+[features]
+gpu = ["dep:freecuts-gpu"]
+
 [dependencies]
 freecuts-core = { path = "../freecuts-core" }
+freecuts-gpu = { path = "../freecuts-gpu", optional = true }

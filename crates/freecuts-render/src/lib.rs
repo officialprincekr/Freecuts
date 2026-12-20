@@ -8,6 +8,8 @@
 //! The wgpu compositor replaces the solid segments later; the CLI contract
 //! (timeline in, file out) stays the same.
 
+#[cfg(feature = "gpu")]
+pub mod gpu_bridge;
 pub mod sequence;
 pub mod stabilize;
 
@@ -289,7 +291,7 @@ struct Segment {
 }
 
 /// Deterministic palette pick: hash the clip name, index a fixed palette.
-fn clip_color(name: &str) -> (u8, u8, u8) {
+pub(crate) fn clip_color(name: &str) -> (u8, u8, u8) {
     const PALETTE: [(u8, u8, u8); 8] = [
         (230, 57, 70),
         (241, 250, 238),
