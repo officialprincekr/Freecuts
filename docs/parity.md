@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | **Timeline & editing** |
 | 1 | Multitrack | Multitrack video/audio/text/sticker/effect overlay tracks; unlimited tracks | ✅ | Issue: create timeline with N tracks, test adding 10+ tracks |
-| 2 | Ripple | Ripple trim | ☐ | Issue: ripple delete shifts subsequent clips |
+| 2 | Ripple | Ripple trim | ✅ | Issue: ripple delete shifts subsequent clips |
 | 3 | Roll | Roll trim | ✅ | Issue: roll adjusts in/out points of two clips |
 | 4 | Slip | Slide trim | ✅ | Issue: slide moves clip while preserving in/out points |
 | 5 | Magnetic | Magnetic timeline | ☐ | Issue: clips snap to playhead without gaps |
@@ -17,7 +17,7 @@
 | 8 | Snapping | Snapping with modifier override | ☐ | Issue: snap modifier (Ctrl) toggles snapping |
 | 9 | Scrub | Playhead scrub | ☐ | Issue: smooth scrub at proxy resolution |
 | 10 | Playhead-range loop | Playhead-range loop | ☐ | Issue: loop playback between two markers |
-| 11 | Marker track | Marker track | ☐ | Issue: add/move/delete markers, jump to marker |
+| 11 | Marker track | Marker track | ✅ | Issue: add/move/delete markers, jump to marker |
 | 12 | Source viewer | Source viewer with in/out | ☐ | Issue: set in/out points from source monitor |
 | 13 | Nested sequences | Nested sequences / compound clips | ✅ | Issue: create nest, edit nested, update from nest |
 | 14 | Adjustment layers | Adjustment layers | ☐ | Issue: apply effect stack to adjustment layer |

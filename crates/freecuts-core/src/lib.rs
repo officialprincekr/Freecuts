@@ -22,8 +22,9 @@ pub use commands::{
     RemoveTrackCmd, RippleDeleteCmd, SetTrackLockCmd, SplitClipCmd, TrimClipCmd,
 };
 pub use editing::{
-    GroupClipsCmd, NudgeClipCmd, OverwriteClipCmd, RollTrimCmd, SetClipReverseCmd, SetClipSpeedCmd,
-    SetFreezeFrameCmd, SlideTrimCmd, SlipTrimCmd, UngroupClipsCmd,
+    GroupClipsCmd, NudgeClipCmd, OverwriteClipCmd, RippleEdge, RippleTrimCmd, RollTrimCmd,
+    SetClipReverseCmd, SetClipSpeedCmd, SetFreezeFrameCmd, SlideTrimCmd, SlipTrimCmd,
+    UngroupClipsCmd,
 };
 pub use error::DomainError;
 pub use keyframe::{Animations, Curve, Interpolation, Keyframe};

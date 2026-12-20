@@ -116,6 +116,117 @@ impl Command for RollTrimCmd {
     }
 }
 
+// === Ripple trim (Issue #2) ===
+
+/// Which edge of a clip a [`RippleTrimCmd`] operates on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RippleEdge {
+    /// Head of the clip: adjusts `source_in` and `duration`; timeline start is the edit point.
+    Start,
+    /// Tail of the clip: adjusts `duration`; `start` and `source_in` stay fixed.
+    End,
+}
+
+/// Trims one edge of `clip` by `delta` frames and ripples every later clip on
+/// the same track by the same amount. Positive `delta` extends the clip,
+/// negative trims it. Exact undo via a track clip snapshot.
+///
+/// The trimmed edge's timeline position is the edit point and stays fixed:
+/// - [`RippleEdge::End`]: `duration += delta`.
+/// - [`RippleEdge::Start`]: `duration += delta` and `source_in -= delta`
+///   (extending the head consumes earlier source frames).
+///
+/// Clips that start at or after the original end of `clip` shift by `delta`,
+/// so adjacency and gaps after the edit point are preserved.
+#[derive(Debug)]
+pub struct RippleTrimCmd {
+    track: TrackId,
+    clip: ClipId,
+    edge: RippleEdge,
+    delta: i64,
+    snapshot: Option<Vec<Clip>>,
+}
+
+impl RippleTrimCmd {
+    pub fn new(track: TrackId, clip: ClipId, edge: RippleEdge, delta: i64) -> Self {
+        RippleTrimCmd { track, clip, edge, delta, snapshot: None }
+    }
+}
+
+impl Command for RippleTrimCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        require_unlocked(tl, self.track)?;
+        let track = tl.require_track_mut(self.track)?;
+        let idx = track
+            .clips
+            .iter()
+            .position(|c| c.id == self.clip)
+            .ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        let cur = &track.clips[idx];
+        let new_dur = checked_add_frame(cur.duration, self.delta, "ripple trim")?;
+        if new_dur.as_i64() <= 0 {
+            return Err(DomainError::OutOfBounds {
+                msg: "ripple trim would make clip duration non-positive".into(),
+            });
+        }
+        let new_src = match self.edge {
+            RippleEdge::End => cur.source_in,
+            RippleEdge::Start => {
+                let src = checked_sub_frame(cur.source_in, self.delta, "ripple trim")?;
+                if src.as_i64() < 0 {
+                    return Err(DomainError::OutOfBounds {
+                        msg: "ripple trim would make source_in negative".into(),
+                    });
+                }
+                src
+            }
+        };
+        let cut = checked_add_frame(cur.start, cur.duration.as_i64(), "ripple trim")?;
+        let starts: Vec<Frame> = track.clips.iter().map(|c| c.start).collect();
+        let mut next = track.clips.clone();
+        next[idx].duration = new_dur;
+        next[idx].source_in = new_src;
+        for (i, c) in next.iter_mut().enumerate() {
+            if i == idx || starts[i] < cut {
+                continue;
+            }
+            c.start = checked_add_frame(c.start, self.delta, "ripple trim")?;
+            if c.start.as_i64() < 0 {
+                return Err(DomainError::OutOfBounds {
+                    msg: "ripple trim would move clip before frame 0".into(),
+                });
+            }
+        }
+        next.sort_by_key(|c| (c.start, c.id));
+        for pair in next.windows(2) {
+            if pair[0].end() > pair[1].start {
+                return Err(DomainError::Overlap {
+                    clip: pair[1].name.clone(),
+                    start: pair[1].start,
+                    end: pair[1].end(),
+                });
+            }
+        }
+        self.snapshot = Some(track.clips.clone());
+        track.clips = next;
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let snap = self
+            .snapshot
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "ripple trim undo without apply".into() })?;
+        let track = tl.require_track_mut(self.track)?;
+        track.clips = snap;
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "ripple trim"
+    }
+}
+
 // === Slip trim (Issue #136) ===
 
 /// Shifts `source_in` by `delta` frames without changing timeline position or
@@ -725,6 +836,21 @@ mod tests {
         (tl, h, v1, a, b)
     }
 
+    fn setup_three_adjacent() -> (Timeline, History, TrackId, ClipId, ClipId, ClipId) {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let v1 = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(v1, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        h.execute(
+            Box::new(InsertClipCmd::new(v1, "b", Frame(30), Frame(30)).with_source_in(Frame(10))),
+            &mut tl,
+        )
+        .unwrap();
+        h.execute(Box::new(InsertClipCmd::new(v1, "c", Frame(60), Frame(30))), &mut tl).unwrap();
+        let ids: Vec<ClipId> = tl.track(v1).unwrap().clips.iter().map(|c| c.id).collect();
+        (tl, h, v1, ids[0], ids[1], ids[2])
+    }
+
     #[test]
     fn roll_trim_preserves_span_and_undoes() {
         let (mut tl, mut h, v1, a, b) = setup_two_adjacent();
@@ -747,6 +873,123 @@ mod tests {
     fn roll_trim_rejects_negative_source_in() {
         let (mut tl, mut h, v1, a, b) = setup_two_adjacent();
         assert!(h.execute(Box::new(RollTrimCmd::new(v1, a, b, -15)), &mut tl).is_err());
+    }
+
+    #[test]
+    fn ripple_trim_end_ripples_later_clips_and_undoes() {
+        let (mut tl, mut h, v1, _a, b, c) = setup_three_adjacent();
+
+        // Shorten b by 10: b keeps its start and c closes the gap.
+        h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::End, -10)), &mut tl).unwrap();
+        let t = tl.track(v1).unwrap();
+        assert_eq!((t.clip(b).unwrap().start, t.clip(b).unwrap().duration), (Frame(30), Frame(20)));
+        assert_eq!(t.clip(c).unwrap().start, Frame(50));
+        assert_eq!(tl.validate(), Ok(()));
+
+        // Exact undo restores every shifted start.
+        h.undo(&mut tl).unwrap().unwrap();
+        let t = tl.track(v1).unwrap();
+        assert_eq!(t.clip(b).unwrap().duration, Frame(30));
+        assert_eq!(t.clip(c).unwrap().start, Frame(60));
+
+        // Extend b by 5: c is pushed right by 5.
+        h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::End, 5)), &mut tl).unwrap();
+        let t = tl.track(v1).unwrap();
+        assert_eq!(t.clip(b).unwrap().duration, Frame(35));
+        assert_eq!(t.clip(c).unwrap().start, Frame(65));
+        assert_eq!(tl.validate(), Ok(()));
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl.track(v1).unwrap().clip(c).unwrap().start, Frame(60));
+    }
+
+    #[test]
+    fn ripple_trim_start_ripples_later_clips_and_undoes() {
+        let (mut tl, mut h, v1, _a, b, c) = setup_three_adjacent();
+
+        // Trim 10 frames off b's head: in point advances, c follows left.
+        h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::Start, -10)), &mut tl).unwrap();
+        let t = tl.track(v1).unwrap();
+        assert_eq!((t.clip(b).unwrap().start, t.clip(b).unwrap().duration), (Frame(30), Frame(20)));
+        assert_eq!(t.clip(b).unwrap().source_in, Frame(20));
+        assert_eq!(t.clip(c).unwrap().start, Frame(50));
+        assert_eq!(tl.validate(), Ok(()));
+
+        // Exact undo restores duration, source_in and every shifted start.
+        h.undo(&mut tl).unwrap().unwrap();
+        let t = tl.track(v1).unwrap();
+        assert_eq!(t.clip(b).unwrap().duration, Frame(30));
+        assert_eq!(t.clip(b).unwrap().source_in, Frame(10));
+        assert_eq!(t.clip(c).unwrap().start, Frame(60));
+
+        // Extending the head consumes earlier source frames and pulls c right.
+        h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::Start, 10)), &mut tl).unwrap();
+        let t = tl.track(v1).unwrap();
+        assert_eq!(t.clip(b).unwrap().duration, Frame(40));
+        assert_eq!(t.clip(b).unwrap().source_in, Frame(0));
+        assert_eq!(t.clip(c).unwrap().start, Frame(70));
+        assert_eq!(tl.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ripple_trim_rejects_locked_track() {
+        let (mut tl, mut h, v1, _a, b, _c) = setup_three_adjacent();
+        tl.track_mut(v1).unwrap().locked = true;
+        assert_eq!(
+            h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::End, -5)), &mut tl),
+            Err(DomainError::TrackLocked { track: v1 })
+        );
+        assert_eq!(
+            h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::Start, -5)), &mut tl),
+            Err(DomainError::TrackLocked { track: v1 })
+        );
+    }
+
+    #[test]
+    fn ripple_trim_rejects_invalid_bounds() {
+        let (mut tl, mut h, v1, _a, b, _c) = setup_three_adjacent();
+
+        // Duration must stay positive.
+        assert!(matches!(
+            h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::End, -30)), &mut tl),
+            Err(DomainError::OutOfBounds { .. })
+        ));
+        // Extending the head past the available source rejects.
+        assert!(matches!(
+            h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::Start, 11)), &mut tl),
+            Err(DomainError::OutOfBounds { .. })
+        ));
+        // Unknown clip.
+        assert!(matches!(
+            h.execute(Box::new(RippleTrimCmd::new(v1, ClipId(9999), RippleEdge::End, 5)), &mut tl),
+            Err(DomainError::ClipNotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn ripple_trim_rejects_overlapping_track() {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let v1 = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(v1, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(v1, "b", Frame(30), Frame(30))), &mut tl).unwrap();
+        let b = tl.track(v1).unwrap().clips[1].id;
+
+        // Corrupt the track with a clip that overlaps `a`; the command must
+        // refuse to leave an overlapping layout behind.
+        let intruder_id = ClipId(tl.alloc_id());
+        let track = tl.track_mut(v1).unwrap();
+        let mut intruder = track.clips[0].clone();
+        intruder.id = intruder_id;
+        intruder.name = "intruder".into();
+        intruder.start = Frame(20);
+        intruder.duration = Frame(5);
+        track.clips.push(intruder);
+        track.sort();
+
+        assert!(matches!(
+            h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::End, 5)), &mut tl),
+            Err(DomainError::Overlap { .. })
+        ));
     }
 
     #[test]
@@ -1167,6 +1410,14 @@ mod tests {
             ));
             assert!(matches!(
                 h.execute(Box::new(NudgeClipCmd::new(v1, b, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+            assert!(matches!(
+                h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::End, delta)), &mut tl),
+                Err(DomainError::OutOfBounds { .. })
+            ));
+            assert!(matches!(
+                h.execute(Box::new(RippleTrimCmd::new(v1, b, RippleEdge::Start, delta)), &mut tl),
                 Err(DomainError::OutOfBounds { .. })
             ));
         }

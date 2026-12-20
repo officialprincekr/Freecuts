@@ -271,6 +271,24 @@ impl Timeline {
     }
 
     /// Next cut point strictly after `after` (jump-to-cut navigation).
+    /// Next marker strictly after `after`.
+    pub fn next_marker(&self, after: Frame) -> Option<Frame> {
+        self.markers.iter().map(|m| m.frame).find(|&f| f > after)
+    }
+
+    /// Previous marker strictly before `before`.
+    pub fn prev_marker(&self, before: Frame) -> Option<Frame> {
+        self.markers.iter().rev().map(|m| m.frame).find(|&f| f < before)
+    }
+
+    /// Playback loop range bracketing `at`: the markers immediately before and
+    /// after it. `None` unless both exist.
+    pub fn loop_range(&self, at: Frame) -> Option<(Frame, Frame)> {
+        let start = self.prev_marker(at)?;
+        let end = self.next_marker(at)?;
+        Some((start, end))
+    }
+
     pub fn next_cut(&self, after: Frame) -> Option<Frame> {
         self.cut_points().into_iter().find(|&p| p > after)
     }
@@ -509,5 +527,22 @@ mod tests {
         let back: Timeline = serde_json::from_str(&json).unwrap();
         assert_eq!(back, tl);
         assert_eq!(back.track(t).unwrap().clips[0].source, ClipSource::Sequence(seq));
+    }
+    #[test]
+    fn marker_navigation_and_loop_range() {
+        let mut tl = timeline();
+        tl.markers.push(Marker { frame: Frame(10), label: "a".into(), color: None });
+        tl.markers.push(Marker { frame: Frame(40), label: "b".into(), color: None });
+        tl.markers.push(Marker { frame: Frame(70), label: "c".into(), color: None });
+
+        assert_eq!(tl.next_marker(Frame(0)), Some(Frame(10)));
+        assert_eq!(tl.next_marker(Frame(10)), Some(Frame(40)));
+        assert_eq!(tl.next_marker(Frame(70)), None);
+        assert_eq!(tl.prev_marker(Frame(70)), Some(Frame(40)));
+        assert_eq!(tl.prev_marker(Frame(0)), None);
+
+        assert_eq!(tl.loop_range(Frame(50)), Some((Frame(40), Frame(70))));
+        assert_eq!(tl.loop_range(Frame(5)), None); // nothing before
+        assert_eq!(tl.loop_range(Frame(90)), None); // nothing after
     }
 }
