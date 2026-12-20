@@ -1,8 +1,8 @@
 //! freecuts-gpu: headless wgpu compositor for FreeCuts.
 //!
-//! This is the GPU half of the preview/export compositor (#37): a headless
-//! device (no window, software Vulkan works), a blend-mode fragment shader with
-//! mask support, and an offscreen RGBA8 target that is read back for golden
+//! The GPU half of the preview/export compositor (#37): a headless device (no
+//! window needed; software Vulkan works), a layer compositor with blend modes,
+//! masks and effect shaders, and an offscreen RGBA8 target read back for golden
 //! tests.
 //!
 //! Frames never live on the GC heap: layers are GPU textures and the readback is
@@ -10,8 +10,7 @@
 
 use bytemuck::{Pod, Zeroable};
 
-/// Supported blend modes (subset of the 25 in the parity matrix; more shader
-/// arms land with the full compositor).
+/// Blend modes implemented so far (12 of the 25 in the parity matrix).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum BlendMode {
@@ -107,35 +106,80 @@ impl Mask {
     }
 }
 
+/// Effect shader applied to the top layer before blending.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Effect {
+    None,
+    Vignette { strength: f32 },
+    Grain { seed: u32, amount: f32 },
+    Sharpen { amount: f32 },
+    ChromaAberration { amount: f32 },
+}
+
+impl Effect {
+    fn kind(self) -> u32 {
+        match self {
+            Effect::None => 0,
+            Effect::Vignette { .. } => 1,
+            Effect::Grain { .. } => 2,
+            Effect::Sharpen { .. } => 3,
+            Effect::ChromaAberration { .. } => 4,
+        }
+    }
+
+    fn amount(self) -> f32 {
+        match self {
+            Effect::None => 0.0,
+            Effect::Vignette { strength } => strength,
+            Effect::Grain { amount, .. } => amount,
+            Effect::Sharpen { amount } => amount,
+            Effect::ChromaAberration { amount } => amount,
+        }
+    }
+
+    fn seed(self) -> u32 {
+        match self {
+            Effect::Grain { seed, .. } => seed,
+            _ => 0,
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct Params {
     bottom: [f32; 4],
-    top: [f32; 4],
+    mask_rect: [f32; 4],
     mode: u32,
     mask_kind: u32,
     invert: u32,
-    _pad0: u32,
-    mask_rect: [f32; 4],
+    effect_kind: u32,
     feather: f32,
-    _pad1: [u32; 3],
+    amount: f32,
+    seed: u32,
+    _pad0: u32,
+    texel: [f32; 2],
+    _pad1: [u32; 2],
 }
 
 const SHADER: &str = r#"
 struct Params {
     bottom: vec4<f32>,
-    top: vec4<f32>,
+    mask_rect: vec4<f32>,
     mode: u32,
     mask_kind: u32,
     invert: u32,
-    _pad0: u32,
-    mask_rect: vec4<f32>,
+    effect_kind: u32,
     feather: f32,
-    _pad1a: u32,
-    _pad1b: u32,
-    _pad1c: u32,
+    amount: f32,
+    seed: u32,
+    _pad0: u32,
+    texel: vec2<f32>,
+    _pad1: vec2<u32>,
 };
 @group(0) @binding(0) var<uniform> p: Params;
+@group(0) @binding(1) var top_tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
 
 struct VertexOutput {
     @builtin(position) pos: vec4<f32>,
@@ -155,29 +199,45 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VertexOutput {
     return out;
 }
 
-fn mask_coverage(uv: vec2<f32>) -> f32 {
-    let rect_min = p.mask_rect.xy;
-    let rect_max = p.mask_rect.zw;
-    // smoothstep with equal edges is undefined; keep a minimum softness.
-    let f = max(p.feather, 0.0001);
-    var cover: f32;
-    if p.mask_kind == 1u {
-        let center = (rect_min + rect_max) * 0.5;
-        let radius = max((rect_max - rect_min) * 0.5, vec2<f32>(1e-5));
-        let d = length((uv - center) / radius);
-        cover = smoothstep(1.0 + f, 1.0 - f, d);
-    } else {
-        let inside = vec2<f32>(min(uv.x - rect_min.x, rect_max.x - uv.x),
-                              min(uv.y - rect_min.y, rect_max.y - uv.y));
-        let edge = min(inside.x, inside.y);
-        cover = smoothstep(-f, f, edge);
-    }
-    if p.invert == 1u {
-        cover = 1.0 - cover;
-    }
-    return clamp(cover, 0.0, 1.0);
+fn sample_top(uv: vec2<f32>) -> vec3<f32> {
+    return textureSampleLevel(top_tex, samp, uv, 0.0).rgb;
 }
 
+fn hash21(p: vec2<f32>, seed: u32) -> f32 {
+    var q = vec2<u32>(vec2<i32>(floor(p)));
+    var h = q.x * 374761393u + q.y * 668265263u + seed * 2246822519u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    h = h ^ (h >> 16u);
+    return f32(h & 0xffffu) / 65535.0;
+}
+
+fn apply_effect(uv: vec2<f32>) -> vec3<f32> {
+    var c = sample_top(uv);
+    switch p.effect_kind {
+        case 1u: {
+            let d = distance(uv, vec2<f32>(0.5)) * 1.4142;
+            c = c * (1.0 - p.amount * smoothstep(0.3, 1.0, d));
+        }
+        case 2u: {
+            let n = hash21(uv * 1024.0, p.seed) - 0.5;
+            c = c + vec3<f32>(n * p.amount);
+        }
+        case 3u: {
+            let dx = vec2<f32>(p.texel.x, 0.0);
+            let dy = vec2<f32>(0.0, p.texel.y);
+            let n = sample_top(uv + dx) + sample_top(uv - dx)
+                  + sample_top(uv + dy) + sample_top(uv - dy);
+            c = c * (1.0 + 4.0 * p.amount) - n * p.amount;
+        }
+        case 4u: {
+            // Red samples toward the left, blue toward the right.
+            let off = vec2<f32>(p.amount * p.texel.x * 8.0, 0.0);
+            c = vec3<f32>(sample_top(uv - off).r, c.g, sample_top(uv + off).b);
+        }
+        default: {}
+    }
+    return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+}
 
 fn dodge(b: f32, t: f32) -> f32 {
     if b <= 0.0 { return 0.0; }
@@ -206,32 +266,49 @@ fn soft(b: f32, t: f32) -> f32 {
 
 fn dodge_v(b: vec3<f32>, t: vec3<f32>) -> vec3<f32> {
     var o: vec3<f32>;
-    for (var i = 0; i < 3; i++) {
-        o[i] = dodge(b[i], t[i]);
-    }
+    for (var i = 0; i < 3; i++) { o[i] = dodge(b[i], t[i]); }
     return o;
 }
 
 fn burn_v(b: vec3<f32>, t: vec3<f32>) -> vec3<f32> {
     var o: vec3<f32>;
-    for (var i = 0; i < 3; i++) {
-        o[i] = burn(b[i], t[i]);
-    }
+    for (var i = 0; i < 3; i++) { o[i] = burn(b[i], t[i]); }
     return o;
 }
 
 fn soft_v(b: vec3<f32>, t: vec3<f32>) -> vec3<f32> {
     var o: vec3<f32>;
-    for (var i = 0; i < 3; i++) {
-        o[i] = soft(b[i], t[i]);
-    }
+    for (var i = 0; i < 3; i++) { o[i] = soft(b[i], t[i]); }
     return o;
+}
+
+fn mask_coverage(uv: vec2<f32>) -> f32 {
+    let rect_min = p.mask_rect.xy;
+    let rect_max = p.mask_rect.zw;
+    // smoothstep with equal edges is undefined; keep a minimum softness.
+    let f = max(p.feather, 0.0001);
+    var cover: f32;
+    if p.mask_kind == 1u {
+        let center = (rect_min + rect_max) * 0.5;
+        let radius = max((rect_max - rect_min) * 0.5, vec2<f32>(1e-5));
+        let d = length((uv - center) / radius);
+        cover = smoothstep(1.0 + f, 1.0 - f, d);
+    } else {
+        let inside = vec2<f32>(min(uv.x - rect_min.x, rect_max.x - uv.x),
+                              min(uv.y - rect_min.y, rect_max.y - uv.y));
+        let edge = min(inside.x, inside.y);
+        cover = smoothstep(-f, f, edge);
+    }
+    if p.invert == 1u {
+        cover = 1.0 - cover;
+    }
+    return clamp(cover, 0.0, 1.0);
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let b = p.bottom.rgb;
-    let t = p.top.rgb;
+    let t = apply_effect(in.uv);
     var blended: vec3<f32>;
     switch p.mode {
         case 1u: { blended = b * t; }
@@ -282,20 +359,19 @@ impl GpuContext {
         Some(GpuContext { device, queue })
     }
 
-    /// Composites two solid layers with `mode` and an optional mask into a
-    /// width x height RGBA8 target, returned row-major as 8-bit RGBA pixels.
-    pub fn composite(
+    fn render(
         &self,
         bottom: Rgba,
-        top: Rgba,
+        top_image: &[[u8; 4]],
         mode: BlendMode,
         mask: Option<Mask>,
+        effect: Effect,
         width: u32,
         height: u32,
     ) -> Vec<[u8; 4]> {
         assert!(width > 0 && height > 0);
+        assert_eq!(top_image.len(), (width * height) as usize);
         let bytes_per_row = width * 4;
-        // Buffer rows must be 256-byte aligned.
         let padded_row = bytes_per_row.div_ceil(256) * 256;
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("composite target"),
@@ -310,6 +386,41 @@ impl GpuContext {
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
+        let top_texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("top layer"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let top_bytes: Vec<u8> = top_image.iter().flatten().copied().collect();
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &top_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &top_bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        let top_view = top_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            // Nearest: deterministic, exact texel picks for golden tests.
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+
         let m = mask.unwrap_or(Mask {
             shape: MaskShape::Rect,
             x0: 0.0,
@@ -321,14 +432,17 @@ impl GpuContext {
         });
         let params = Params {
             bottom: [bottom.r, bottom.g, bottom.b, bottom.a],
-            top: [top.r, top.g, top.b, top.a],
+            mask_rect: [m.x0, m.y0, m.x1, m.y1],
             mode: mode as u32,
             mask_kind: m.shape as u32,
             invert: m.invert as u32,
-            _pad0: 0,
-            mask_rect: [m.x0, m.y0, m.x1, m.y1],
+            effect_kind: effect.kind(),
             feather: m.feather.max(0.0),
-            _pad1: [0; 3],
+            amount: effect.amount(),
+            seed: effect.seed(),
+            _pad0: 0,
+            texel: [1.0 / width as f32, 1.0 / height as f32],
+            _pad1: [0; 2],
         };
         let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("params"),
@@ -339,34 +453,62 @@ impl GpuContext {
         self.queue.write_buffer(&uniform, 0, bytemuck::bytes_of(&params));
 
         let shader = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("blend shader"),
+            label: Some("composite shader"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
         let bind_layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("params layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            label: Some("composite layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                    count: None,
+                },
+            ],
         });
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("params group"),
+            label: Some("composite group"),
             layout: &bind_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&top_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
         });
         let pipeline_layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("blend layout"),
+            label: Some("composite pipeline layout"),
             bind_group_layouts: &[Some(&bind_layout)],
             immediate_size: 0,
         });
         let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("blend pipeline"),
+            label: Some("composite pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -460,6 +602,41 @@ impl GpuContext {
         pixels
     }
 
+    /// Composites two solid layers with `mode` and an optional mask.
+    pub fn composite(
+        &self,
+        bottom: Rgba,
+        top: Rgba,
+        mode: BlendMode,
+        mask: Option<Mask>,
+        width: u32,
+        height: u32,
+    ) -> Vec<[u8; 4]> {
+        let top_px = [
+            (top.r * 255.0).round() as u8,
+            (top.g * 255.0).round() as u8,
+            (top.b * 255.0).round() as u8,
+            (top.a * 255.0).round() as u8,
+        ];
+        let image = vec![top_px; (width * height) as usize];
+        self.render(bottom, &image, mode, mask, Effect::None, width, height)
+    }
+
+    /// Composites a solid bottom layer with an image top layer, an optional
+    /// mask, and an effect shader.
+    pub fn composite_image(
+        &self,
+        bottom: Rgba,
+        top_image: &[[u8; 4]],
+        mode: BlendMode,
+        mask: Option<Mask>,
+        effect: Effect,
+        width: u32,
+        height: u32,
+    ) -> Vec<[u8; 4]> {
+        self.render(bottom, top_image, mode, mask, effect, width, height)
+    }
+
     /// Convenience: composite one pixel (64x1 target, first pixel).
     pub fn composite_pixel(&self, bottom: Rgba, top: Rgba, mode: BlendMode) -> [u8; 4] {
         self.composite(bottom, top, mode, None, 64, 1)[0]
@@ -480,14 +657,10 @@ mod tests {
         }
     }
 
-    fn channel(expected: f32, got: u8, i: usize) -> (i32, i32) {
-        let want = (expected.clamp(0.0, 1.0) * 255.0).round() as i32;
-        (got as i32, want)
-    }
-
     fn assert_pixel(actual: [u8; 4], expected: [f32; 4]) {
         for i in 0..4 {
-            let (got, want) = channel(expected[i], actual[i], i);
+            let want = (expected[i].clamp(0.0, 1.0) * 255.0).round() as i32;
+            let got = actual[i] as i32;
             assert!((got - want).abs() <= 1, "channel {i}: got {got}, want {want}");
         }
     }
@@ -554,16 +727,14 @@ mod tests {
         let Some(g) = ctx() else { return };
         let mask = Mask::rect(0.25, 0.25, 0.75, 0.75);
         let pixels = g.composite(
-            Rgba::new(1.0, 0.0, 0.0, 1.0), // bottom: red
-            Rgba::new(0.0, 0.0, 1.0, 1.0), // top: blue
+            Rgba::new(1.0, 0.0, 0.0, 1.0),
+            Rgba::new(0.0, 0.0, 1.0, 1.0),
             BlendMode::Normal,
             Some(mask),
             W,
             H,
         );
-        // Center is inside the mask -> top (blue)
         assert_pixel(px(&pixels, 8, 8), [0.0, 0.0, 1.0, 1.0]);
-        // Corner is outside -> bottom (red)
         assert_pixel(px(&pixels, 0, 0), [1.0, 0.0, 0.0, 1.0]);
         assert_pixel(px(&pixels, 15, 15), [1.0, 0.0, 0.0, 1.0]);
     }
@@ -580,27 +751,25 @@ mod tests {
             W,
             H,
         );
-        assert_pixel(px(&pixels, 8, 8), [1.0, 0.0, 0.0, 1.0]); // inside now bottom
-        assert_pixel(px(&pixels, 0, 0), [0.0, 0.0, 1.0, 1.0]); // outside now top
+        assert_pixel(px(&pixels, 8, 8), [1.0, 0.0, 0.0, 1.0]);
+        assert_pixel(px(&pixels, 0, 0), [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]
     fn feathered_edge_is_intermediate() {
         let Some(g) = ctx() else { return };
-        // Mask boundary at x = 0.5 with a soft edge.
         let mask = Mask::rect(0.25, 0.25, 0.5, 0.75).with_feather(0.1);
         let pixels = g.composite(
-            Rgba::new(0.0, 0.0, 0.0, 1.0), // bottom: black
-            Rgba::new(1.0, 1.0, 1.0, 1.0), // top: white
+            Rgba::new(0.0, 0.0, 0.0, 1.0),
+            Rgba::new(1.0, 1.0, 1.0, 1.0),
             BlendMode::Normal,
             Some(mask),
             W,
             H,
         );
-        // x = 7/16 = 0.4375 is inside; x = 8/16 = 0.5 is at the edge -> mid gray.
         let edge = px(&pixels, 8, 8);
         assert!(edge[0] > 20 && edge[0] < 235, "edge should be feathered, got {edge:?}");
-        assert_pixel(px(&pixels, 2, 8), [0.0, 0.0, 0.0, 1.0]); // far outside
+        assert_pixel(px(&pixels, 2, 8), [0.0, 0.0, 0.0, 1.0]);
     }
 
     #[test]
@@ -615,8 +784,8 @@ mod tests {
             W,
             H,
         );
-        assert_pixel(px(&pixels, 8, 8), [0.0, 0.0, 1.0, 1.0]); // center inside
-        assert_pixel(px(&pixels, 0, 0), [1.0, 0.0, 0.0, 1.0]); // corner outside
+        assert_pixel(px(&pixels, 8, 8), [0.0, 0.0, 1.0, 1.0]);
+        assert_pixel(px(&pixels, 0, 0), [1.0, 0.0, 0.0, 1.0]);
     }
 
     #[test]
@@ -634,6 +803,9 @@ mod tests {
         };
         assert_eq!(run(), run());
     }
+
+    // === More blend modes ===
+
     #[test]
     fn darken_and_lighten_pick_extremes() {
         let Some(g) = ctx() else { return };
@@ -648,26 +820,8 @@ mod tests {
         let Some(g) = ctx() else { return };
         let bottom = Rgba::new(0.4, 1.0, 0.0, 1.0);
         let top = Rgba::new(0.5, 0.5, 0.5, 1.0);
-        let dodge = g.composite_pixel(bottom, top, BlendMode::ColorDodge);
-        assert_pixel(
-            dodge,
-            [
-                (0.4f32 / (1.0 - 0.5)).min(1.0),
-                1.0,
-                0.0, // b == 0 => 0
-                1.0,
-            ],
-        );
-        let burn = g.composite_pixel(bottom, top, BlendMode::ColorBurn);
-        assert_pixel(
-            burn,
-            [
-                1.0 - ((1.0f32 - 0.4) / 0.5).min(1.0),
-                1.0, // b == 1 => 1
-                0.0, // t > 0, b == 0 => 1 - min(1, 1/0.5) = 0
-                1.0,
-            ],
-        );
+        assert_pixel(g.composite_pixel(bottom, top, BlendMode::ColorDodge), [0.8, 1.0, 0.0, 1.0]);
+        assert_pixel(g.composite_pixel(bottom, top, BlendMode::ColorBurn), [0.0, 1.0, 0.0, 1.0]);
     }
 
     #[test]
@@ -677,16 +831,15 @@ mod tests {
         let top = Rgba::new(0.2, 0.8, 0.5, 1.0);
         let hl = g.composite_pixel(bottom, top, BlendMode::HardLight);
         let ov = g.composite_pixel(top, bottom, BlendMode::Overlay);
-        assert_eq!(hl, ov);
+        // Identical up to 8-bit quantization of the solid layer.
+        for i in 0..4 {
+            assert!((hl[i] as i32 - ov[i] as i32).abs() <= 1, "channel {i}: {hl:?} vs {ov:?}");
+        }
     }
 
     #[test]
     fn soft_light_matches_w3c() {
         let Some(g) = ctx() else { return };
-        let bottom = Rgba::new(0.2, 0.8, 0.5, 1.0);
-        let top = Rgba::new(0.9, 0.1, 0.5, 1.0);
-        let px = g.composite_pixel(bottom, top, BlendMode::SoftLight);
-        // reference implementation of the same W3C formula
         fn soft(b: f32, t: f32) -> f32 {
             let d = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() };
             if t <= 0.5 {
@@ -695,6 +848,11 @@ mod tests {
                 b + (2.0 * t - 1.0) * (d - b)
             }
         }
+        let px = g.composite_pixel(
+            Rgba::new(0.2, 0.8, 0.5, 1.0),
+            Rgba::new(0.9, 0.1, 0.5, 1.0),
+            BlendMode::SoftLight,
+        );
         assert_pixel(px, [soft(0.2, 0.9), soft(0.8, 0.1), soft(0.5, 0.5), 1.0]);
     }
 
@@ -729,5 +887,106 @@ mod tests {
         ] {
             assert_eq!(BlendMode::from_u32(v), m);
         }
+    }
+
+    // === Effect shaders ===
+
+    fn step_image(width: u32, height: u32) -> Vec<[u8; 4]> {
+        let mut img = Vec::with_capacity((width * height) as usize);
+        for _y in 0..height {
+            for x in 0..width {
+                let v = if x < width / 2 { 64 } else { 192 };
+                img.push([v, v, v, 255]);
+            }
+        }
+        img
+    }
+
+    #[test]
+    fn sharpen_increases_edge_contrast_and_keeps_flat_areas() {
+        let Some(g) = ctx() else { return };
+        let img = step_image(W, H);
+        let plain =
+            g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, Effect::None, W, H);
+        let sharp = g.composite_image(
+            Rgba::BLACK,
+            &img,
+            BlendMode::Normal,
+            None,
+            Effect::Sharpen { amount: 0.5 },
+            W,
+            H,
+        );
+        // Edge pixel (x = W/2) overshoots brighter...
+        assert!(sharp[(8 * W + 8) as usize][0] > plain[(8 * W + 8) as usize][0]);
+        // ...while a flat interior pixel is unchanged.
+        assert_eq!(sharp[(8 * W + 2) as usize], plain[(8 * W + 2) as usize]);
+    }
+
+    #[test]
+    fn chroma_aberration_fringes_at_edges() {
+        let Some(g) = ctx() else { return };
+        let mut img = Vec::with_capacity((W * H) as usize);
+        for _y in 0..H {
+            for x in 0..W {
+                img.push(if x < W / 2 { [255, 0, 0, 255] } else { [0, 0, 255, 255] });
+            }
+        }
+        let plain =
+            g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, Effect::None, W, H);
+        let fringe = g.composite_image(
+            Rgba::BLACK,
+            &img,
+            BlendMode::Normal,
+            None,
+            Effect::ChromaAberration { amount: 0.5 },
+            W,
+            H,
+        );
+        // Just right of the boundary: plain is pure blue, fringed picks up red.
+        let i = (8 * W + 8) as usize;
+        assert_eq!(plain[i][0], 0);
+        assert!(fringe[i][0] > 100, "expected red fringe, got {:?}", fringe[i]);
+    }
+
+    #[test]
+    fn vignette_darkens_corners_not_center() {
+        let Some(g) = ctx() else { return };
+        let img = vec![[255u8, 255, 255, 255]; (W * H) as usize];
+        let out = g.composite_image(
+            Rgba::BLACK,
+            &img,
+            BlendMode::Normal,
+            None,
+            Effect::Vignette { strength: 1.0 },
+            W,
+            H,
+        );
+        assert_eq!(px(&out, 8, 8), [255, 255, 255, 255]);
+        assert!(px(&out, 0, 0)[0] < 200, "corner should be darkened, got {:?}", px(&out, 0, 0));
+    }
+
+    #[test]
+    fn grain_is_seeded_and_deterministic() {
+        let Some(g) = ctx() else { return };
+        let img = vec![[128u8, 128, 128, 255]; (W * H) as usize];
+        let run = |seed| {
+            g.composite_image(
+                Rgba::BLACK,
+                &img,
+                BlendMode::Normal,
+                None,
+                Effect::Grain { seed, amount: 0.5 },
+                W,
+                H,
+            )
+        };
+        let a = run(7);
+        assert_eq!(a, run(7));
+        assert_ne!(a, run(8));
+        let values: Vec<u8> = a.iter().map(|p| p[0]).collect();
+        let min = *values.iter().min().unwrap();
+        let max = *values.iter().max().unwrap();
+        assert!(max > min, "grain should vary across pixels");
     }
 }
