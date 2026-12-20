@@ -43,6 +43,29 @@ fn main() -> std::process::ExitCode {
                 }
             }
         }
+        [cmd, project, out, start, end] if cmd == "render-range" => {
+            match render_range(
+                Path::new(project),
+                Path::new(out),
+                start.parse().unwrap_or(0),
+                end.parse().unwrap_or(0),
+            ) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::ExitCode::FAILURE
+                }
+            }
+        }
+        [cmd, project, dir] if cmd == "render-frames" => {
+            match render_frames(Path::new(project), Path::new(dir)) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::ExitCode::FAILURE
+                }
+            }
+        }
         [cmd, path] if cmd == "demo" => match demo(Path::new(path)) {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(e) => {
@@ -117,6 +140,31 @@ fn render(project: &Path, out: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     println!("rendered {}", out.display());
+    Ok(())
+}
+
+fn render_range(project: &Path, out: &Path, start: i64, end: i64) -> Result<(), String> {
+    let project = Project::load(project).map_err(|e| e.to_string())?;
+    freecuts_render::render_timeline_range(
+        &project.timeline,
+        freecuts_render::FrameRange::new(Frame(start), Frame(end)),
+        out,
+        &freecuts_render::RenderSettings::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    println!("rendered {} ({}..{})", out.display(), start, end);
+    Ok(())
+}
+
+fn render_frames(project: &Path, dir: &Path) -> Result<(), String> {
+    let project = Project::load(project).map_err(|e| e.to_string())?;
+    let count = freecuts_render::sequence::render_image_sequence(
+        &project.timeline,
+        dir,
+        &freecuts_render::RenderSettings::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    println!("wrote {} PNG frames to {}", count, dir.display());
     Ok(())
 }
 

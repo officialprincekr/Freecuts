@@ -8,6 +8,8 @@
 //! The wgpu compositor replaces the solid segments later; the CLI contract
 //! (timeline in, file out) stays the same.
 
+pub mod sequence;
+
 use freecuts_core::Timeline;
 use freecuts_core::time::Frame;
 use std::fmt;
@@ -33,6 +35,7 @@ impl Default for RenderSettings {
 #[derive(Debug)]
 pub enum RenderError {
     EmptyTimeline,
+    EmptyRange,
     OverlappingClips { at: Frame },
     FfmpegMissing,
     FfmpegFailed { code: Option<i32>, stderr: String },
@@ -43,6 +46,7 @@ impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RenderError::EmptyTimeline => write!(f, "timeline has no video content to render"),
+            RenderError::EmptyRange => write!(f, "frame range selects no content"),
             RenderError::OverlappingClips { at } => {
                 write!(f, "overlapping clips at {at}: compositor not implemented yet")
             }
@@ -146,41 +150,49 @@ fn filter_graph(segments: &[Segment], fps: &str, width: u32, height: u32) -> Str
     parts.join(";")
 }
 
-/// Renders the timeline to `out_path` (MP4, H.264, yuv420p).
-///
-/// Deterministic: single-threaded encode, no timestamps in the bitstream, and
-/// segment colors are a pure function of clip names.
-pub fn render_timeline(
-    timeline: &Timeline,
+/// Half-open frame range for range export: [start, end).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameRange {
+    pub start: Frame,
+    pub end: Frame,
+}
+
+impl FrameRange {
+    pub fn new(start: Frame, end: Frame) -> Self {
+        FrameRange { start, end }
+    }
+}
+
+fn render_segments(
+    segments: &[Segment],
+    fps: &str,
+    chapters: Option<&Path>,
     out_path: &Path,
     settings: &RenderSettings,
 ) -> Result<(), RenderError> {
-    let segments = segments(timeline)?;
-    let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
-    let graph = filter_graph(&segments, &fps, settings.width, settings.height);
-
-    let mut child = Command::new("ffmpeg")
-        .args(["-y", "-hide_banner", "-loglevel", "error", "-filter_complex", &graph])
-        .args(["-map", "[out]"])
-        .args(["-r", &fps])
+    let graph = filter_graph(segments, fps, settings.width, settings.height);
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+    if let Some(chapters) = chapters {
+        cmd.arg("-i").arg(chapters);
+    }
+    cmd.args(["-filter_complex", &graph, "-map", "[out]"]);
+    if chapters.is_some() {
+        cmd.args(["-map_chapters", "0"]);
+    }
+    cmd.args(["-r", fps])
         .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", &settings.crf.to_string()])
         .args(["-pix_fmt", "yuv420p", "-threads", "1", "-fflags", "+bitexact"])
         .args(["-flags:v", "+bitexact"])
-        .arg(out_path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                RenderError::FfmpegMissing
-            } else {
-                RenderError::Io(e)
-            }
-        })?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.flush();
-    }
+        .arg(out_path);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let child = cmd.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            RenderError::FfmpegMissing
+        } else {
+            RenderError::Io(e)
+        }
+    })?;
     let output = child.wait_with_output()?;
     if !output.status.success() {
         return Err(RenderError::FfmpegFailed {
@@ -189,6 +201,124 @@ pub fn render_timeline(
         });
     }
     Ok(())
+}
+
+fn frame_to_millis(frame: Frame, fps: &freecuts_core::Rational) -> i64 {
+    // ms = frame * 1000 * den / num, integer math only.
+    frame.as_i64() * 1000 * fps.den() / fps.num()
+}
+
+/// Writes an ffmetadata chapter file from markers. Chapters span marker to
+/// next marker (or timeline end). Returns None when there are no markers.
+fn write_chapters(timeline: &Timeline, path: &Path) -> Result<bool, RenderError> {
+    let mut markers = timeline.markers.clone();
+    markers.sort_by_key(|m| m.frame);
+    if markers.is_empty() {
+        return Ok(false);
+    }
+    let fps = timeline.fps.rational();
+    let duration = timeline.duration();
+    let mut text = String::from(";FFMETADATA1\n");
+    for (i, marker) in markers.iter().enumerate() {
+        let end = markers.get(i + 1).map(|m| m.frame).unwrap_or(duration);
+        if end <= marker.frame {
+            continue;
+        }
+        text.push_str("[CHAPTER]\nTIMEBASE=1/1000\n");
+        text.push_str(&format!("START={}\n", frame_to_millis(marker.frame, &fps)));
+        text.push_str(&format!("END={}\n", frame_to_millis(end, &fps)));
+        text.push_str(&format!("title={}\n", marker.label));
+    }
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(text.as_bytes())?;
+    Ok(true)
+}
+
+/// Renders the timeline to `out_path` (MP4, H.264, yuv420p).
+///
+/// Deterministic: single-threaded encode, no timestamps in the bitstream, and
+/// segment colors are a pure function of clip names. Markers become chapters.
+pub fn render_timeline(
+    timeline: &Timeline,
+    out_path: &Path,
+    settings: &RenderSettings,
+) -> Result<(), RenderError> {
+    let segments = segments(timeline)?;
+    let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
+    let chapter_path = std::env::temp_dir().join(format!(
+        "freecuts-chapters-{}-{}.txt",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0)
+    ));
+    let has_chapters = write_chapters(timeline, &chapter_path)?;
+    let result = render_segments(
+        &segments,
+        &fps,
+        if has_chapters { Some(&chapter_path) } else { None },
+        out_path,
+        settings,
+    );
+    if has_chapters {
+        let _ = std::fs::remove_file(&chapter_path);
+    }
+    result
+}
+
+/// Renders only `range` of the timeline.
+pub fn render_timeline_range(
+    timeline: &Timeline,
+    range: FrameRange,
+    out_path: &Path,
+    settings: &RenderSettings,
+) -> Result<(), RenderError> {
+    if range.end <= range.start || range.start.as_i64() < 0 {
+        return Err(RenderError::EmptyRange);
+    }
+    let segments = segments(timeline)?;
+    let clipped: Vec<Segment> = segments
+        .iter()
+        .filter_map(|s| {
+            let s0 = s.start.as_i64();
+            let s1 = s0 + s.frames;
+            let r0 = range.start.as_i64().max(s0);
+            let r1 = range.end.as_i64().min(s1);
+            (r1 > r0).then_some(Segment { start: Frame(r0), frames: r1 - r0, color: s.color })
+        })
+        .collect();
+    if clipped.is_empty() {
+        return Err(RenderError::EmptyRange);
+    }
+    let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
+    render_segments(&clipped, &fps, None, out_path, settings)
+}
+
+/// Chapter titles of a rendered file, via ffprobe.
+pub fn probe_chapters(path: &Path) -> Result<Vec<String>, RenderError> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-show_chapters", "-of", "compact"])
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(text
+        .lines()
+        .filter(|l| l.starts_with("chapter|"))
+        .filter_map(|l| {
+            l.split('|').find_map(|kv| {
+                kv.strip_prefix("tag:title=")
+                    .or_else(|| kv.strip_prefix("title="))
+                    .map(str::to_string)
+            })
+        })
+        .collect())
 }
 
 /// Probes the video frame count of a rendered file with ffprobe.
@@ -323,5 +453,61 @@ mod tests {
         assert_eq!(decoded_frames_hash(&a).unwrap(), decoded_frames_hash(&b).unwrap());
         let _ = std::fs::remove_file(&a);
         let _ = std::fs::remove_file(&b);
+    }
+    #[test]
+    fn range_export_renders_only_the_range() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let out = tmp_out("freecuts-render-range");
+        render_timeline_range(
+            &sample_timeline(),
+            FrameRange::new(Frame(15), Frame(75)),
+            &out,
+            &RenderSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 60);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn empty_range_is_an_error() {
+        let tl = sample_timeline();
+        let out = tmp_out("freecuts-render-empty-range");
+        assert!(matches!(
+            render_timeline_range(
+                &tl,
+                FrameRange::new(Frame(10), Frame(10)),
+                &out,
+                &RenderSettings::default()
+            ),
+            Err(RenderError::EmptyRange)
+        ));
+    }
+
+    #[test]
+    fn markers_become_chapters() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let mut tl = sample_timeline();
+        tl.markers.push(freecuts_core::Marker {
+            frame: Frame(0),
+            label: "Intro".into(),
+            color: None,
+        });
+        tl.markers.push(freecuts_core::Marker {
+            frame: Frame(45),
+            label: "Main".into(),
+            color: None,
+        });
+        let out = tmp_out("freecuts-render-chapters");
+        render_timeline(&tl, &out, &RenderSettings::default()).unwrap();
+        let chapters = probe_chapters(&out).unwrap();
+        assert_eq!(chapters, vec!["Intro".to_string(), "Main".to_string()]);
+        let _ = std::fs::remove_file(&out);
     }
 }
