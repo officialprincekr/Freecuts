@@ -36,18 +36,98 @@ fn timecode_at(frame: Frame, fps: i64) -> String {
     format!("{:02}:{:02}:{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60, secs % 60, ff)
 }
 
+/// Output video codec.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoCodec {
+    H264,
+    Hevc,
+    Av1,
+    Vp9,
+    ProRes,
+    DnxHr,
+}
+
 /// Render target geometry and encoder settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderSettings {
     pub width: u32,
     pub height: u32,
-    /// x264 CRF; lower is better quality.
+    /// Quality knob (CRF); lower is better quality.
     pub crf: u8,
+    pub codec: VideoCodec,
 }
 
 impl Default for RenderSettings {
     fn default() -> Self {
-        RenderSettings { width: 1280, height: 720, crf: 18 }
+        RenderSettings { width: 1280, height: 720, crf: 18, codec: VideoCodec::H264 }
+    }
+}
+
+impl RenderSettings {
+    /// Codec-specific encoder arguments. Every codec here is a software path;
+    /// hardware paths negotiate separately and fall back with a message.
+    fn encoder_args(&self) -> Vec<String> {
+        let crf = self.crf.to_string();
+        match self.codec {
+            VideoCodec::H264 => vec![
+                "-c:v".into(),
+                "libx264".into(),
+                "-preset".into(),
+                "veryfast".into(),
+                "-crf".into(),
+                crf,
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+            VideoCodec::Hevc => vec![
+                "-c:v".into(),
+                "libx265".into(),
+                "-preset".into(),
+                "veryfast".into(),
+                "-crf".into(),
+                crf,
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+                "-x265-params".into(),
+                "log-level=error".into(),
+            ],
+            VideoCodec::Av1 => vec![
+                "-c:v".into(),
+                "libsvtav1".into(),
+                "-preset".into(),
+                "8".into(),
+                "-crf".into(),
+                self.crf.min(63).to_string(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+            VideoCodec::Vp9 => vec![
+                "-c:v".into(),
+                "libvpx-vp9".into(),
+                "-crf".into(),
+                crf,
+                "-b:v".into(),
+                "0".into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ],
+            VideoCodec::ProRes => vec![
+                "-c:v".into(),
+                "prores_ks".into(),
+                "-profile:v".into(),
+                "3".into(),
+                "-pix_fmt".into(),
+                "yuv422p10le".into(),
+            ],
+            VideoCodec::DnxHr => vec![
+                "-c:v".into(),
+                "dnxhd".into(),
+                "-profile:v".into(),
+                "dnxhr_sq".into(),
+                "-pix_fmt".into(),
+                "yuv422p".into(),
+            ],
+        }
     }
 }
 
@@ -282,11 +362,10 @@ fn render_segments(
     if chapters.is_some() {
         cmd.args(["-map_chapters", "0"]);
     }
-    cmd.args(["-r", fps])
-        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", &settings.crf.to_string()])
-        .args(["-pix_fmt", "yuv420p", "-threads", "1", "-fflags", "+bitexact"])
-        .args(["-flags:v", "+bitexact"])
-        .arg(out_path);
+    cmd.args(["-r", fps]);
+    cmd.args(settings.encoder_args());
+    cmd.args(["-threads", "1", "-fflags", "+bitexact", "-flags:v", "+bitexact"]);
+    cmd.arg(out_path);
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
@@ -426,6 +505,22 @@ pub fn probe_chapters(path: &Path) -> Result<Vec<String>, RenderError> {
             })
         })
         .collect())
+}
+
+/// Probes the first video stream's codec name.
+pub fn probe_codec(path: &Path) -> Result<String, RenderError> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name"])
+        .args(["-of", "default=nokey=1:noprint_wrappers=1"])
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// Probes the video frame count of a rendered file with ffprobe.
@@ -732,5 +827,31 @@ mod tests {
         assert_ne!(decoded_frames_hash(&a).unwrap(), decoded_frames_hash(&b).unwrap());
         let _ = std::fs::remove_file(&a);
         let _ = std::fs::remove_file(&b);
+    }
+    #[test]
+    fn codec_matrix_renders_expected_codecs() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let tl = generator_timeline(Generator::Bars, 5);
+        let cases = [
+            (VideoCodec::H264, "mp4", "h264"),
+            (VideoCodec::Hevc, "mp4", "hevc"),
+            (VideoCodec::Av1, "mp4", "av1"),
+            (VideoCodec::Vp9, "webm", "vp9"),
+            (VideoCodec::ProRes, "mov", "prores"),
+            (VideoCodec::DnxHr, "mov", "dnxhd"),
+        ];
+        for (codec, ext, expected) in cases {
+            let out = std::env::temp_dir()
+                .join(format!("freecuts-codec-{codec:?}-{}.{ext}", std::process::id()));
+            let settings = RenderSettings { codec, ..RenderSettings::default() };
+            render_timeline(&tl, &out, &settings).unwrap_or_else(|e| panic!("{codec:?}: {e}"));
+            let name = probe_codec(&out).unwrap();
+            assert_eq!(name, expected, "{codec:?}");
+            assert_eq!(probe_frames(&out).unwrap(), 5, "{codec:?}");
+            let _ = std::fs::remove_file(&out);
+        }
     }
 }
