@@ -360,6 +360,105 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
     Ok(out)
 }
 
+/// One contiguous span of the audio timeline.
+#[derive(Clone, Debug, PartialEq)]
+struct AudioSeg {
+    frames: i64,
+    /// Sine frequency, or None for silence.
+    freq_hz: Option<u32>,
+    speed_milli: u32,
+}
+
+/// Covers [0, duration) with audio-track content (sine generators) and silence.
+/// Returns empty when the timeline has no audio content at all.
+fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
+    let duration = timeline.duration();
+    if duration.as_i64() == 0 {
+        return Vec::new();
+    }
+    let mut spans: Vec<(Frame, Frame, Option<u32>, u32)> = Vec::new();
+    let mut any = false;
+    for track in &timeline.tracks {
+        if !matches!(track.kind, freecuts_core::TrackKind::Audio) || track.muted {
+            continue;
+        }
+        for clip in &track.clips {
+            let freq = match clip.generator {
+                Some(Generator::Sine { freq_hz }) => Some(freq_hz),
+                _ => None,
+            };
+            any |= freq.is_some();
+            spans.push((clip.start, clip.end(), freq, clip.speed_milli));
+        }
+    }
+    if !any {
+        return Vec::new();
+    }
+    spans.sort_by_key(|(s, e, _, _)| (*s, *e));
+    let mut out = Vec::new();
+    let mut cursor = Frame::ZERO;
+    for (start, end, freq, speed) in spans {
+        let start = start.max(cursor);
+        if end <= start {
+            continue;
+        }
+        if start > cursor {
+            out.push(AudioSeg {
+                frames: (start - cursor).as_i64(),
+                freq_hz: None,
+                speed_milli: 1000,
+            });
+        }
+        out.push(AudioSeg { frames: (end - start).as_i64(), freq_hz: freq, speed_milli: speed });
+        cursor = end;
+    }
+    if cursor < duration {
+        out.push(AudioSeg {
+            frames: (duration - cursor).as_i64(),
+            freq_hz: None,
+            speed_milli: 1000,
+        });
+    }
+    out
+}
+
+fn fps_value(fps: &str) -> f64 {
+    let (n, d) = fps.split_once('/').unwrap_or((fps, "1"));
+    let n: f64 = n.parse().unwrap_or(30.0);
+    let d: f64 = d.parse().unwrap_or(1.0);
+    if d == 0.0 { 30.0 } else { n / d }
+}
+
+/// Audio half of the graph: sine/silence sources, pitch-preserving atempo for
+/// speed changes, exact trim, then concat into [aout].
+fn audio_graph(segs: &[AudioSeg], fps: &str) -> String {
+    let fps_v = fps_value(fps);
+    let mut parts = Vec::with_capacity(segs.len() + 1);
+    for (i, seg) in segs.iter().enumerate() {
+        let speed = (seg.speed_milli as f64 / 1000.0).clamp(0.5, 100.0);
+        let tempo = if (speed - 1.0).abs() < f64::EPSILON {
+            String::new()
+        } else {
+            // atempo changes tempo without changing pitch: the point of #29.
+            format!(",atempo={speed}")
+        };
+        let source = match seg.freq_hz {
+            Some(f) => format!(
+                "sine=frequency={f}:sample_rate=48000:duration={}",
+                seg.frames as f64 * speed / fps_v + 1.0
+            ),
+            None => "anullsrc=r=48000:cl=mono".to_string(),
+        };
+        let end_sample = (seg.frames as f64 * 48_000.0 / fps_v).round() as i64;
+        parts.push(format!(
+            "{source}{tempo},atrim=end_sample={end_sample},asetpts=PTS-STARTPTS[a{i}]"
+        ));
+    }
+    let labels: String = (0..segs.len()).map(|i| format!("[a{i}]")).collect();
+    parts.push(format!("{labels}concat=n={}:v=0:a=1[aout]", segs.len()));
+    parts.join(";")
+}
+
 /// Builds the `-filter_complex` graph: one frame-exact color source per segment,
 /// spliced with concat.
 fn source_expr(
@@ -411,6 +510,10 @@ fn source_expr(
             format!(
                 "color=c=black:s={width}x{height}:r={fps}:d={d},drawtext=fontfile={font}:fontsize={size}:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:text='%{{eif\\:trunc(n/{step})+{start}\\:d}}'"
             )
+        }
+        Some(Generator::Sine { .. }) => {
+            // Audio-only generator: the video plane is black.
+            format!("color=c=black:s={width}x{height}:r={fps}:d={d}")
         }
         None => {
             let (r, g, b) = seg.color;
@@ -467,6 +570,7 @@ impl FrameRange {
 
 fn render_segments(
     segments: &[Segment],
+    audio: &[AudioSeg],
     fps: &str,
     chapters: Option<&Path>,
     out_path: &Path,
@@ -475,7 +579,7 @@ fn render_segments(
 ) -> Result<(), RenderError> {
     let (encoder, selection_warnings) = select_encoder(settings);
     warnings.extend(selection_warnings);
-    match run_ffmpeg(segments, fps, chapters, out_path, settings, &encoder) {
+    match run_ffmpeg(segments, audio, fps, chapters, out_path, settings, &encoder) {
         Ok(()) => Ok(()),
         Err(first)
             if settings.hw != HardwareAccel::None
@@ -487,6 +591,7 @@ fn render_segments(
             ));
             run_ffmpeg(
                 segments,
+                audio,
                 fps,
                 chapters,
                 out_path,
@@ -501,6 +606,7 @@ fn render_segments(
 
 fn run_ffmpeg(
     segments: &[Segment],
+    audio: &[AudioSeg],
     fps: &str,
     chapters: Option<&Path>,
     out_path: &Path,
@@ -511,13 +617,20 @@ fn run_ffmpeg(
         .iter()
         .any(|s| matches!(s.generator, Some(Generator::Timecode | Generator::Counter { .. })));
     let font = if needs_text { Some(write_font()?) } else { None };
-    let graph = filter_graph(segments, fps, settings.width, settings.height, font.as_deref());
+    let mut graph = filter_graph(segments, fps, settings.width, settings.height, font.as_deref());
+    if !audio.is_empty() {
+        graph.push(';');
+        graph.push_str(&audio_graph(audio, fps));
+    }
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
     if let Some(chapters) = chapters {
         cmd.arg("-i").arg(chapters);
     }
     cmd.args(["-filter_complex", &graph, "-map", "[out]"]);
+    if !audio.is_empty() {
+        cmd.args(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]);
+    }
     if chapters.is_some() {
         cmd.args(["-map_chapters", "0"]);
     }
@@ -600,8 +713,10 @@ pub fn render_timeline(
     ));
     let has_chapters = write_chapters(timeline, &chapter_path)?;
     let mut warnings = Vec::new();
+    let audio = audio_segments(timeline);
     let result = render_segments(
         &segments,
+        &audio,
         &fps,
         if has_chapters { Some(&chapter_path) } else { None },
         out_path,
@@ -648,7 +763,8 @@ pub fn render_timeline_range(
     }
     let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
     let mut warnings = Vec::new();
-    render_segments(&clipped, &fps, None, out_path, settings, &mut warnings)?;
+    let audio = audio_segments(timeline);
+    render_segments(&clipped, &audio, &fps, None, out_path, settings, &mut warnings)?;
     let (encoder, _) = select_encoder(settings);
     Ok(RenderReport { encoder, warnings })
 }
@@ -677,6 +793,23 @@ pub fn probe_chapters(path: &Path) -> Result<Vec<String>, RenderError> {
             })
         })
         .collect())
+}
+
+/// Probes the first audio stream's codec name, if any.
+pub fn probe_audio_codec(path: &Path) -> Result<Option<String>, RenderError> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name"])
+        .args(["-of", "default=nokey=1:noprint_wrappers=1"])
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok((!name.is_empty()).then_some(name))
 }
 
 /// Probes the first video stream's dimensions.
@@ -1135,6 +1268,80 @@ mod tests {
         let h_normal = decoded_frames_hash(&normal).unwrap();
         assert_ne!(h_normal, decoded_frames_hash(&fast).unwrap());
         assert_ne!(h_normal, decoded_frames_hash(&slow).unwrap());
+        for f in [&normal, &fast, &slow] {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+    fn audio_timeline(freq_hz: u32, frames: i64, speed_milli: u32) -> Timeline {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Audio, "A1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "tone", Frame(0), Frame(frames))), &mut tl)
+            .unwrap();
+        let clip = &mut tl.track_mut(track).unwrap().clips[0];
+        clip.generator = Some(Generator::Sine { freq_hz });
+        clip.speed_milli = speed_milli;
+        tl
+    }
+
+    /// Frequency estimate from zero crossings of the decoded mono audio.
+    fn estimate_frequency(path: &Path) -> f64 {
+        let out = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(path)
+            .args(["-f", "s16le", "-ac", "1", "-ar", "48000", "-"])
+            .output()
+            .unwrap();
+        let samples: Vec<i16> =
+            out.stdout.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect();
+        if samples.len() < 2 {
+            return 0.0;
+        }
+        let mut crossings = 0u32;
+        let mut prev = samples[0];
+        for &s in &samples[1..] {
+            if (prev < 0) != (s < 0) {
+                crossings += 1;
+            }
+            prev = s;
+        }
+        let seconds = samples.len() as f64 / 48_000.0;
+        crossings as f64 / 2.0 / seconds
+    }
+
+    #[test]
+    fn sine_audio_renders_audio_stream() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let out = tmp_out("freecuts-audio-sine");
+        render_timeline(&audio_timeline(440, 30, 1000), &out, &RenderSettings::default()).unwrap();
+        assert_eq!(probe_audio_codec(&out).unwrap().as_deref(), Some("aac"));
+        assert_eq!(probe_frames(&out).unwrap(), 30);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn pitch_is_preserved_across_speed() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let normal = tmp_out("freecuts-pitch-1x");
+        let fast = tmp_out("freecuts-pitch-2x");
+        let slow = tmp_out("freecuts-pitch-half");
+        let settings = RenderSettings::default();
+        render_timeline(&audio_timeline(440, 60, 1000), &normal, &settings).unwrap();
+        render_timeline(&audio_timeline(440, 60, 2000), &fast, &settings).unwrap();
+        render_timeline(&audio_timeline(440, 60, 500), &slow, &settings).unwrap();
+        for (label, f) in [("1x", &normal), ("2x", &fast), ("0.5x", &slow)] {
+            let est = estimate_frequency(f);
+            assert!(
+                (est - 440.0).abs() < 44.0,
+                "{label}: estimated {est} Hz, expected ~440 Hz (pitch must be preserved)"
+            );
+        }
         for f in [&normal, &fast, &slow] {
             let _ = std::fs::remove_file(f);
         }

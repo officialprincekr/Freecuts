@@ -20,6 +20,8 @@ pub enum Generator {
     Timecode,
     /// Incrementing number: value = start + frame / step.
     Counter { start: i64, step: u32 },
+    /// Sine tone, for audio tracks.
+    Sine { freq_hz: u32 },
 }
 
 impl Generator {
@@ -41,6 +43,7 @@ mod tests {
             Generator::Bars,
             Generator::Timecode,
             Generator::Counter { start: 3, step: 5 },
+            Generator::Sine { freq_hz: 440 },
         ] {
             let json = serde_json::to_string(&g).unwrap();
             let back: Generator = serde_json::from_str(&json).unwrap();
