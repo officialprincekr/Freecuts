@@ -1,0 +1,327 @@
+//! freecuts-render: renders a [`Timeline`] to an MP4 through the FFmpeg CLI.
+//!
+//! First working pipeline (W1): every video-track clip becomes a deterministic
+//! solid-color segment (color derived from the clip name), gaps render black.
+//! Segments are spliced with an exact-frame `concat`, so the output frame count
+//! always equals the timeline duration in frames.
+//!
+//! The wgpu compositor replaces the solid segments later; the CLI contract
+//! (timeline in, file out) stays the same.
+
+use freecuts_core::Timeline;
+use freecuts_core::time::Frame;
+use std::fmt;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// Render target geometry and encoder settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenderSettings {
+    pub width: u32,
+    pub height: u32,
+    /// x264 CRF; lower is better quality.
+    pub crf: u8,
+}
+
+impl Default for RenderSettings {
+    fn default() -> Self {
+        RenderSettings { width: 1280, height: 720, crf: 18 }
+    }
+}
+
+#[derive(Debug)]
+pub enum RenderError {
+    EmptyTimeline,
+    OverlappingClips { at: Frame },
+    FfmpegMissing,
+    FfmpegFailed { code: Option<i32>, stderr: String },
+    Io(std::io::Error),
+}
+
+impl fmt::Display for RenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RenderError::EmptyTimeline => write!(f, "timeline has no video content to render"),
+            RenderError::OverlappingClips { at } => {
+                write!(f, "overlapping clips at {at}: compositor not implemented yet")
+            }
+            RenderError::FfmpegMissing => write!(f, "ffmpeg not found on PATH"),
+            RenderError::FfmpegFailed { code, stderr } => {
+                write!(f, "ffmpeg failed ({code:?}): {stderr}")
+            }
+            RenderError::Io(e) => write!(f, "io: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+impl From<std::io::Error> for RenderError {
+    fn from(e: std::io::Error) -> Self {
+        RenderError::Io(e)
+    }
+}
+
+/// One contiguous span of the flattened video timeline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Segment {
+    start: Frame,
+    frames: i64,
+    color: (u8, u8, u8),
+}
+
+/// Deterministic palette pick: hash the clip name, index a fixed palette.
+fn clip_color(name: &str) -> (u8, u8, u8) {
+    const PALETTE: [(u8, u8, u8); 8] = [
+        (230, 57, 70),
+        (241, 250, 238),
+        (69, 123, 157),
+        (168, 218, 220),
+        (244, 162, 97),
+        (42, 157, 143),
+        (131, 56, 236),
+        (255, 209, 102),
+    ];
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in name.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    PALETTE[(h % PALETTE.len() as u64) as usize]
+}
+
+/// Flattens video tracks into non-overlapping segments covering [0, duration).
+fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
+    let duration = timeline.duration();
+    if duration.as_i64() == 0 {
+        return Err(RenderError::EmptyTimeline);
+    }
+    let mut spans: Vec<(Frame, Frame, (u8, u8, u8))> = Vec::new();
+    for track in &timeline.tracks {
+        if !matches!(track.kind, freecuts_core::TrackKind::Video) || track.hidden {
+            continue;
+        }
+        for clip in &track.clips {
+            spans.push((clip.start, clip.end(), clip_color(&clip.name)));
+        }
+    }
+    spans.sort_by_key(|(start, end, _)| (*start, *end));
+    let mut out = Vec::new();
+    let mut cursor = Frame::ZERO;
+    for (start, end, color) in spans {
+        if start < cursor {
+            return Err(RenderError::OverlappingClips { at: start });
+        }
+        if start > cursor {
+            out.push(Segment {
+                start: cursor,
+                frames: (start - cursor).as_i64(),
+                color: (0, 0, 0),
+            });
+        }
+        out.push(Segment { start, frames: (end - start).as_i64(), color });
+        cursor = end;
+    }
+    if cursor < duration {
+        out.push(Segment { start: cursor, frames: (duration - cursor).as_i64(), color: (0, 0, 0) });
+    }
+    Ok(out)
+}
+
+/// Builds the `-filter_complex` graph: one frame-exact color source per segment,
+/// spliced with concat.
+fn filter_graph(segments: &[Segment], fps: &str, width: u32, height: u32) -> String {
+    let mut parts = Vec::with_capacity(segments.len() + 1);
+    for (i, seg) in segments.iter().enumerate() {
+        let (r, g, b) = seg.color;
+        parts.push(format!(
+            "color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:r={fps}:d={},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]",
+            seg.frames + 1,
+            seg.frames
+        ));
+    }
+    let labels: String = (0..segments.len()).map(|i| format!("[v{i}]")).collect();
+    parts.push(format!("{}concat=n={}:v=1:a=0[out]", labels, segments.len()));
+    parts.join(";")
+}
+
+/// Renders the timeline to `out_path` (MP4, H.264, yuv420p).
+///
+/// Deterministic: single-threaded encode, no timestamps in the bitstream, and
+/// segment colors are a pure function of clip names.
+pub fn render_timeline(
+    timeline: &Timeline,
+    out_path: &Path,
+    settings: &RenderSettings,
+) -> Result<(), RenderError> {
+    let segments = segments(timeline)?;
+    let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
+    let graph = filter_graph(&segments, &fps, settings.width, settings.height);
+
+    let mut child = Command::new("ffmpeg")
+        .args(["-y", "-hide_banner", "-loglevel", "error", "-filter_complex", &graph])
+        .args(["-map", "[out]"])
+        .args(["-r", &fps])
+        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", &settings.crf.to_string()])
+        .args(["-pix_fmt", "yuv420p", "-threads", "1", "-fflags", "+bitexact"])
+        .args(["-flags:v", "+bitexact"])
+        .arg(out_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                RenderError::FfmpegMissing
+            } else {
+                RenderError::Io(e)
+            }
+        })?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.flush();
+    }
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Probes the video frame count of a rendered file with ffprobe.
+pub fn probe_frames(path: &Path) -> Result<i64, RenderError> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-count_frames", "-select_streams", "v:0"])
+        .args(["-show_entries", "stream=nb_read_frames"])
+        .args(["-of", "default=nokey=1:noprint_wrappers=1"])
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.trim().parse().map_err(|_| RenderError::FfmpegFailed {
+        code: None,
+        stderr: format!("bad ffprobe output: {text}"),
+    })
+}
+
+/// Hashes decoded raw frames of a file (for determinism tests).
+pub fn decoded_frames_hash(path: &Path) -> Result<u64, RenderError> {
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-f", "rawvideo", "-"])
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in out.stdout {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Ok(h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use freecuts_core::command::History;
+    use freecuts_core::commands::InsertClipCmd;
+    use freecuts_core::model::TrackKind;
+    use freecuts_core::time::Fps;
+
+    fn ffmpeg_available() -> bool {
+        Command::new("ffmpeg").arg("-version").output().map(|o| o.status.success()).unwrap_or(false)
+    }
+
+    fn sample_timeline() -> Timeline {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "intro", Frame(0), Frame(30))), &mut tl)
+            .unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "main", Frame(45), Frame(45))), &mut tl)
+            .unwrap();
+        tl
+    }
+
+    fn tmp_out(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("{name}-{}.mp4", std::process::id()))
+    }
+
+    #[test]
+    fn segments_cover_timeline_with_gaps() {
+        let tl = sample_timeline();
+        let segs = segments(&tl).unwrap();
+        // [0,30) intro, [30,45) gap, [45,90) main
+        assert_eq!(segs.len(), 3);
+        assert_eq!(segs[0].frames, 30);
+        assert_eq!(segs[1].color, (0, 0, 0));
+        assert_eq!(segs[1].frames, 15);
+        assert_eq!(segs[2].frames, 45);
+        assert_eq!(segs.iter().map(|s| s.frames).sum::<i64>(), 90);
+    }
+
+    #[test]
+    fn empty_timeline_is_an_error() {
+        let tl = Timeline::new(Fps::FPS_30);
+        assert!(matches!(segments(&tl), Err(RenderError::EmptyTimeline)));
+    }
+
+    #[test]
+    fn overlapping_video_clips_are_reported() {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let a = tl.add_track(TrackKind::Video, "V1");
+        let b = tl.add_track(TrackKind::Video, "V2");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(a, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(b, "b", Frame(10), Frame(30))), &mut tl).unwrap();
+        assert!(matches!(segments(&tl), Err(RenderError::OverlappingClips { .. })));
+    }
+
+    #[test]
+    fn clip_color_is_deterministic_and_distinct() {
+        assert_eq!(clip_color("intro"), clip_color("intro"));
+        assert_ne!(clip_color("intro"), clip_color("main"));
+    }
+
+    #[test]
+    fn renders_exact_frame_count() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let out = tmp_out("freecuts-render-count");
+        render_timeline(&sample_timeline(), &out, &RenderSettings::default()).unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 90);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn render_is_deterministic() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let a = tmp_out("freecuts-render-det-a");
+        let b = tmp_out("freecuts-render-det-b");
+        let tl = sample_timeline();
+        let settings = RenderSettings::default();
+        render_timeline(&tl, &a, &settings).unwrap();
+        render_timeline(&tl, &b, &settings).unwrap();
+        assert_eq!(decoded_frames_hash(&a).unwrap(), decoded_frames_hash(&b).unwrap());
+        let _ = std::fs::remove_file(&a);
+        let _ = std::fs::remove_file(&b);
+    }
+}

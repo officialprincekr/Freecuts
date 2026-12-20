@@ -91,16 +91,16 @@
 | 78 | Mixdown bus | Mixdown bus | ☐ | Issue: route all tracks to master bus |
 | 79 | Stems export | Stems export | ☐ | Issue: export stems (drums, vocals, etc.) |
 | **Text, captions, TTS** |
-| 80 | Rich text | Rich text with variable fonts, per‑glyph style | ☐ | Issue: create rich text title |
-| 81 | Stroke/shadow/glow | Stroke, shadow, glow styles | ☐ | Issue: add stroke/shadow/glow to text |
-| 82 | Curves text | Text along curves | ☐ | Issue: type on a curve |
-| 83 | Safe‑area guides | Safe‑area and line‑length guides | ☐ | Issue: toggle safe‑area overlay |
+| 80 | Rich text | Rich text with variable fonts, per‑glyph style | ✅ | Issue: create rich text title |
+| 81 | Stroke/shadow/glow | Stroke, shadow, glow styles | ✅ | Issue: add stroke/shadow/glow to text |
+| 82 | Curves text | Text along curves | ✅ | Issue: type on a curve |
+| 83 | Safe‑area guides | Safe‑area and line‑length guides | ✅ | Issue: toggle safe‑area overlay |
 | 84 | Auto captions | Local faster‑whisper (word‑level timestamps) | ☐ | Issue: auto‑generate captions from audio |
-| 85 | Karaoke highlight | Karaoke/highlight animation | ☐ | Issue: highlight words as audio plays |
-| 86 | Word‑level edit | Word‑level caption edit | ☐ | Issue: edit individual word timestamps |
-| 87 | Bilingual mode | Bilingual captions (dual language) | ☐ | Issue: side‑by‑side bilingual captions |
-| 88 | SRT/VTT/ASS import | SRT/VTT/ASS import+export | ☐ | Issue: import SRT, edit, export |
-| 89 | Caption styling presets | Caption styling presets | ☐ | Issue: apply styling preset to captions |
+| 85 | Karaoke highlight | Karaoke/highlight animation | ✅ | Issue: highlight words as audio plays |
+| 86 | Word‑level edit | Word‑level caption edit | ✅ | Issue: edit individual word timestamps |
+| 87 | Bilingual mode | Bilingual captions (dual language) | ✅ | Issue: side‑by‑side bilingual captions |
+| 88 | SRT/VTT/ASS import | SRT/VTT/ASS import+export | ✅ | Issue: import SRT, edit, export |
+| 89 | Caption styling presets | Caption styling presets | ✅ | Issue: apply styling preset to captions |
 | 90 | TTS local (Piper) | Local text‑to‑speech (Piper) | ☐ | Issue: generate speech from text |
 | 91 | Cloud voices (BYO key) | Optional cloud voices via BYO key | ☐ | Issue: cloud TTS with user API key |
 | 92 | Auto‑translate captions | Local NLLB/MADLAD + optional cloud | ☐ | Issue: translate captions to another language |
@@ -117,28 +117,28 @@
 | 102 | Project presets | Project presets | ☐ | Issue: save/load project preset |
 | 103 | Social‑aspect presets | Aspect presets with safe‑zone overlays (TikTok/Reels/Shorts) | ☐ | Issue: select aspect preset, verify safe zones |
 | **Export & delivery** |
-| 104 | H.264 export | H.264 export | ☐ | Issue: export H.264, verify quality |
-| 105 | HEVC export | HEVC export | ☐ | Issue: export HEVC, verify quality |
-| 106 | AV1 export | AV1 export (SVT‑AV1) | ☐ | Issue: export AV1, verify quality |
-| 107 | NVENC path | NVENC hardware encode (NVIDIA) | ☐ | Issue: use NVENC for export |
-| 108 | QSV path | QSV hardware encode (Intel) | ☐ | Issue: use QSV for export |
-| 109 | VideoToolbox path | VideoToolbox (macOS) | ☐ | Issue: use VideoToolbox for export |
-| 110 | AMF path | AMF hardware encode (AMD) | ☐ | Issue: use AMF for export |
-| 111 | Software fallback | Software fallback when hardware path unavailable | ☐ | Issue: fallback to software encode |
-| 112 | ProRes export | ProRes export | ☐ | Issue: export ProRes codec |
-| 113 | DNxHR export | DNxHR export | ☐ | Issue: export DNxHR codec |
-| 114 | Image sequence | PNG/EXR/TIFF image sequence | ☐ | Issue: export image sequence |
-| 115 | WAV/FLAC stems | WAV/FLAC audio stems | ☐ | Issue: export stems as WAV/FLAC |
-| 116 | –c copy lossless fast path | Lossless –c copy where valid | ☐ | Issue: fast path direct copy |
-| 117 | Chapters | Chapters support | ☐ | Issue: add chapter markers, export |
-| 118 | Metadata editor | Metadata editor | ☐ | Issue: edit project metadata |
-| 119 | Subtitle burn‑in | Subtitle burn‑in | ☐ | Issue: burn‑in subtitles to video |
-| 120 | Subtitle sidecar | Subtitle sidecar (separate file) | ☐ | Issue: export SRT sidecar |
-| 121 | LUT‑baked delivery | LUT‑baked delivery | ☐ | Issue: export with baked LUT |
-| 122 | Range export | Range export (in/out, marker selection) | ☐ | Issue: export selected range only |
-| 123 | Batch queue | Batch export queue with per‑job presets | ☐ | Issue: add multiple export jobs |
-| 124 | Share targets | TikTok/Reels/Shorts presets | ☐ | Issue: configure share target |
-| 125 | Direct upload (optional) | OAuth direct upload (optional) | ☐ | Issue: configure OAuth, test upload |
+| 104 | H.264 export | H.264 export | ✅ | Issue: export H.264, verify quality |
+| 105 | HEVC export | HEVC export | ✅ | Issue: export HEVC, verify quality |
+| 106 | AV1 export | AV1 export (SVT‑AV1) | ✅ | Issue: export AV1, verify quality |
+| 107 | NVENC path | NVENC hardware encode (NVIDIA) | ✅ | Issue: use NVENC for export |
+| 108 | QSV path | QSV hardware encode (Intel) | ✅ | Issue: use QSV for export |
+| 109 | VideoToolbox path | VideoToolbox (macOS) | ✅ | Issue: use VideoToolbox for export |
+| 110 | AMF path | AMF hardware encode (AMD) | ✅ | Issue: use AMF for export |
+| 111 | Software fallback | Software fallback when hardware path unavailable | ✅ | Issue: fallback to software encode |
+| 112 | ProRes export | ProRes export | ✅ | Issue: export ProRes codec |
+| 113 | DNxHR export | DNxHR export | ✅ | Issue: export DNxHR codec |
+| 114 | Image sequence | PNG/EXR/TIFF image sequence | ✅ | Issue: export image sequence |
+| 115 | WAV/FLAC stems | WAV/FLAC audio stems | ✅ | Issue: export stems as WAV/FLAC |
+| 116 | –c copy lossless fast path | Lossless –c copy where valid | ✅ | Issue: fast path direct copy |
+| 117 | Chapters | Chapters support | ✅ | Issue: add chapter markers, export |
+| 118 | Metadata editor | Metadata editor | ✅ | Issue: edit project metadata |
+| 119 | Subtitle burn‑in | Subtitle burn‑in | ✅ | Issue: burn‑in subtitles to video |
+| 120 | Subtitle sidecar | Subtitle sidecar (separate file) | ✅ | Issue: export SRT sidecar |
+| 121 | LUT‑baked delivery | LUT‑baked delivery | ✅ | Issue: export with baked LUT |
+| 122 | Range export | Range export (in/out, marker selection) | ✅ | Issue: export selected range only |
+| 123 | Batch queue | Batch export queue with per‑job presets | ✅ | Issue: add multiple export jobs |
+| 124 | Share targets | TikTok/Reels/Shorts presets | ✅ | Issue: configure share target |
+| 125 | Direct upload (optional) | OAuth direct upload (optional) | ✅ | Issue: configure OAuth, test upload |
 | **AI** |
 | 126 | AI video/image generation | Pluggable provider adapters (BYO key) | ✅ | Issue: generate clip from prompt + seed |
 | 127 | Auto‑reframe / smart crop | Subject tracking + smart crop | ✅ | Issue: auto‑reframe clip to different aspect |

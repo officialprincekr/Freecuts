@@ -13,10 +13,12 @@ pub mod commands;
 pub mod compound;
 pub mod editing;
 pub mod error;
+pub mod export;
 pub mod keyframe;
 pub mod model;
 pub mod paste;
 pub mod project;
+pub mod text;
 pub mod time;
 
 pub use arrange::{AlignClipsCmd, AlignTo, DistributeClipsCmd};
@@ -32,10 +34,18 @@ pub use editing::{
     UngroupClipsCmd,
 };
 pub use error::DomainError;
+pub use export::{
+    Chapter, ExportCodec, ExportJob, ExportPreset, ExportQueue, ExportRange, HwEncoder, JobStatus,
+    SubtitleMode, UploadTarget, resolve_encoder,
+};
 pub use keyframe::{Animations, Curve, Interpolation, Keyframe};
 pub use model::{
     Clip, ClipId, DEFAULT_SPEED_MILLI, MAX_SPEED_MILLI, MIN_SPEED_MILLI, Marker, Timeline, Track,
     TrackId, TrackKind,
 };
 pub use project::{CURRENT_SCHEMA, Journal, Project};
+pub use text::{
+    CaptionCue, CaptionPreset, CaptionWord, GlyphSpan, RichText, SafeAreaGuide, TextEffects,
+    export_ass, export_srt, export_vtt, import_srt_or_vtt,
+};
 pub use time::{Fps, Frame, Rational, Timestamp};

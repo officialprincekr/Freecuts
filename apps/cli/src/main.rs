@@ -4,8 +4,10 @@
 //! FFmpeg build; it is gated until that lands. This binary always builds with
 //! just the shared core.
 
+use freecuts_ai::ModelManifest;
 use freecuts_core::command::History;
 use freecuts_core::commands::InsertClipCmd;
+use freecuts_core::export::ExportPreset;
 use freecuts_core::model::{Timeline, TrackKind};
 use freecuts_core::project::Project;
 use freecuts_core::time::{Fps, Frame};
@@ -17,6 +19,8 @@ freecuts <command>
 commands:
   info <project.fctsproj>    print a project summary
   demo <out.fctsproj>        build a small demo project and save it
+  presets                    list built-in export presets
+  models <manifest.json>     inspect local AI model manifest (offline)
   version                    print the version
 ";
 
@@ -30,8 +34,46 @@ fn main() -> std::process::ExitCode {
                 std::process::ExitCode::FAILURE
             }
         },
+        [cmd, project, out] if cmd == "render" => {
+            match render(Path::new(project), Path::new(out)) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::ExitCode::FAILURE
+                }
+            }
+        }
         [cmd, path] if cmd == "demo" => match demo(Path::new(path)) {
             Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+        [cmd] if cmd == "presets" => {
+            for p in [
+                ExportPreset::tiktok(),
+                ExportPreset::reels(),
+                ExportPreset::shorts(),
+                ExportPreset::uhd_4k60_hevc(),
+            ] {
+                println!(
+                    "{:<14} {}x{} @ {} {:?} {} kbps",
+                    p.name, p.width, p.height, p.fps, p.codec, p.bitrate_kbps
+                );
+            }
+            std::process::ExitCode::SUCCESS
+        }
+        [cmd, manifest] if cmd == "models" => match ModelManifest::load(Path::new(manifest)) {
+            Ok(m) => {
+                for entry in &m.models {
+                    println!(
+                        "{:<24} {:<14} {:>5} MB  {}",
+                        entry.id, entry.kind, entry.size_mb, entry.license
+                    );
+                }
+                std::process::ExitCode::SUCCESS
+            }
             Err(e) => {
                 eprintln!("error: {e}");
                 std::process::ExitCode::FAILURE
@@ -63,6 +105,18 @@ fn info(path: &Path) -> Result<(), freecuts_core::DomainError> {
             if track.locked { " [locked]" } else { "" }
         );
     }
+    Ok(())
+}
+
+fn render(project: &Path, out: &Path) -> Result<(), String> {
+    let project = Project::load(project).map_err(|e| e.to_string())?;
+    freecuts_render::render_timeline(
+        &project.timeline,
+        out,
+        &freecuts_render::RenderSettings::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    println!("rendered {}", out.display());
     Ok(())
 }
 

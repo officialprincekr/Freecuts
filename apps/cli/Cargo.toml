@@ -10,4 +10,6 @@ name = "freecuts"
 path = "src/main.rs"
 
 [dependencies]
+freecuts-ai = { path = "../../crates/freecuts-ai" }
 freecuts-core = { path = "../../crates/freecuts-core" }
+freecuts-render = { path = "../../crates/freecuts-render" }

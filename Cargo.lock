@@ -72,7 +72,9 @@ dependencies = [
 name = "freecuts-cli"
 version = "0.2.0"
 dependencies = [
+ "freecuts-ai",
  "freecuts-core",
+ "freecuts-render",
 ]
 
 [[package]]
@@ -82,6 +84,13 @@ dependencies = [
  "serde",
  "serde_json",
  "zip",
+]
+
+[[package]]
+name = "freecuts-render"
+version = "0.2.0"
+dependencies = [
+ "freecuts-core",
 ]
 
 [[package]]
