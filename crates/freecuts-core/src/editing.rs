@@ -813,6 +813,111 @@ impl Command for UngroupClipsCmd {
     }
 }
 
+/// Insert edit: inserts a clip at `start` and pushes everything at or after
+/// that point right by `duration`. A clip straddling the point is split.
+#[derive(Debug)]
+pub struct InsertEditCmd {
+    track: TrackId,
+    name: String,
+    start: Frame,
+    duration: Frame,
+    source_in: Frame,
+    new_id: Option<ClipId>,
+    split_right_id: Option<ClipId>,
+    snapshot: Option<Vec<Clip>>,
+}
+
+impl InsertEditCmd {
+    pub fn new(track: TrackId, name: impl Into<String>, start: Frame, duration: Frame) -> Self {
+        InsertEditCmd {
+            track,
+            name: name.into(),
+            start,
+            duration,
+            source_in: Frame::ZERO,
+            new_id: None,
+            split_right_id: None,
+            snapshot: None,
+        }
+    }
+}
+
+impl Command for InsertEditCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        require_unlocked(tl, self.track)?;
+        if self.start.as_i64() < 0 || self.duration.as_i64() <= 0 {
+            return Err(DomainError::OutOfBounds {
+                msg: "insert edit requires non-negative start and positive duration".into(),
+            });
+        }
+        checked_add_frame(self.start, self.duration.as_i64(), "insert edit")?;
+        let new_id = *self.new_id.get_or_insert_with(|| ClipId(tl.alloc_id()));
+        let straddling = tl
+            .track(self.track)
+            .ok_or(DomainError::TrackNotFound { track: self.track })?
+            .clips
+            .iter()
+            .any(|c| c.start < self.start && c.end() > self.start);
+        let right_id = if straddling {
+            Some(*self.split_right_id.get_or_insert_with(|| ClipId(tl.alloc_id())))
+        } else {
+            None
+        };
+        let track = tl.require_track_mut(self.track)?;
+        self.snapshot = Some(track.clips.clone());
+        if let Some(rid) = right_id {
+            let mut next = Vec::with_capacity(track.clips.len() + 1);
+            for clip in track.clips.drain(..) {
+                if clip.start < self.start && clip.end() > self.start {
+                    let mut left = clip.clone();
+                    left.duration =
+                        checked_sub_frame(self.start, clip.start.as_i64(), "insert edit")?;
+                    let mut right = clip.clone();
+                    right.id = rid;
+                    right.start = self.start;
+                    right.duration =
+                        checked_sub_frame(clip.end(), self.start.as_i64(), "insert edit")?;
+                    right.source_in =
+                        checked_add_frame(clip.source_in, left.duration.as_i64(), "insert edit")?;
+                    next.push(left);
+                    next.push(right);
+                } else {
+                    next.push(clip);
+                }
+            }
+            track.clips = next;
+        }
+        for clip in track.clips.iter_mut() {
+            if clip.start >= self.start {
+                clip.start = checked_add_frame(clip.start, self.duration.as_i64(), "insert edit")?;
+            }
+        }
+        track.clips.push(Clip::new(
+            new_id,
+            self.name.clone(),
+            self.start,
+            self.duration,
+            self.source_in,
+        ));
+        track.sort();
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let snapshot = self
+            .snapshot
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "insert edit undo without apply".into() })?;
+        let track = tl.require_track_mut(self.track)?;
+        track.clips = snapshot;
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Insert edit"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1437,5 +1542,36 @@ mod tests {
             Err(DomainError::OutOfBounds { .. })
         ));
         assert_eq!(tl, snapshot);
+    }
+    #[test]
+    fn insert_edit_shifts_later_clips_and_undoes() {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "b", Frame(30), Frame(30))), &mut tl).unwrap();
+        h.execute(Box::new(InsertEditCmd::new(track, "new", Frame(10), Frame(20))), &mut tl)
+            .unwrap();
+        let starts: Vec<i64> =
+            tl.track(track).unwrap().clips.iter().map(|c| c.start.as_i64()).collect();
+        // a splits at 10: left [0,10), tail [10,30) shifted to [30,50); b shifted 30->50;
+        // the new clip sits at [10,30).
+        assert_eq!(starts, vec![0, 10, 30, 50]);
+        h.undo(&mut tl).unwrap().unwrap();
+        let starts: Vec<i64> =
+            tl.track(track).unwrap().clips.iter().map(|c| c.start.as_i64()).collect();
+        assert_eq!(starts, vec![0, 30]);
+    }
+
+    #[test]
+    fn insert_edit_rejects_locked_track() {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        tl.track_mut(track).unwrap().locked = true;
+        let mut h = History::new();
+        let err = h
+            .execute(Box::new(InsertEditCmd::new(track, "x", Frame(0), Frame(10))), &mut tl)
+            .unwrap_err();
+        assert!(matches!(err, DomainError::TrackLocked { .. }));
     }
 }

@@ -153,7 +153,7 @@
 | 135 | Offline "no model" path | Offline path when no model installed | ☐ | Issue: graceful fallback when model missing |
 | **Timeline & editing (continued — split out of grouped rows)** |
 | 136 | Slip trim | Slip trim (shift in/out points, position fixed) | ✅ | Issue: slip changes source range without moving clip |
-| 137 | Insert trims | Insert and overwrite edits (patch) | ☐ | Issue: insert edit pushes later clips, overwrite replaces |
+| 137 | Insert trims | Insert and overwrite edits (patch) | ✅ | Issue: insert edit pushes later clips, overwrite replaces |
 | 138 | Frame hold | Frame hold (distinct from freeze frame) | ✅ | Issue: hold a single frame for a duration |
 | 139 | Compound clips | Compound clips (distinct from nested sequences) | ☐ | Issue: combine clips into one compound clip |
 | 140 | Frame-step | Frame-step navigation | ✅ | Issue: step one frame forward/backward |

@@ -22,8 +22,8 @@ pub use commands::{
     RemoveTrackCmd, RippleDeleteCmd, SetTrackLockCmd, SplitClipCmd, TrimClipCmd,
 };
 pub use editing::{
-    GroupClipsCmd, NudgeClipCmd, OverwriteClipCmd, RippleEdge, RippleTrimCmd, RollTrimCmd,
-    SetClipReverseCmd, SetClipSpeedCmd, SetFreezeFrameCmd, SlideTrimCmd, SlipTrimCmd,
+    GroupClipsCmd, InsertEditCmd, NudgeClipCmd, OverwriteClipCmd, RippleEdge, RippleTrimCmd,
+    RollTrimCmd, SetClipReverseCmd, SetClipSpeedCmd, SetFreezeFrameCmd, SlideTrimCmd, SlipTrimCmd,
     UngroupClipsCmd,
 };
 pub use error::DomainError;
