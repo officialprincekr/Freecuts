@@ -10,6 +10,7 @@
 pub mod arrange;
 pub mod command;
 pub mod commands;
+pub mod compound;
 pub mod editing;
 pub mod error;
 pub mod keyframe;
@@ -24,6 +25,7 @@ pub use commands::{
     AddMarkerCmd, AddTrackCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveMarkerCmd,
     RemoveTrackCmd, RippleDeleteCmd, SetTrackLockCmd, SplitClipCmd, TrimClipCmd,
 };
+pub use compound::CompoundClipsCmd;
 pub use editing::{
     GroupClipsCmd, InsertEditCmd, NudgeClipCmd, OverwriteClipCmd, RippleEdge, RippleTrimCmd,
     RollTrimCmd, SetClipReverseCmd, SetClipSpeedCmd, SetFreezeFrameCmd, SlideTrimCmd, SlipTrimCmd,
