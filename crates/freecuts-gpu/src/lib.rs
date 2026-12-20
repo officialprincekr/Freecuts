@@ -815,6 +815,76 @@ impl GpuContext {
     }
 }
 
+// === Scopes ===
+//
+// Pure analysis over compositor readback (RGBA8) - the same data the GPU
+// produced, so scopes can never disagree with the picture.
+
+/// Per-channel 8-bit histogram, indexed [r,g,b,a][value].
+pub fn histogram(pixels: &[[u8; 4]]) -> [[u32; 256]; 4] {
+    let mut h = [[0u32; 256]; 4];
+    for p in pixels {
+        for (c, &v) in p.iter().enumerate() {
+            h[c][v as usize] += 1;
+        }
+    }
+    h
+}
+
+/// Rec.601 luma (0..=255) of an RGBA8 pixel.
+pub fn luma(p: [u8; 4]) -> u8 {
+    let y = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
+    y.round().clamp(0.0, 255.0) as u8
+}
+
+/// Waveform: for each column, the luma histogram (256 bins).
+pub fn waveform(pixels: &[[u8; 4]], width: u32) -> Vec<[u32; 256]> {
+    assert!(width > 0);
+    let mut out = vec![[0u32; 256]; width as usize];
+    for (i, p) in pixels.iter().enumerate() {
+        let col = i % width as usize;
+        out[col][luma(*p) as usize] += 1;
+    }
+    out
+}
+
+/// Vectorscope: per-pixel chroma position in (U, V), both in 0..=1,
+/// offset so neutral gray sits at (0.5, 0.5).
+pub fn vectorscope(pixels: &[[u8; 4]]) -> Vec<(f32, f32)> {
+    pixels
+        .iter()
+        .map(|p| {
+            let r = p[0] as f32 / 255.0;
+            let g = p[1] as f32 / 255.0;
+            let b = p[2] as f32 / 255.0;
+            let u = -0.147 * r - 0.289 * g + 0.436 * b + 0.5;
+            let v = 0.615 * r - 0.515 * g - 0.100 * b + 0.5;
+            (u, v)
+        })
+        .collect()
+}
+
+/// False-color exposure map: luma bands become a palette.
+pub fn false_color(pixels: &[[u8; 4]]) -> Vec<[u8; 4]> {
+    const PALETTE: [[u8; 4]; 8] = [
+        [0, 0, 0, 255],       // 0-31 black
+        [48, 0, 128, 255],    // 32-63 purple
+        [0, 96, 255, 255],    // 64-95 blue
+        [0, 200, 0, 255],     // 96-127 green
+        [200, 200, 0, 255],   // 128-159 yellow
+        [255, 128, 0, 255],   // 160-191 orange
+        [255, 0, 0, 255],     // 192-223 red
+        [255, 255, 255, 255], // 224-255 white
+    ];
+    pixels
+        .iter()
+        .map(|p| {
+            let band = (luma(*p) as usize / 32).min(7);
+            PALETTE[band]
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1415,6 +1485,53 @@ mod tests {
             let out = g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, effect, W, H);
             assert_eq!(out, plain, "{effect:?} with amount 0 must be identity");
         }
+    }
+    #[test]
+    fn histogram_counts_each_channel() {
+        let h = histogram(&[[255, 0, 0, 255], [0, 255, 0, 128], [255, 0, 0, 255]]);
+        assert_eq!(h[0][255], 2);
+        assert_eq!(h[1][255], 1);
+        assert_eq!(h[2][0], 3);
+        assert_eq!(h[3][255], 2);
+        assert_eq!(h[3][128], 1);
+    }
+
+    #[test]
+    fn waveform_bins_per_column() {
+        let pixels = [[0, 0, 0, 255], [255, 255, 255, 255], [0, 0, 0, 255], [255, 255, 255, 255]];
+        let w = waveform(&pixels, 2);
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0][0], 2); // both dark pixels in column 0
+        assert_eq!(w[1][255], 2); // both bright pixels in column 1
+        assert_eq!(w[0][255], 0);
+    }
+
+    #[test]
+    fn vectorscope_places_colors() {
+        let v = vectorscope(&[[128, 128, 128, 255], [255, 0, 0, 255], [0, 0, 255, 255]]);
+        // Neutral gray sits at the origin of the scope.
+        assert!((v[0].0 - 0.5).abs() < 0.01 && (v[0].1 - 0.5).abs() < 0.01);
+        // Red pushes V up, U down; blue pushes U up.
+        assert!(v[1].0 < 0.45 && v[1].1 > 0.6, "red: {:?}", v[1]);
+        assert!(v[2].0 > 0.55, "blue: {:?}", v[2]);
+    }
+
+    #[test]
+    fn false_color_maps_luma_bands() {
+        let out = false_color(&[[0, 0, 0, 255], [255, 255, 255, 255], [128, 128, 128, 255]]);
+        assert_eq!(out[0], [0, 0, 0, 255]);
+        assert_eq!(out[1], [255, 255, 255, 255]);
+        // 128 luma lands in the yellow band.
+        assert_eq!(out[2], [200, 200, 0, 255]);
+        assert_ne!(out[2], out[0]);
+    }
+
+    #[test]
+    fn luma_matches_rec601() {
+        assert_eq!(luma([255, 255, 255, 255]), 255);
+        assert_eq!(luma([0, 0, 0, 255]), 0);
+        // Pure green is the brightest primary in Rec.601.
+        assert!(luma([0, 255, 0, 255]) > luma([255, 0, 0, 255]));
     }
 }
 
