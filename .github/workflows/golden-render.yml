@@ -1,0 +1,62 @@
+name: Golden renders
+
+# Every filter/transition must match its golden clip at SSIM >= 0.995 across
+# GPU backends before it can be ticked in the parity matrix.
+#
+# Gated until crates/freecuts-render exists in the workspace; flips to required
+# automatically when the render harness lands.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "crates/freecuts-render/**"
+      - "shaders/**"
+      - ".github/workflows/golden-render.yml"
+
+jobs:
+  harness-present:
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.check.outputs.present }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: |
+          if [ -d crates/freecuts-render ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "render crate not landed yet: skipping golden renders (gate flips on when it exists)"
+          fi
+
+  golden:
+    needs: harness-present
+    if: needs.harness-present.outputs.present == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [vulkan, metal, dx12]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        exclude:
+          - backend: metal
+            os: ubuntu-latest
+          - backend: metal
+            os: windows-latest
+          - backend: dx12
+            os: ubuntu-latest
+          - backend: dx12
+            os: macos-latest
+          - backend: vulkan
+            os: macos-latest
+          - backend: vulkan
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Golden render tests (${{ matrix.backend }})
+        run: cargo test -p freecuts-render --features golden -- --test-threads=1
+        env:
+          FREECUTS_GPU_BACKEND: ${{ matrix.backend }}

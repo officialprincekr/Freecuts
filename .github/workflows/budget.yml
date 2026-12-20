@@ -1,0 +1,31 @@
+name: Performance budgets
+
+# CI gates from the spec:
+#   scrub >= 24 fps at 1080p proxy
+#   cold start < 2.5 s
+#   memory < 900 MB on a 4K project
+#   preview-to-edit latency < 80 ms
+#
+# Gated until the playback/desktop apps exist; the budget runner is checked in
+# under scripts/ and flips to required when the harness lands.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "crates/freecuts-playback/**"
+      - "apps/desktop/**"
+      - "scripts/budget.sh"
+
+jobs:
+  budget:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Harness check
+        run: |
+          if [ ! -x scripts/budget.sh ]; then
+            echo "budget harness not landed yet: skipping"
+            exit 0
+          fi
+          scripts/budget.sh

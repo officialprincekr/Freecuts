@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: core (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+
+  docs:
+    name: docs & governance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Product laws present
+        run: |
+          set -euo pipefail
+          grep -q "watermark" GOVERNANCE.md
+          grep -q "Local-first" GOVERNANCE.md
+          grep -q "Deterministic renders" GOVERNANCE.md
+          grep -q "Telemetry opt-in only" GOVERNANCE.md
+      - name: Parity matrix present and clean-room stated
+        run: |
+          set -euo pipefail
+          grep -q "Clean-room statement" docs/parity.md
+          grep -q "parity-gaps" docs/parity.md
+      - name: ADRs present
+        run: test -f docs/adr/ADR-0001-stack.md && test -f docs/adr/ADR-0002-integer-time.md
+      - name: License is Apache-2.0
+        run: head -2 LICENSE | grep -q "Apache License"
