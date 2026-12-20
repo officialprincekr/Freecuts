@@ -7,6 +7,7 @@
 //! - one command pipeline: every mutation is a [`Command`] with apply/undo
 //! - validated edits: operations return typed [`DomainError`]s before touching state
 
+pub mod arrange;
 pub mod command;
 pub mod commands;
 pub mod editing;
@@ -16,6 +17,7 @@ pub mod model;
 pub mod project;
 pub mod time;
 
+pub use arrange::{AlignClipsCmd, AlignTo, DistributeClipsCmd};
 pub use command::{Command, History};
 pub use commands::{
     AddMarkerCmd, AddTrackCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveMarkerCmd,

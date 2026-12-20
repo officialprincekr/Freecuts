@@ -24,8 +24,8 @@
 | 15 | Freeze frame | Freeze frame / frame hold | ✅ | Issue: freeze frame at playhead position |
 | 16 | Reverse | Reverse clip | ✅ | Issue: reverse video clip direction |
 | 17 | Nudge | Nudge clips | ✅ | Issue: nudge with arrow keys (1px/10px) |
-| 18 | Align | Align tools | ☐ | Issue: align selected clips to playhead/each other |
-| 19 | Distribute | Distribute spacing | ☐ | Issue: distribute selected clips evenly |
+| 18 | Align | Align tools | ✅ | Issue: align selected clips to playhead/each other |
+| 19 | Distribute | Distribute spacing | ✅ | Issue: distribute selected clips evenly |
 | 20 | Group | Group / Ungroup tracks | ✅ | Issue: group clips, move as unit |
 | 21 | Cross-timeline paste | Cross-timeline paste with ripple | ☐ | Issue: paste from clipboard with ripple |
 | 22 | Audio scrubbing | Playhead‑locked audio scrubbing | ☐ | Issue: audio scrub follows playhead |

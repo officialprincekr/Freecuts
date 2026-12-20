@@ -7,7 +7,7 @@ use crate::error::DomainError;
 use crate::model::{Clip, ClipId, MAX_SPEED_MILLI, MIN_SPEED_MILLI, Timeline, TrackId};
 use crate::time::Frame;
 
-fn require_unlocked(tl: &mut Timeline, track: TrackId) -> Result<(), DomainError> {
+pub(crate) fn require_unlocked(tl: &mut Timeline, track: TrackId) -> Result<(), DomainError> {
     let t = tl.require_track_mut(track)?;
     if t.locked {
         return Err(DomainError::TrackLocked { track });
@@ -15,14 +15,14 @@ fn require_unlocked(tl: &mut Timeline, track: TrackId) -> Result<(), DomainError
     Ok(())
 }
 
-fn checked_add_frame(a: Frame, b: i64, ctx: &str) -> Result<Frame, DomainError> {
+pub(crate) fn checked_add_frame(a: Frame, b: i64, ctx: &str) -> Result<Frame, DomainError> {
     a.as_i64()
         .checked_add(b)
         .map(Frame)
         .ok_or_else(|| DomainError::OutOfBounds { msg: format!("{ctx} frame overflow") })
 }
 
-fn checked_sub_frame(a: Frame, b: i64, ctx: &str) -> Result<Frame, DomainError> {
+pub(crate) fn checked_sub_frame(a: Frame, b: i64, ctx: &str) -> Result<Frame, DomainError> {
     a.as_i64()
         .checked_sub(b)
         .map(Frame)
