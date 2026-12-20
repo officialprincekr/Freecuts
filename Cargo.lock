@@ -224,7 +224,6 @@ name = "freecuts-gpu"
 version = "0.2.0"
 dependencies = [
  "bytemuck",
- "freecuts-core",
  "pollster",
  "wgpu",
 ]
