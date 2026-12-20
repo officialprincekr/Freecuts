@@ -275,6 +275,7 @@ struct Span {
     end: Frame,
     color: (u8, u8, u8),
     generator: Option<Generator>,
+    speed_milli: u32,
 }
 
 struct Segment {
@@ -282,6 +283,8 @@ struct Segment {
     frames: i64,
     color: (u8, u8, u8),
     generator: Option<Generator>,
+    /// Playback speed in milli-multiples (1000 = 1x).
+    speed_milli: u32,
 }
 
 /// Deterministic palette pick: hash the clip name, index a fixed palette.
@@ -321,13 +324,14 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                 end: clip.end(),
                 color: clip_color(&clip.name),
                 generator: clip.generator,
+                speed_milli: clip.speed_milli,
             });
         }
     }
     spans.sort_by_key(|s| (s.start, s.end));
     let mut out = Vec::new();
     let mut cursor = Frame::ZERO;
-    for Span { start, end, color, generator } in spans {
+    for Span { start, end, color, generator, speed_milli } in spans {
         if start < cursor {
             return Err(RenderError::OverlappingClips { at: start });
         }
@@ -337,9 +341,10 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                 frames: (start - cursor).as_i64(),
                 color: (0, 0, 0),
                 generator: None,
+                speed_milli: 1000,
             });
         }
-        out.push(Segment { start, frames: (end - start).as_i64(), color, generator });
+        out.push(Segment { start, frames: (end - start).as_i64(), color, generator, speed_milli });
         cursor = end;
     }
     if cursor < duration {
@@ -348,6 +353,7 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
             frames: (duration - cursor).as_i64(),
             color: (0, 0, 0),
             generator: None,
+            speed_milli: 1000,
         });
     }
     Ok(out)
@@ -422,7 +428,23 @@ fn filter_graph(
     let mut parts = Vec::with_capacity(segments.len() + 1);
     for (i, seg) in segments.iter().enumerate() {
         let source = source_expr(seg, fps, width, height, font);
-        parts.push(format!("{source},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]", seg.frames));
+        // Speed: advance source time by the speed factor, then resample back
+        // to project fps. Slowing down interpolates frames optically
+        // (minterpolate); speeding up drops frames.
+        let speed = seg.speed_milli as f64 / 1000.0;
+        let retime = if (speed - 1.0).abs() < f64::EPSILON {
+            String::new()
+        } else if speed < 1.0 {
+            format!(
+                ",setpts=PTS/{speed},minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
+            )
+        } else {
+            format!(",setpts=PTS/{speed},fps={fps}")
+        };
+        parts.push(format!(
+            "{source}{retime},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]",
+            seg.frames
+        ));
     }
     let labels: String = (0..segments.len()).map(|i| format!("[v{i}]")).collect();
     parts.push(format!("{}concat=n={}:v=1:a=0[out]", labels, segments.len()));
@@ -616,6 +638,7 @@ pub fn render_timeline_range(
                 frames: r1 - r0,
                 color: s.color,
                 generator: s.generator,
+                speed_milli: s.speed_milli,
             })
         })
         .collect();
@@ -1085,5 +1108,34 @@ mod tests {
         render_timeline(&generator_timeline(Generator::Bars, 2), &out, &settings).unwrap();
         assert_eq!(probe_dimensions(&out).unwrap(), (1080, 1920));
         let _ = std::fs::remove_file(&out);
+    }
+    fn generator_timeline_speed(generator: Generator, frames: i64, speed_milli: u32) -> Timeline {
+        let mut tl = generator_timeline(generator, frames);
+        tl.tracks[0].clips[0].speed_milli = speed_milli;
+        tl
+    }
+
+    #[test]
+    fn speed_changes_rendered_content_and_keeps_frame_count() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let settings = RenderSettings::default();
+        let normal = tmp_out("freecuts-speed-1x");
+        let fast = tmp_out("freecuts-speed-2x");
+        let slow = tmp_out("freecuts-speed-half");
+        let g = Generator::Noise { seed: 3, strength: 60 };
+        render_timeline(&generator_timeline_speed(g, 12, 1000), &normal, &settings).unwrap();
+        render_timeline(&generator_timeline_speed(g, 12, 2000), &fast, &settings).unwrap();
+        render_timeline(&generator_timeline_speed(g, 12, 500), &slow, &settings).unwrap();
+        assert_eq!(probe_frames(&fast).unwrap(), 12);
+        assert_eq!(probe_frames(&slow).unwrap(), 12);
+        let h_normal = decoded_frames_hash(&normal).unwrap();
+        assert_ne!(h_normal, decoded_frames_hash(&fast).unwrap());
+        assert_ne!(h_normal, decoded_frames_hash(&slow).unwrap());
+        for f in [&normal, &fast, &slow] {
+            let _ = std::fs::remove_file(f);
+        }
     }
 }

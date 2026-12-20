@@ -1,9 +1,17 @@
 //! Timeline model: tracks, clips, markers. Pure data, no UI, no FFmpeg.
 
+use crate::attachments::{
+    AudioStretchConfig, MotionTrackAttachment, OpticalFlowConfig, StabilizationConfig,
+};
+use crate::audio::AudioChannelStrip;
+use crate::color::ColorGrade;
+use crate::compositing::CompositeState;
 use crate::error::DomainError;
 use crate::generator::Generator;
 use crate::keyframe::Animations;
+use crate::text::RichText;
 use crate::time::{Fps, Frame};
+use crate::viewport::{AdjustmentLayer, SpeedRamp};
 use serde::{Deserialize, Serialize};
 
 /// Stable identity for a clip. Never reused within a project.
@@ -84,6 +92,39 @@ pub struct Clip {
     /// Optional synthetic generator content (solid, gradient, noise, bars).
     #[serde(default)]
     pub generator: Option<Generator>,
+    /// Optional path to imported media asset.
+    #[serde(default)]
+    pub media_path: Option<String>,
+    /// Layer blend mode, opacity, alpha matte, masks, and chroma key (#38–#50).
+    #[serde(default)]
+    pub composite: CompositeState,
+    /// Per-clip color grade (#52–#59).
+    #[serde(default)]
+    pub color_grade: ColorGrade,
+    /// Per-clip audio channel strip (#60–#79).
+    #[serde(default)]
+    pub audio_strip: AudioChannelStrip,
+    /// Optional rich text content (#80–#83).
+    #[serde(default)]
+    pub rich_text: Option<RichText>,
+    /// Optional piecewise speed ramp (#25–#27).
+    #[serde(default)]
+    pub speed_ramp: Option<SpeedRamp>,
+    /// Optional optical flow retiming config (#28).
+    #[serde(default)]
+    pub optical_flow: Option<OpticalFlowConfig>,
+    /// Optional pitch-preserved audio time-stretch config (#29).
+    #[serde(default)]
+    pub audio_stretch: Option<AudioStretchConfig>,
+    /// Optional video stabilization config (#36).
+    #[serde(default)]
+    pub stabilization: Option<StabilizationConfig>,
+    /// Optional motion tracking attachment (#35).
+    #[serde(default)]
+    pub motion_track: Option<MotionTrackAttachment>,
+    /// Optional adjustment layer effect stack (#14).
+    #[serde(default)]
+    pub adjustment_layer: Option<AdjustmentLayer>,
 }
 
 impl Clip {
@@ -107,6 +148,17 @@ impl Clip {
             group_id: None,
             source: ClipSource::Media,
             generator: None,
+            media_path: None,
+            composite: CompositeState::default(),
+            color_grade: ColorGrade::default(),
+            audio_strip: AudioChannelStrip::default(),
+            rich_text: None,
+            speed_ramp: None,
+            optical_flow: None,
+            audio_stretch: None,
+            stabilization: None,
+            motion_track: None,
+            adjustment_layer: None,
         }
     }
 
@@ -131,6 +183,8 @@ pub struct Track {
     pub muted: bool,
     pub hidden: bool,
     pub clips: Vec<Clip>,
+    #[serde(default)]
+    pub audio_strip: AudioChannelStrip,
 }
 
 impl Track {
@@ -143,6 +197,7 @@ impl Track {
             muted: false,
             hidden: false,
             clips: Vec::new(),
+            audio_strip: AudioChannelStrip::default(),
         }
     }
 
@@ -321,18 +376,40 @@ impl Timeline {
     }
 
     /// Validates the whole timeline: non-negative starts, positive durations,
-    /// no overlaps within a track, sorted tracks.
+    /// no overlaps within a track, sorted tracks, markers, attachments, and sequences.
     pub fn validate(&self) -> Result<(), DomainError> {
         self.validate_tracks()?;
+        self.validate_markers()?;
         let mut seen = std::collections::BTreeSet::new();
         let mut path = Vec::new();
-        self.validate_sequences(&mut seen, &mut path)
+        self.validate_sequences(&self.sequences, &mut seen, &mut path)
+    }
+
+    fn validate_markers(&self) -> Result<(), DomainError> {
+        let mut prev: Option<Frame> = None;
+        for m in &self.markers {
+            if m.frame.as_i64() < 0 {
+                return Err(DomainError::OutOfBounds {
+                    msg: "marker frame must be non-negative".into(),
+                });
+            }
+            if let Some(p) = prev
+                && m.frame <= p
+            {
+                return Err(DomainError::InvalidTime {
+                    msg: "markers must be strictly sorted ascending".into(),
+                });
+            }
+            prev = Some(m.frame);
+        }
+        Ok(())
     }
 
     /// Validates nested sequences recursively: unique ids, no cycles, and every
-    /// clip source resolving inside its own timeline.
+    /// clip source resolving inside its own timeline or ancestor/root sequences.
     fn validate_sequences(
         &self,
+        root_sequences: &[NestedSequence],
         seen: &mut std::collections::BTreeSet<SequenceId>,
         path: &mut Vec<SequenceId>,
     ) -> Result<(), DomainError> {
@@ -340,6 +417,7 @@ impl Timeline {
             for clip in &track.clips {
                 if let ClipSource::Sequence(sid) = clip.source
                     && self.sequence(sid).is_none()
+                    && !root_sequences.iter().any(|s| s.id == sid)
                 {
                     return Err(DomainError::InvalidTime {
                         msg: format!("clip {} references missing sequence {}", clip.id.0, sid.0),
@@ -358,16 +436,25 @@ impl Timeline {
                     msg: format!("duplicate nested sequence id {}", seq.id.0),
                 });
             }
-            path.push(seq.id);
-            seq.timeline.validate_sequences(seen, path)?;
-            path.pop();
             seq.timeline.validate_tracks()?;
+            seq.timeline.validate_markers()?;
+            path.push(seq.id);
+            seq.timeline.validate_sequences(root_sequences, seen, path)?;
+            path.pop();
         }
         Ok(())
     }
 
     fn validate_tracks(&self) -> Result<(), DomainError> {
+        let mut seen_tracks = std::collections::BTreeSet::new();
+        let mut seen_clips = std::collections::BTreeSet::new();
         for track in &self.tracks {
+            if !seen_tracks.insert(track.id) {
+                return Err(DomainError::InvalidTime {
+                    msg: format!("duplicate track id {}", track.id.0),
+                });
+            }
+            track.audio_strip.validate()?;
             let mut prev_end = Frame::ZERO;
             let mut sorted = track.clips.clone();
             sorted.sort_by_key(|c| (c.start, c.id));
@@ -377,6 +464,11 @@ impl Timeline {
                 });
             }
             for clip in &track.clips {
+                if !seen_clips.insert(clip.id) {
+                    return Err(DomainError::InvalidTime {
+                        msg: format!("duplicate clip id {}", clip.id.0),
+                    });
+                }
                 if clip.start.as_i64() < 0 {
                     return Err(DomainError::OutOfBounds {
                         msg: format!("clip {} has negative start", clip.id.0),
@@ -386,6 +478,64 @@ impl Timeline {
                     return Err(DomainError::OutOfBounds {
                         msg: format!("clip {} has non-positive duration", clip.id.0),
                     });
+                }
+                if clip.source_in.as_i64() < 0 {
+                    return Err(DomainError::OutOfBounds {
+                        msg: format!("clip {} has negative source_in", clip.id.0),
+                    });
+                }
+                if !(MIN_SPEED_MILLI..=MAX_SPEED_MILLI).contains(&clip.speed_milli) {
+                    return Err(DomainError::OutOfBounds {
+                        msg: format!("clip {} speed_milli out of bounds", clip.id.0),
+                    });
+                }
+                if let Some(ff) = clip.freeze_frame
+                    && ff.as_i64() < 0
+                {
+                    return Err(DomainError::OutOfBounds {
+                        msg: format!("clip {} freeze_frame must be non-negative", clip.id.0),
+                    });
+                }
+                if let Some(path) = &clip.media_path
+                    && path.trim().is_empty()
+                {
+                    return Err(DomainError::OutOfBounds {
+                        msg: format!("clip {} media_path cannot be empty", clip.id.0),
+                    });
+                }
+                clip.composite.validate()?;
+                if let Some(matte_id) = clip.composite.alpha_matte_clip {
+                    if matte_id == clip.id.0 {
+                        return Err(DomainError::InvalidTime {
+                            msg: format!("clip {} cannot alpha-matte itself", clip.id.0),
+                        });
+                    }
+                    if self.find_clip(ClipId(matte_id)).is_none() {
+                        return Err(DomainError::ClipNotFound { clip: ClipId(matte_id) });
+                    }
+                }
+                clip.color_grade.validate()?;
+                clip.audio_strip.validate()?;
+                if let Some(rt) = &clip.rich_text {
+                    rt.validate()?;
+                }
+                if let Some(sr) = &clip.speed_ramp {
+                    sr.validate()?;
+                }
+                if let Some(of) = &clip.optical_flow {
+                    of.validate()?;
+                }
+                if let Some(aus) = &clip.audio_stretch {
+                    aus.validate()?;
+                }
+                if let Some(st) = &clip.stabilization {
+                    st.validate()?;
+                }
+                if let Some(mt) = &clip.motion_track {
+                    mt.validate()?;
+                }
+                if let Some(al) = &clip.adjustment_layer {
+                    al.validate()?;
                 }
                 if clip.start < prev_end {
                     return Err(DomainError::Overlap {

@@ -76,7 +76,24 @@ mod tests {
     #[test]
     fn progress_percent_clamps_and_handles_zero_total() {
         assert_eq!(Progress::new("done", 0, 0).percent(), 100);
+        assert_eq!(Progress::new("start", 0, 10).percent(), 0);
         assert_eq!(Progress::new("half", 5, 10).percent(), 50);
         assert_eq!(Progress::new("over", 12, 10).percent(), 100);
+        assert_eq!(Progress::new("max", usize::MAX, usize::MAX).percent(), 100);
+    }
+
+    #[test]
+    fn cancel_token_propagates_across_threads() {
+        let token = CancelToken::new();
+        let worker_token = token.clone();
+        let handle = std::thread::spawn(move || {
+            while !worker_token.is_cancelled() {
+                std::thread::yield_now();
+            }
+            worker_token.check("worker")
+        });
+        token.cancel();
+        let res = handle.join().unwrap();
+        assert_eq!(res, Err(AiError::Cancelled { stage: "worker".into() }));
     }
 }

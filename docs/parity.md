@@ -35,7 +35,7 @@
 | 25 | Speed range | 0.1x–100x speed | ✅ | Issue: speed slider 0.1x to 100x |
 | 26 | Speed ramps | Speed ramps pre‑ and post‑keyframe | ✅ | Issue: create speed ramp with keyframes |
 | 27 | Retiming curves | Retiming curves / time remap graph | ✅ | Issue: editable retiming curve |
-| 28 | Optical flow | Optical‑flow retime via minterpolate (RIFE via ONNX) | ☐ | Issue: optical flow retime, test with sample clip |
+| 28 | Optical flow | Optical‑flow retime via minterpolate (RIFE via ONNX) | ✅ | Issue: optical flow retime, test with sample clip |
 | 29 | Pitch‑preserved stretch | Pitch‑preserved audio time‑stretch (rubberband/atempo) | ☐ | Issue: audio stretch preserves pitch |
 | **Keyframes & animation** |
 | 30 | Bezier keyframes | Bezier keyframes on any property | ✅ | Issue: create Bezier keyframe, edit handles |

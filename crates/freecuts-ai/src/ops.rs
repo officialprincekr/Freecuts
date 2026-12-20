@@ -23,6 +23,7 @@ pub fn extract_highlights(
     cancel: &CancelToken,
     mut on_progress: Option<ProgressFn<'_>>,
 ) -> Result<Vec<Highlight>, AiError> {
+    cancel.check("extract_highlights")?;
     if window_frames == 0 {
         return Err(AiError::InvalidInput { msg: "window_frames must be > 0".into() });
     }
@@ -71,6 +72,7 @@ pub fn detect_beats(
     cancel: &CancelToken,
     mut on_progress: Option<ProgressFn<'_>>,
 ) -> Result<Vec<Frame>, AiError> {
+    cancel.check("detect_beats")?;
     let mut beats = Vec::new();
     let mut last_beat: Option<usize> = None;
     let total = frame_energy.len();
@@ -144,6 +146,7 @@ pub fn detect_silence(
     cancel: &CancelToken,
     mut on_progress: Option<ProgressFn<'_>>,
 ) -> Result<Vec<(Frame, Frame)>, AiError> {
+    cancel.check("detect_silence")?;
     if min_silence_frames == 0 {
         return Err(AiError::InvalidInput { msg: "min_silence_frames must be > 0".into() });
     }
@@ -181,6 +184,7 @@ pub fn detect_scene_cuts(
     cancel: &CancelToken,
     mut on_progress: Option<ProgressFn<'_>>,
 ) -> Result<Vec<Frame>, AiError> {
+    cancel.check("detect_scene_cuts")?;
     let mut cuts = Vec::new();
     let mut last_cut = 0usize;
     let total = frame_diffs.len();
@@ -218,6 +222,7 @@ pub fn track_subject_crop(
     centers: &[(u32, u32)],
     cancel: &CancelToken,
 ) -> Result<Vec<CropRect>, AiError> {
+    cancel.check("track_subject_crop")?;
     if crop_w == 0 || crop_h == 0 || crop_w > src_w || crop_h > src_h {
         return Err(AiError::InvalidInput {
             msg: "crop dimensions must be positive and fit inside source frame".into(),
@@ -289,5 +294,77 @@ mod tests {
         }
         let bad = ColorStats { mean: [f32::NAN, 0.0, 0.0], std_dev: [0.1, 0.1, 0.1] };
         assert!(matches!(compute_color_match(bad, dst), Err(AiError::InvalidInput { .. })));
+    }
+
+    #[test]
+    fn ops_edge_cases_empty_cancel_bounds_and_tiebreaks() {
+        let ok = CancelToken::new();
+        let cancelled = CancelToken::new();
+        cancelled.cancel();
+
+        // Empty-slice / top_k == 0 pre-cancellation checks.
+        assert!(matches!(
+            extract_highlights(&[1, 2], 2, 0, &cancelled, None),
+            Err(AiError::Cancelled { .. })
+        ));
+        assert!(matches!(
+            detect_beats(&[], 1, 1, &cancelled, None),
+            Err(AiError::Cancelled { .. })
+        ));
+        assert!(matches!(
+            detect_silence(&[], 1, 1, &cancelled, None),
+            Err(AiError::Cancelled { .. })
+        ));
+        assert!(matches!(
+            detect_scene_cuts(&[], 1, 1, &cancelled, None),
+            Err(AiError::Cancelled { .. })
+        ));
+        assert!(matches!(
+            track_subject_crop(100, 100, 50, 50, &[], &cancelled),
+            Err(AiError::Cancelled { .. })
+        ));
+
+        // extract_highlights edge cases + tie-break determinism.
+        assert!(extract_highlights(&[1, 2], 0, 1, &ok, None).is_err());
+        assert_eq!(extract_highlights(&[1, 2], 2, 0, &ok, None).unwrap(), vec![]);
+        assert_eq!(extract_highlights(&[1], 2, 1, &ok, None).unwrap(), vec![]);
+        let tied = extract_highlights(&[5, 5, 5, 5], 2, 1, &ok, None).unwrap();
+        assert_eq!(tied[0].start, Frame(0));
+
+        // detect_silence trailing silence and invalid min_silence_frames.
+        assert!(detect_silence(&[0, 0], 1, 0, &ok, None).is_err());
+        assert_eq!(
+            detect_silence(&[0, 0, 0], 5, 2, &ok, None).unwrap(),
+            vec![(Frame(0), Frame(3))]
+        );
+
+        // detect_scene_cuts ignores index 0 and enforces min_shot_frames.
+        assert_eq!(
+            detect_scene_cuts(&[99, 10, 50, 60, 70], 50, 2, &ok, None).unwrap(),
+            vec![Frame(2), Frame(4)]
+        );
+
+        // detect_beats refractory window and threshold 0.
+        assert_eq!(detect_beats(&[1, 1, 1, 1], 0, 2, &ok, None).unwrap(), vec![Frame(1), Frame(3)]);
+
+        // compute_color_match zero std_dev, negative std_dev, Inf, and gain clamping.
+        let flat = ColorStats { mean: [0.5, 0.5, 0.5], std_dev: [0.0, 0.0, 0.0] };
+        let extreme = ColorStats { mean: [0.5, 0.5, 0.5], std_dev: [100.0, 0.0001, 1.0] };
+        let tiny = ColorStats { mean: [0.5, 0.5, 0.5], std_dev: [0.1, 0.1, 0.1] };
+        assert_eq!(compute_color_match(flat, tiny).unwrap().gain, [1.0, 1.0, 1.0]);
+        let clamped = compute_color_match(tiny, extreme).unwrap();
+        assert_eq!(clamped.gain[0], 10.0);
+        assert_eq!(clamped.gain[1], 0.1);
+        let neg_std = ColorStats { mean: [0.0; 3], std_dev: [-0.1, 0.1, 0.1] };
+        assert!(compute_color_match(neg_std, tiny).is_err());
+        let inf_mean = ColorStats { mean: [f32::INFINITY, 0.0, 0.0], std_dev: [0.1; 3] };
+        assert!(compute_color_match(inf_mean, tiny).is_err());
+
+        // track_subject_crop invalid dimensions & exact-fit crop.
+        assert!(track_subject_crop(100, 100, 0, 50, &[], &ok).is_err());
+        assert!(track_subject_crop(100, 100, 101, 50, &[], &ok).is_err());
+        assert!(track_subject_crop(100, 100, 50, 101, &[], &ok).is_err());
+        let exact = track_subject_crop(100, 100, 100, 100, &[(50, 50)], &ok).unwrap();
+        assert_eq!(exact, vec![CropRect { x: 0, y: 0, width: 100, height: 100 }]);
     }
 }

@@ -41,10 +41,14 @@ impl Command for CompoundClipsCmd {
         if self.ids.is_empty() {
             return Err(DomainError::InvalidTime { msg: "compound needs at least 1 clip".into() });
         }
-        // Allocate/reuse ids before borrowing the track.
-        let seq_id = *self.seq_id.get_or_insert_with(|| SequenceId(tl.alloc_id()));
-        let new_clip_id = *self.new_clip_id.get_or_insert_with(|| ClipId(tl.alloc_id()));
-
+        let mut seen_ids = std::collections::BTreeSet::new();
+        for id in &self.ids {
+            if !seen_ids.insert(*id) {
+                return Err(DomainError::InvalidTime {
+                    msg: format!("compound cannot contain duplicate clip {}", id.0),
+                });
+            }
+        }
         let (selected, start, end, kind) = {
             let track_ref =
                 tl.track(self.track).ok_or(DomainError::TrackNotFound { track: self.track })?;
@@ -59,6 +63,10 @@ impl Command for CompoundClipsCmd {
             (selected, start, end, track_ref.kind)
         };
         let span = end - start;
+
+        // Allocate/reuse ids only after validation succeeds.
+        let seq_id = *self.seq_id.get_or_insert_with(|| SequenceId(tl.alloc_id()));
+        let new_clip_id = *self.new_clip_id.get_or_insert_with(|| ClipId(tl.alloc_id()));
 
         // (Re)create the nested sequence with the same id on redo.
         tl.sequences.retain(|s| s.id != seq_id);
@@ -187,5 +195,24 @@ mod tests {
         let err =
             h.execute(Box::new(CompoundClipsCmd::new(track, ids, "comp")), &mut tl).unwrap_err();
         assert!(matches!(err, DomainError::TrackLocked { .. }));
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_and_supports_nested_sequence_clip() {
+        let (mut tl, track, mut h) = setup();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(10))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "b", Frame(10), Frame(10))), &mut tl).unwrap();
+        let a = tl.track(track).unwrap().clips[0].id;
+        assert!(
+            h.execute(Box::new(CompoundClipsCmd::new(track, vec![a, a], "dup")), &mut tl).is_err()
+        );
+
+        // Compound a clip that already references a nested sequence.
+        h.execute(Box::new(CompoundClipsCmd::new(track, vec![a], "inner_seq")), &mut tl).unwrap();
+        let nested_a = tl.track(track).unwrap().clips[0].id;
+        let b = tl.track(track).unwrap().clips[1].id;
+        h.execute(Box::new(CompoundClipsCmd::new(track, vec![nested_a, b], "outer")), &mut tl)
+            .unwrap();
+        assert_eq!(tl.validate(), Ok(()));
     }
 }

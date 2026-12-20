@@ -175,6 +175,60 @@ impl AudioChannelStrip {
                 msg: "fade lengths must be non-negative".into(),
             });
         }
+        for band in &self.eq {
+            if !band.freq_hz.is_finite()
+                || band.freq_hz <= 0.0
+                || !band.gain_db.is_finite()
+                || !band.q.is_finite()
+                || band.q <= 0.0
+            {
+                return Err(DomainError::OutOfBounds {
+                    msg: "EQ band requires positive freq_hz/q and finite gain_db".into(),
+                });
+            }
+        }
+        if !self.compressor.threshold_db.is_finite()
+            || !self.compressor.ratio.is_finite()
+            || self.compressor.ratio < 1.0
+            || !self.compressor.attack_ms.is_finite()
+            || self.compressor.attack_ms < 0.0
+            || !self.compressor.release_ms.is_finite()
+            || self.compressor.release_ms < 0.0
+        {
+            return Err(DomainError::OutOfBounds { msg: "compressor parameters invalid".into() });
+        }
+        if !self.limiter.ceiling_dbtp.is_finite() || !self.gate.threshold_db.is_finite() {
+            return Err(DomainError::OutOfBounds {
+                msg: "limiter and gate thresholds must be finite".into(),
+            });
+        }
+        if !self.de_esser.freq_hz.is_finite()
+            || self.de_esser.freq_hz <= 0.0
+            || !self.de_esser.reduction_db.is_finite()
+            || self.de_esser.reduction_db < 0.0
+        {
+            return Err(DomainError::OutOfBounds { msg: "de_esser parameters invalid".into() });
+        }
+        if !self.ducking.duck_db.is_finite()
+            || !self.ducking.attack_ms.is_finite()
+            || self.ducking.attack_ms < 0.0
+            || !self.ducking.release_ms.is_finite()
+            || self.ducking.release_ms < 0.0
+        {
+            return Err(DomainError::OutOfBounds { msg: "ducking parameters invalid".into() });
+        }
+        if let Some(LoudnessTarget::Custom { lufs }) = self.loudness
+            && (!lufs.is_finite() || !(-70.0..=0.0).contains(&lufs))
+        {
+            return Err(DomainError::OutOfBounds {
+                msg: "custom loudness target must be finite in -70.0..=0.0 LUFS".into(),
+            });
+        }
+        if let Some(stem) = &self.stem_group
+            && stem.trim().is_empty()
+        {
+            return Err(DomainError::OutOfBounds { msg: "stem_group cannot be empty".into() });
+        }
         Ok(())
     }
 }
@@ -225,5 +279,19 @@ mod tests {
 
         assert!((ducking_gain(0.01, 0.1, -12.0) - 1.0).abs() < 1e-6);
         assert!(ducking_gain(0.5, 0.1, -12.0) < 0.3);
+
+        let mut bad_eq = AudioChannelStrip::default();
+        bad_eq.eq.push(EqBand { freq_hz: -10.0, gain_db: 3.0, q: 1.0 });
+        assert!(bad_eq.validate().is_err());
+
+        let mut bad_comp = AudioChannelStrip::default();
+        bad_comp.compressor.ratio = 0.5;
+        assert!(bad_comp.validate().is_err());
+
+        let bad_lufs = AudioChannelStrip {
+            loudness: Some(LoudnessTarget::Custom { lufs: f32::NAN }),
+            ..Default::default()
+        };
+        assert!(bad_lufs.validate().is_err());
     }
 }

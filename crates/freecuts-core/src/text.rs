@@ -41,12 +41,20 @@ pub struct GlyphSpan {
     pub color: Option<String>,
 }
 
+fn default_font_fallbacks() -> Vec<String> {
+    vec!["Roboto".into()]
+}
+
 /// Rich text element with optional curve path (#80–#82).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RichText {
     pub content: String,
     pub font_family: String,
+    #[serde(default = "default_font_fallbacks")]
+    pub font_fallbacks: Vec<String>,
     pub font_size_px: u16,
+    #[serde(default)]
+    pub color: Option<String>,
     pub spans: Vec<GlyphSpan>,
     pub effects: TextEffects,
     /// Optional SVG-like curve path for text-on-curve (#82).
@@ -59,12 +67,72 @@ impl RichText {
         RichText {
             content: content.into(),
             font_family: "Inter".into(),
+            font_fallbacks: default_font_fallbacks(),
             font_size_px: 48,
+            color: None,
             spans: Vec::new(),
             effects: TextEffects::default(),
             curve_path: None,
             guide: SafeAreaGuide::default(),
         }
+    }
+
+    /// Ordered font resolution chain: primary `font_family` followed by unique non-empty fallbacks.
+    pub fn font_chain(&self) -> Vec<&str> {
+        let mut chain = Vec::with_capacity(1 + self.font_fallbacks.len());
+        let primary = self.font_family.trim();
+        if !primary.is_empty() {
+            chain.push(primary);
+        }
+        for fb in &self.font_fallbacks {
+            let trimmed = fb.trim();
+            if !trimmed.is_empty() && !chain.contains(&trimmed) {
+                chain.push(trimmed);
+            }
+        }
+        chain
+    }
+
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if self.font_family.trim().is_empty() {
+            return Err(DomainError::OutOfBounds {
+                msg: "rich text font_family cannot be empty".into(),
+            });
+        }
+        if self.font_size_px == 0 {
+            return Err(DomainError::OutOfBounds {
+                msg: "rich text font_size_px must be > 0".into(),
+            });
+        }
+        if self.guide.margin_percent > 45 {
+            return Err(DomainError::OutOfBounds {
+                msg: "safe-area margin_percent must be <= 45".into(),
+            });
+        }
+        let char_len = self.content.chars().count();
+        for span in &self.spans {
+            if span.char_start >= span.char_end || span.char_end > char_len {
+                return Err(DomainError::OutOfBounds {
+                    msg: format!(
+                        "glyph span [{}..{}) out of bounds for {char_len} chars",
+                        span.char_start, span.char_end
+                    ),
+                });
+            }
+            if span.weight == 0 {
+                return Err(DomainError::OutOfBounds {
+                    msg: "glyph span weight must be > 0".into(),
+                });
+            }
+            if let Some(ff) = &span.font_family
+                && ff.trim().is_empty()
+            {
+                return Err(DomainError::OutOfBounds {
+                    msg: "glyph span font_family cannot be empty".into(),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Returns true if every line fits within `guide.max_chars_per_line`.
@@ -186,14 +254,20 @@ fn parse_ts(s: &str) -> Result<i64, DomainError> {
     let sec_part = parts
         .next()
         .ok_or_else(|| DomainError::InvalidTime { msg: format!("bad timestamp '{s}'") })?;
+    if parts.next().is_some() || h < 0 || !(0..60).contains(&m) {
+        return Err(DomainError::InvalidTime { msg: format!("bad timestamp '{s}'") });
+    }
     let (sec, ms) = match sec_part.split_once('.') {
         Some((a, b)) => {
-            let ms_str = format!("{b:0<3}");
+            if !b.chars().all(|c| c.is_ascii_digit()) {
+                return Err(DomainError::InvalidTime { msg: format!("bad timestamp '{s}'") });
+            }
+            let ms_digits: String = b.chars().chain(std::iter::repeat('0')).take(3).collect();
             (
                 a.parse::<i64>().map_err(|_| DomainError::InvalidTime {
                     msg: format!("bad timestamp '{s}'"),
                 })?,
-                ms_str[..3].parse::<i64>().map_err(|_| DomainError::InvalidTime {
+                ms_digits.parse::<i64>().map_err(|_| DomainError::InvalidTime {
                     msg: format!("bad timestamp '{s}'"),
                 })?,
             )
@@ -205,6 +279,9 @@ fn parse_ts(s: &str) -> Result<i64, DomainError> {
             0,
         ),
     };
+    if !(0..60).contains(&sec) {
+        return Err(DomainError::InvalidTime { msg: format!("bad timestamp '{s}'") });
+    }
     Ok(h * 3_600_000 + m * 60_000 + sec * 1_000 + ms)
 }
 
@@ -272,7 +349,11 @@ pub fn import_srt_or_vtt(input: &str, fps: Fps) -> Result<Vec<CaptionCue>, Domai
     let normalized = input.replace("\r\n", "\n");
     for block in normalized.split("\n\n") {
         let lines: Vec<&str> = block.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-        if lines.is_empty() || lines[0] == "WEBVTT" {
+        if lines.is_empty()
+            || lines[0].starts_with("WEBVTT")
+            || lines[0].starts_with("NOTE")
+            || lines[0].starts_with("STYLE")
+        {
             continue;
         }
         let ts_idx = lines.iter().position(|l| l.contains("-->")).ok_or_else(|| {
@@ -281,8 +362,16 @@ pub fn import_srt_or_vtt(input: &str, fps: Fps) -> Result<Vec<CaptionCue>, Domai
         let (a, b) = lines[ts_idx]
             .split_once("-->")
             .ok_or_else(|| DomainError::InvalidTime { msg: "invalid cue timing line".into() })?;
-        let start = ms_to_frame(parse_ts(a)?, fps);
-        let end = ms_to_frame(parse_ts(b)?, fps);
+        let start_tok = a
+            .split_whitespace()
+            .next()
+            .ok_or_else(|| DomainError::InvalidTime { msg: "missing start timestamp".into() })?;
+        let end_tok = b
+            .split_whitespace()
+            .next()
+            .ok_or_else(|| DomainError::InvalidTime { msg: "missing end timestamp".into() })?;
+        let start = ms_to_frame(parse_ts(start_tok)?, fps);
+        let end = ms_to_frame(parse_ts(end_tok)?, fps);
         if end <= start {
             return Err(DomainError::InvalidTime { msg: "cue end must be after start".into() });
         }
@@ -353,5 +442,44 @@ mod tests {
         cue.edit_word(1, "TWO".into(), Frame(25), Frame(55)).unwrap();
         assert_eq!(cue.words[1].text, "TWO");
         assert!(cue.edit_word(1, "bad".into(), Frame(50), Frame(50)).is_err());
+    }
+
+    #[test]
+    fn rich_text_fallbacks_validation_and_vtt_settings() {
+        let mut rt = RichText::plain("Hello");
+        assert_eq!(rt.font_fallbacks, vec!["Roboto".to_string()]);
+        assert_eq!(rt.font_chain(), vec!["Inter", "Roboto"]);
+        assert_eq!(rt.validate(), Ok(()));
+
+        // Legacy JSON without font_fallbacks deserializes with ["Roboto"].
+        let legacy = r#"{"content":"Hi","font_family":"Inter","font_size_px":32,"spans":[],"effects":{"stroke_px":0,"stroke_color":null,"shadow_px":0,"shadow_color":null,"glow_radius":0,"glow_color":null},"curve_path":null,"guide":{"enabled":true,"margin_percent":10,"max_chars_per_line":42}}"#;
+        let decoded: RichText = serde_json::from_str(legacy).unwrap();
+        assert_eq!(decoded.font_fallbacks, vec!["Roboto".to_string()]);
+
+        rt.font_size_px = 0;
+        assert!(rt.validate().is_err());
+        rt.font_size_px = 24;
+        rt.spans.push(GlyphSpan {
+            char_start: 0,
+            char_end: 99,
+            font_family: None,
+            weight: 700,
+            italic: false,
+            color: None,
+        });
+        assert!(rt.validate().is_err());
+
+        // Non-ASCII timestamp must return Err, never panic.
+        let bad_vtt = "WEBVTT\n\n00:00:01.é --> 00:00:02.000\nHi\n";
+        assert!(import_srt_or_vtt(bad_vtt, Fps::FPS_30).is_err());
+
+        // WebVTT trailing cue settings after end timestamp must parse cleanly.
+        let vtt_settings =
+            "WEBVTT - Demo\n\n00:00:01.000 --> 00:00:03.000 align:start position:20%\nLine one\n";
+        let cues = import_srt_or_vtt(vtt_settings, Fps::FPS_30).unwrap();
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].start, Frame(30));
+        assert_eq!(cues[0].end, Frame(90));
+        assert_eq!(cues[0].text, "Line one");
     }
 }

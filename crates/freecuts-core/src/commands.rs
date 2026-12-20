@@ -28,6 +28,13 @@ fn check_start(start: Frame) -> Result<(), DomainError> {
     Ok(())
 }
 
+fn check_source_in(source_in: Frame) -> Result<(), DomainError> {
+    if source_in.as_i64() < 0 {
+        return Err(DomainError::OutOfBounds { msg: "clip source_in must be non-negative".into() });
+    }
+    Ok(())
+}
+
 // === Insert ===
 
 /// Inserts a new clip on a track. The id is allocated during `apply`.
@@ -64,6 +71,7 @@ impl Command for InsertClipCmd {
         require_unlocked(tl, self.track)?;
         check_start(self.start)?;
         check_duration(self.duration)?;
+        check_source_in(self.source_in)?;
         let id = ClipId(tl.alloc_id());
         let track = tl.require_track_mut(self.track)?;
         track.check_free(self.start, self.duration, None)?;
@@ -258,11 +266,12 @@ pub struct SplitClipCmd {
     clip: ClipId,
     at: Frame,
     right: Option<Clip>,
+    prev_left_source_in: Option<Frame>,
 }
 
 impl SplitClipCmd {
     pub fn new(track: TrackId, clip: ClipId, at: Frame) -> Self {
-        SplitClipCmd { track, clip, at, right: None }
+        SplitClipCmd { track, clip, at, right: None, prev_left_source_in: None }
     }
 }
 
@@ -280,17 +289,23 @@ impl Command for SplitClipCmd {
         }
         let left_duration = self.at - clip.start;
         let right_duration = clip.end() - self.at;
-        let mut right = Clip::new(
-            new_id,
-            format!("{} (split)", clip.name),
-            self.at,
-            right_duration,
-            clip.source_in + left_duration,
-        );
-        right.reversed = clip.reversed;
-        right.speed_milli = clip.speed_milli;
-        right.freeze_frame = clip.freeze_frame;
-        right.group_id = clip.group_id;
+        let speed = clip.speed_milli as i128;
+        self.prev_left_source_in = Some(clip.source_in);
+
+        let mut right = clip.clone();
+        right.id = new_id;
+        right.name = format!("{} (split)", clip.name);
+        right.start = self.at;
+        right.duration = right_duration;
+
+        if clip.reversed {
+            let right_source_span = (right_duration.as_i64() as i128 * speed / 1000) as i64;
+            right.source_in = clip.source_in;
+            clip.source_in = clip.source_in + Frame(right_source_span);
+        } else {
+            let left_source_span = (left_duration.as_i64() as i128 * speed / 1000) as i64;
+            right.source_in = clip.source_in + Frame(left_source_span);
+        }
         clip.duration = left_duration;
         track.clips.push(right.clone());
         track.sort();
@@ -303,11 +318,16 @@ impl Command for SplitClipCmd {
             .right
             .take()
             .ok_or(DomainError::InvalidTime { msg: "split undo without apply".into() })?;
+        let prev_source_in = self
+            .prev_left_source_in
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "split undo without apply".into() })?;
         let track = tl.require_track_mut(self.track)?;
         track.clips.retain(|c| c.id != right.id);
         let left =
             track.clip_mut(self.clip).ok_or(DomainError::ClipNotFound { clip: self.clip })?;
         left.duration = left.duration + right.duration;
+        left.source_in = prev_source_in;
         track.sort();
         Ok(())
     }
@@ -604,6 +624,7 @@ impl SetKeyframeCmd {
 
 impl Command for SetKeyframeCmd {
     fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        self.key.validate()?;
         require_unlocked(tl, self.track)?;
         let track = tl.require_track_mut(self.track)?;
         let clip =
@@ -1023,5 +1044,88 @@ mod tests {
             .execute(Box::new(RemoveKeyframeCmd::new(track, id, "opacity", Frame(1))), &mut tl)
             .unwrap_err();
         assert!(matches!(err, DomainError::InvalidTime { .. }));
+    }
+
+    #[test]
+    fn split_preserves_attachments_generator_and_speed_reverse_source_in() {
+        let (mut tl, track) = setup();
+        let mut h = History::new();
+        h.execute(
+            Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(60)).with_source_in(Frame(10))),
+            &mut tl,
+        )
+        .unwrap();
+        let id = tl.track(track).unwrap().clips[0].id;
+        {
+            let c = tl.track_mut(track).unwrap().clip_mut(id).unwrap();
+            c.media_path = Some("clip.mp4".into());
+            c.generator = Some(crate::generator::Generator::Solid { r: 17, g: 34, b: 51 });
+            c.composite.opacity = 0.6;
+            c.color_grade.log_to_rec709 = true;
+            c.speed_milli = 2000;
+            c.animations.curve_mut("opacity").insert(crate::keyframe::Keyframe::new(
+                Frame(0),
+                0.0,
+                crate::keyframe::Interpolation::Linear,
+            ));
+        }
+
+        h.execute(Box::new(SplitClipCmd::new(track, id, Frame(20))), &mut tl).unwrap();
+        let clips = &tl.track(track).unwrap().clips;
+        assert_eq!(clips[1].media_path.as_deref(), Some("clip.mp4"));
+        assert_eq!(
+            clips[1].generator,
+            Some(crate::generator::Generator::Solid { r: 17, g: 34, b: 51 })
+        );
+        assert_eq!(clips[1].composite.opacity, 0.6);
+        assert!(clips[1].color_grade.log_to_rec709);
+        assert!(!clips[1].animations.is_empty());
+        // At 2x speed, 20 timeline frames = 40 source frames -> 10 + 40 = 50.
+        assert_eq!(clips[1].source_in, Frame(50));
+
+        // Reversed split keeps source_in >= 0 and restores on undo.
+        h.undo(&mut tl).unwrap().unwrap();
+        tl.track_mut(track).unwrap().clip_mut(id).unwrap().reversed = true;
+        h.execute(Box::new(SplitClipCmd::new(track, id, Frame(20))), &mut tl).unwrap();
+        let clips = &tl.track(track).unwrap().clips;
+        assert_eq!(clips[0].source_in, Frame(90)); // 10 + 40*2
+        assert_eq!(clips[1].source_in, Frame(10));
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl.track(track).unwrap().clip(id).unwrap().source_in, Frame(10));
+    }
+
+    #[test]
+    fn insert_rejects_negative_source_in_and_keyframe_rejects_nan_and_bad_bezier() {
+        let (mut tl, track) = setup();
+        let mut h = History::new();
+        assert!(
+            h.execute(
+                Box::new(
+                    InsertClipCmd::new(track, "neg", Frame(0), Frame(10)).with_source_in(Frame(-1)),
+                ),
+                &mut tl,
+            )
+            .is_err()
+        );
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        let id = tl.track(track).unwrap().clips[0].id;
+        let bad_val = crate::keyframe::Keyframe::new(
+            Frame(0),
+            f64::NAN,
+            crate::keyframe::Interpolation::Linear,
+        );
+        assert!(
+            h.execute(Box::new(SetKeyframeCmd::new(track, id, "opacity", bad_val)), &mut tl)
+                .is_err()
+        );
+        let bad_bez = crate::keyframe::Keyframe::new(
+            Frame(0),
+            1.0,
+            crate::keyframe::Interpolation::Bezier { x1: 1.5, y1: 0.0, x2: 0.5, y2: 1.0 },
+        );
+        assert!(
+            h.execute(Box::new(SetKeyframeCmd::new(track, id, "opacity", bad_bez)), &mut tl)
+                .is_err()
+        );
     }
 }

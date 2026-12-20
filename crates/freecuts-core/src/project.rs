@@ -350,4 +350,48 @@ mod tests {
         assert_eq!(journal.latest().unwrap(), Some(p));
         let _ = std::fs::remove_file(&path);
     }
+
+    #[test]
+    fn v1_legacy_json_without_attachments_deserializes_cleanly() {
+        let legacy_json = r#"{
+            "schema_version": 1,
+            "name": "legacy-v1",
+            "timeline": {
+                "fps": { "num": 30, "den": 1 },
+                "tracks": [{
+                    "id": 1,
+                    "kind": "Video",
+                    "name": "V1",
+                    "locked": false,
+                    "muted": false,
+                    "hidden": false,
+                    "clips": [{
+                        "id": 2,
+                        "name": "old-clip",
+                        "start": 0,
+                        "duration": 30,
+                        "source_in": 0
+                    }]
+                }],
+                "markers": [],
+                "next_id": 3
+            }
+        }"#;
+        let proj = Project::from_json(legacy_json).unwrap();
+        let track = &proj.timeline.tracks[0];
+        assert_eq!(track.audio_strip, crate::audio::AudioChannelStrip::default());
+        let clip = &track.clips[0];
+        assert_eq!(clip.media_path, None);
+        assert_eq!(clip.composite, crate::compositing::CompositeState::default());
+        assert_eq!(clip.color_grade, crate::color::ColorGrade::default());
+        assert_eq!(clip.audio_strip, crate::audio::AudioChannelStrip::default());
+        assert_eq!(clip.rich_text, None);
+        assert_eq!(clip.speed_ramp, None);
+        assert_eq!(clip.optical_flow, None);
+        assert_eq!(clip.audio_stretch, None);
+        assert_eq!(clip.stabilization, None);
+        assert_eq!(clip.motion_track, None);
+        assert_eq!(clip.adjustment_layer, None);
+        assert_eq!(proj.timeline.validate(), Ok(()));
+    }
 }

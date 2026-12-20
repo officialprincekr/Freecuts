@@ -4,10 +4,47 @@
 //! any mutation), and both validate the result before committing.
 
 use crate::command::Command;
-use crate::editing::{checked_sub_frame, require_unlocked};
+use crate::editing::{checked_add_frame, checked_sub_frame, require_unlocked};
 use crate::error::DomainError;
-use crate::model::{ClipId, Timeline, TrackId};
+use crate::model::{ClipId, Timeline, Track, TrackId};
 use crate::time::Frame;
+use std::collections::BTreeSet;
+
+fn check_unique_ids(ids: &[ClipId], ctx: &str) -> Result<BTreeSet<ClipId>, DomainError> {
+    let mut seen = BTreeSet::new();
+    for id in ids {
+        if !seen.insert(*id) {
+            return Err(DomainError::InvalidTime {
+                msg: format!("{ctx} cannot contain duplicate clip {}", id.0),
+            });
+        }
+    }
+    Ok(seen)
+}
+
+fn check_unselected_overlap(
+    track: &Track,
+    selected_set: &BTreeSet<ClipId>,
+    new_starts: &[(ClipId, Frame, Frame)],
+    durations: &[(ClipId, Frame)],
+) -> Result<(), DomainError> {
+    for &(id, _, new_start) in new_starts {
+        let dur = durations.iter().find(|(cid, _)| *cid == id).unwrap().1;
+        for clip in &track.clips {
+            if selected_set.contains(&clip.id) {
+                continue;
+            }
+            if clip.overlaps(new_start, dur) {
+                return Err(DomainError::Overlap {
+                    clip: clip.name.clone(),
+                    start: new_start,
+                    end: checked_add_frame(new_start, dur.as_i64(), "arrange")?,
+                });
+            }
+        }
+    }
+    Ok(())
+}
 
 /// What edge align clips to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +78,7 @@ impl Command for AlignClipsCmd {
         if self.ids.len() < 2 {
             return Err(DomainError::InvalidTime { msg: "align needs at least 2 clips".into() });
         }
+        let selected_set = check_unique_ids(&self.ids, "align")?;
         let track_ref =
             tl.track(self.track).ok_or(DomainError::TrackNotFound { track: self.track })?;
         let mut selected = Vec::with_capacity(self.ids.len());
@@ -49,7 +87,7 @@ impl Command for AlignClipsCmd {
             selected.push((clip.start, clip.duration, *id));
         }
         selected.sort_by_key(|(start, _, id)| (*start, *id));
-        // Packing from the chosen edge: no overlap is possible by construction.
+        // Packing from the chosen edge: no overlap among selected clips by construction.
         let mut new_starts = Vec::with_capacity(selected.len());
         match self.to {
             AlignTo::Start | AlignTo::Frame(_) => {
@@ -64,19 +102,33 @@ impl Command for AlignClipsCmd {
                 }
                 let mut cursor = anchor;
                 for (start, duration, id) in &selected {
+                    let next_cursor = checked_add_frame(cursor, duration.as_i64(), "align")?;
                     new_starts.push((*id, *start, cursor));
-                    cursor = cursor + *duration;
+                    cursor = next_cursor;
                 }
             }
             AlignTo::End => {
-                let last_end = selected.iter().map(|(s, d, _)| *s + *d).max().unwrap();
+                let mut last_end = Frame::ZERO;
+                for &(s, d, _) in &selected {
+                    let e = checked_add_frame(s, d.as_i64(), "align")?;
+                    if e > last_end {
+                        last_end = e;
+                    }
+                }
                 let mut cursor = last_end;
                 for (start, duration, id) in selected.iter().rev() {
                     cursor = checked_sub_frame(cursor, duration.as_i64(), "align")?;
+                    if cursor.as_i64() < 0 {
+                        return Err(DomainError::OutOfBounds {
+                            msg: "align end would move clip before frame 0".into(),
+                        });
+                    }
                     new_starts.push((*id, *start, cursor));
                 }
             }
         }
+        let durations: Vec<(ClipId, Frame)> = selected.iter().map(|(_, d, id)| (*id, *d)).collect();
+        check_unselected_overlap(track_ref, &selected_set, &new_starts, &durations)?;
         self.old = Some(new_starts.iter().map(|(id, old, _)| (*id, *old)).collect());
         let track = tl.require_track_mut(self.track)?;
         for (id, _, new_start) in &new_starts {
@@ -132,6 +184,7 @@ impl Command for DistributeClipsCmd {
                 msg: "distribute needs at least 3 clips".into(),
             });
         }
+        let selected_set = check_unique_ids(&self.ids, "distribute")?;
         let track_ref =
             tl.track(self.track).ok_or(DomainError::TrackNotFound { track: self.track })?;
         let mut selected = Vec::with_capacity(self.ids.len());
@@ -142,9 +195,17 @@ impl Command for DistributeClipsCmd {
         selected.sort_by_key(|(start, _, id)| (*start, *id));
         let first_start = selected[0].0;
         let last = selected[selected.len() - 1];
-        let last_end = last.0 + last.1;
-        let total_duration: i64 = selected.iter().map(|(_, d, _)| d.as_i64()).sum();
-        let span = (last_end - first_start).as_i64();
+        let last_end = checked_add_frame(last.0, last.1.as_i64(), "distribute")?;
+        let mut total_duration: i64 = 0;
+        for &(_, d, _) in &selected {
+            total_duration = total_duration.checked_add(d.as_i64()).ok_or_else(|| {
+                DomainError::OutOfBounds { msg: "distribute duration overflow".into() }
+            })?;
+        }
+        let span = last_end
+            .as_i64()
+            .checked_sub(first_start.as_i64())
+            .ok_or_else(|| DomainError::OutOfBounds { msg: "distribute span overflow".into() })?;
         let available = span - total_duration;
         let gaps = (selected.len() - 1) as i64;
         if available < 0 {
@@ -162,8 +223,13 @@ impl Command for DistributeClipsCmd {
             new_starts.push((*id, *start, cursor));
             // first gap absorbs the remainder so positions stay integers.
             let extra = if (i as i64) < remainder { 1 } else { 0 };
-            cursor = cursor + *duration + Frame(gap_each + extra);
+            let step = duration.as_i64().checked_add(gap_each + extra).ok_or_else(|| {
+                DomainError::OutOfBounds { msg: "distribute step overflow".into() }
+            })?;
+            cursor = checked_add_frame(cursor, step, "distribute")?;
         }
+        let durations: Vec<(ClipId, Frame)> = selected.iter().map(|(_, d, id)| (*id, *d)).collect();
+        check_unselected_overlap(track_ref, &selected_set, &new_starts, &durations)?;
         self.old = Some(new_starts.iter().map(|(id, old, _)| (*id, *old)).collect());
         let track = tl.require_track_mut(self.track)?;
         for (id, _, new_start) in &new_starts {
@@ -310,5 +376,51 @@ mod tests {
             .unwrap();
         assert_eq!(starts(&tl, track), vec![200, 210]);
         tl.validate().unwrap();
+    }
+
+    #[test]
+    fn align_and_distribute_reject_duplicates_and_unselected_overlap() {
+        let (mut tl, track, mut h) = setup();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(10))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "mid", Frame(20), Frame(20))), &mut tl)
+            .unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "b", Frame(50), Frame(10))), &mut tl).unwrap();
+        let clips = &tl.track(track).unwrap().clips;
+        let (a, b) = (clips[0].id, clips[2].id);
+
+        // Duplicate ClipId rejected.
+        assert!(
+            h.execute(Box::new(AlignClipsCmd::new(track, vec![a, a], AlignTo::Start)), &mut tl)
+                .is_err()
+        );
+        assert!(
+            h.execute(Box::new(DistributeClipsCmd::new(track, vec![a, a, b])), &mut tl).is_err()
+        );
+
+        // Aligning [a, b] to Frame(25) would overlap unselected `mid` [20, 40).
+        let err = h
+            .execute(
+                Box::new(AlignClipsCmd::new(track, vec![a, b], AlignTo::Frame(Frame(25)))),
+                &mut tl,
+            )
+            .unwrap_err();
+        assert!(matches!(err, DomainError::Overlap { .. }));
+    }
+
+    #[test]
+    fn distribute_rejects_overlap_with_unselected_clip() {
+        let (mut tl, track, mut h) = setup();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(10))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "b", Frame(20), Frame(10))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "blocker", Frame(45), Frame(15))), &mut tl)
+            .unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "c", Frame(100), Frame(10))), &mut tl)
+            .unwrap();
+        let clips = &tl.track(track).unwrap().clips;
+        let (a, b, c) = (clips[0].id, clips[1].id, clips[3].id);
+        let err = h
+            .execute(Box::new(DistributeClipsCmd::new(track, vec![a, b, c])), &mut tl)
+            .unwrap_err();
+        assert!(matches!(err, DomainError::Overlap { .. }));
     }
 }

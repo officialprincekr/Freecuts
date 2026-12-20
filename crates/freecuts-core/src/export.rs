@@ -248,11 +248,24 @@ impl ExportJob {
         ) {
             return false;
         }
-        tl.tracks.iter().flat_map(|t| t.clips.iter()).all(|c| {
-            !c.reversed
-                && c.speed_milli == crate::model::DEFAULT_SPEED_MILLI
-                && c.freeze_frame.is_none()
-                && c.animations.is_empty()
+        tl.tracks.iter().all(|t| {
+            t.audio_strip == crate::audio::AudioChannelStrip::default()
+                && t.clips.iter().all(|c| {
+                    !c.reversed
+                        && c.speed_milli == crate::model::DEFAULT_SPEED_MILLI
+                        && c.freeze_frame.is_none()
+                        && c.animations.is_empty()
+                        && c.composite == crate::compositing::CompositeState::default()
+                        && c.color_grade == crate::color::ColorGrade::default()
+                        && c.audio_strip == crate::audio::AudioChannelStrip::default()
+                        && c.rich_text.is_none()
+                        && c.speed_ramp.is_none()
+                        && c.optical_flow.is_none()
+                        && c.audio_stretch.is_none()
+                        && c.stabilization.is_none()
+                        && c.motion_track.is_none()
+                        && c.adjustment_layer.is_none()
+                })
         })
     }
 
@@ -422,5 +435,25 @@ mod tests {
         job.chapters.push(Chapter { frame: Frame(30), title: "A".into() });
         job.chapters.push(Chapter { frame: Frame(30), title: "Dup".into() });
         assert!(job.validate(&tl).is_err());
+    }
+
+    #[test]
+    fn stream_copy_rejects_non_default_clip_or_track_attachments() {
+        let mut tl = sample_tl();
+        let mut job = ExportJob::new(1, "out.mp4", ExportPreset::tiktok());
+        job.prefer_stream_copy = true;
+        assert!(job.can_stream_copy(&tl));
+
+        tl.tracks[0].clips[0].composite.opacity = 0.5;
+        assert!(!job.can_stream_copy(&tl));
+
+        tl.tracks[0].clips[0].composite.opacity = 1.0;
+        tl.tracks[0].audio_strip.gain_db = -6.0;
+        assert!(!job.can_stream_copy(&tl));
+
+        tl.tracks[0].audio_strip.gain_db = 0.0;
+        tl.tracks[0].clips[0].stabilization =
+            Some(crate::attachments::StabilizationConfig::balanced());
+        assert!(!job.can_stream_copy(&tl));
     }
 }

@@ -25,10 +25,38 @@ pub struct ModelManifest {
     pub models: Vec<ModelEntry>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModelStatus {
     Installed { path: String },
     Missing { model_id: String, hint: String },
+}
+
+fn has_non_empty_content(path: &Path) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    if path.is_file() {
+        return std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
+    }
+    if path.is_dir() {
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    if std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false) {
+                        return true;
+                    }
+                } else if p.is_dir() {
+                    stack.push(p);
+                }
+            }
+        }
+    }
+    false
 }
 
 impl ModelManifest {
@@ -48,7 +76,7 @@ impl ModelManifest {
         self.models.iter().find(|m| m.id == id)
     }
 
-    /// Checks whether a model is present under `models_dir/<id>`.
+    /// Checks whether a non-empty model is present under `models_dir/<id>`.
     /// Never downloads anything automatically.
     pub fn check_installed(&self, models_dir: &Path, id: &str) -> ModelStatus {
         let Some(entry) = self.find(id) else {
@@ -58,7 +86,7 @@ impl ModelManifest {
             };
         };
         let path = models_dir.join(&entry.id);
-        if path.exists() {
+        if has_non_empty_content(&path) {
             ModelStatus::Installed { path: path.display().to_string() }
         } else {
             ModelStatus::Missing {
@@ -70,6 +98,23 @@ impl ModelManifest {
                     entry.license,
                     path.display()
                 ),
+            }
+        }
+    }
+
+    /// Checks whether a model directory/file exists and is non-empty directly at
+    /// `models_dir/<id>`, even if `id` is not yet listed in the manifest JSON.
+    pub fn check_installed_or_dir(&self, models_dir: &Path, id: &str) -> ModelStatus {
+        if self.find(id).is_some() {
+            return self.check_installed(models_dir, id);
+        }
+        let path = models_dir.join(id);
+        if has_non_empty_content(&path) {
+            ModelStatus::Installed { path: path.display().to_string() }
+        } else {
+            ModelStatus::Missing {
+                model_id: id.into(),
+                hint: format!("offline mode: install '{id}' manually into {}", path.display()),
             }
         }
     }
@@ -94,16 +139,31 @@ mod tests {
         let manifest_path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/manifest.json");
         let manifest = ModelManifest::load(&manifest_path).unwrap();
-        assert!(manifest.find("faster-whisper-small").is_some());
+        for id in [
+            "faster-whisper-small",
+            "sam2-tiny",
+            "rvm-mobilenetv3",
+            "rnnoise",
+            "deepfilternet2",
+            "piper-en-amy",
+            "nllb-200-distilled-600m",
+        ] {
+            assert!(manifest.find(id).is_some(), "missing {id}");
+        }
 
         let missing_dir = std::env::temp_dir().join("freecuts_ai_nonexistent_models_dir");
         let err = manifest.require_installed(&missing_dir, "faster-whisper-small").unwrap_err();
         assert!(matches!(err, AiError::ModelNotInstalled { .. }));
         assert!(err.to_string().contains("offline mode"));
+
+        assert!(matches!(
+            manifest.require_installed(&missing_dir, "unknown-model-id"),
+            Err(AiError::ModelNotInstalled { .. })
+        ));
     }
 
     #[test]
-    fn reports_installed_when_model_exists() {
+    fn reports_installed_when_non_empty_and_rejects_empty_dir_or_zero_byte_file() {
         let json = r#"{
             "schema_version": 1,
             "models": [{
@@ -118,10 +178,29 @@ mod tests {
         }"#;
         let manifest = ModelManifest::from_json(json).unwrap();
         let dir = std::env::temp_dir().join(format!("freecuts_ai_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         let model_path = dir.join("rnnoise");
         std::fs::create_dir_all(&model_path).unwrap();
+
+        // Empty directory must report Missing.
+        assert!(matches!(manifest.check_installed(&dir, "rnnoise"), ModelStatus::Missing { .. }));
+
+        // 0-byte file inside directory must report Missing.
+        let weights = model_path.join("weights.bin");
+        std::fs::write(&weights, b"").unwrap();
+        assert!(matches!(manifest.check_installed(&dir, "rnnoise"), ModelStatus::Missing { .. }));
+
+        // Non-empty file reports Installed.
+        std::fs::write(&weights, b"stub-weights").unwrap();
         let got = manifest.require_installed(&dir, "rnnoise");
         let _ = std::fs::remove_dir_all(&dir);
         assert!(got.is_ok());
+    }
+
+    #[test]
+    fn invalid_json_and_missing_file_return_manifest_error() {
+        assert!(matches!(ModelManifest::from_json("{bad json"), Err(AiError::Manifest { .. })));
+        let missing = std::env::temp_dir().join("freecuts_missing_manifest_12345.json");
+        assert!(matches!(ModelManifest::load(&missing), Err(AiError::Manifest { .. })));
     }
 }

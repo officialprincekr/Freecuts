@@ -191,6 +191,67 @@ pub struct ColorGrade {
     pub hdr10: Option<Hdr10Metadata>,
 }
 
+impl ColorGrade {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        for v in
+            self.wheels.lift.iter().chain(self.wheels.gamma.iter()).chain(self.wheels.gain.iter())
+        {
+            if !v.is_finite() {
+                return Err(DomainError::OutOfBounds {
+                    msg: "color wheel parameters must be finite".into(),
+                });
+            }
+        }
+        for (name, curve) in [
+            ("luma", &self.curves.luma),
+            ("r", &self.curves.r),
+            ("g", &self.curves.g),
+            ("b", &self.curves.b),
+        ] {
+            if curve.is_empty() {
+                return Err(DomainError::OutOfBounds {
+                    msg: format!("color curve '{name}' cannot be empty"),
+                });
+            }
+            let mut prev_x = -1.0f32;
+            for &(x, y) in curve {
+                if !x.is_finite()
+                    || !y.is_finite()
+                    || !(0.0..=1.0).contains(&x)
+                    || !(0.0..=1.0).contains(&y)
+                {
+                    return Err(DomainError::OutOfBounds {
+                        msg: format!("color curve '{name}' points must be finite in 0.0..=1.0"),
+                    });
+                }
+                if x < prev_x {
+                    return Err(DomainError::InvalidTime {
+                        msg: format!("color curve '{name}' x coordinates must be non-decreasing"),
+                    });
+                }
+                prev_x = x;
+            }
+        }
+        if !self.hsl.hue_deg.is_finite()
+            || !self.hsl.saturation.is_finite()
+            || !self.hsl.luminance.is_finite()
+        {
+            return Err(DomainError::OutOfBounds { msg: "HSL adjustments must be finite".into() });
+        }
+        if self.white_balance.temperature_k == 0 || !self.white_balance.tint.is_finite() {
+            return Err(DomainError::OutOfBounds {
+                msg: "white balance requires positive temperature_k and finite tint".into(),
+            });
+        }
+        if let Some(lut) = &self.camera_lut
+            && lut.trim().is_empty()
+        {
+            return Err(DomainError::OutOfBounds { msg: "camera_lut path cannot be empty".into() });
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,5 +275,28 @@ mod tests {
         let grade = ColorGrade::default();
         assert_eq!(grade.white_balance.temperature_k, 6500);
         assert!(!grade.log_to_rec709);
+        assert_eq!(grade.validate(), Ok(()));
+    }
+
+    #[test]
+    fn color_grade_validation_rejects_invalid_values() {
+        let mut g = ColorGrade::default();
+        g.wheels.gamma[0] = f32::NAN;
+        assert!(g.validate().is_err());
+
+        let mut g = ColorGrade::default();
+        g.curves.luma = vec![(0.8, 0.5), (0.2, 0.5)];
+        assert!(g.validate().is_err());
+
+        let mut g = ColorGrade::default();
+        g.white_balance.temperature_k = 0;
+        assert!(g.validate().is_err());
+
+        let mut g = ColorGrade::default();
+        g.hsl.saturation = f32::INFINITY;
+        assert!(g.validate().is_err());
+
+        let g = ColorGrade { camera_lut: Some("   ".into()), ..Default::default() };
+        assert!(g.validate().is_err());
     }
 }

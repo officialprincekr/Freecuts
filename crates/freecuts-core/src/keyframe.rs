@@ -5,6 +5,7 @@
 //! Randomness is never involved: bezier solving is deterministic Newton with a
 //! bisection fallback.
 
+use crate::error::DomainError;
 use crate::time::Frame;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -22,12 +23,29 @@ pub enum Interpolation {
 
 impl Interpolation {
     /// CSS ease presets.
+    pub const EASE: Interpolation = Interpolation::Bezier { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1.0 };
     pub const EASE_IN: Interpolation =
         Interpolation::Bezier { x1: 0.42, y1: 0.0, x2: 1.0, y2: 1.0 };
     pub const EASE_OUT: Interpolation =
         Interpolation::Bezier { x1: 0.0, y1: 0.0, x2: 0.58, y2: 1.0 };
     pub const EASE_IN_OUT: Interpolation =
         Interpolation::Bezier { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 };
+
+    pub fn validate(self) -> Result<(), DomainError> {
+        if let Interpolation::Bezier { x1, y1, x2, y2 } = self {
+            if !x1.is_finite() || !y1.is_finite() || !x2.is_finite() || !y2.is_finite() {
+                return Err(DomainError::OutOfBounds {
+                    msg: "bezier control points must be finite".into(),
+                });
+            }
+            if !(0.0..=1.0).contains(&x1) || !(0.0..=1.0).contains(&x2) {
+                return Err(DomainError::OutOfBounds {
+                    msg: "bezier x1 and x2 must be in 0.0..=1.0".into(),
+                });
+            }
+        }
+        Ok(())
+    }
 
     fn ease(self, t: f64) -> f64 {
         match self {
@@ -49,6 +67,13 @@ pub struct Keyframe {
 impl Keyframe {
     pub fn new(frame: Frame, value: f64, interp: Interpolation) -> Self {
         Keyframe { frame, value, interp }
+    }
+
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if !self.value.is_finite() {
+            return Err(DomainError::OutOfBounds { msg: "keyframe value must be finite".into() });
+        }
+        self.interp.validate()
     }
 }
 
@@ -107,6 +132,34 @@ impl Curve {
         let t = ((frame - a.frame).as_i64() as f64 / span).clamp(0.0, 1.0);
         let eased = a.interp.ease(t);
         Some(a.value + (b.value - a.value) * eased)
+    }
+
+    /// Converts segments between keyframes to smooth Catmull-Rom auto-bezier curves (#34).
+    pub fn apply_auto_bezier(&mut self) -> Result<(), DomainError> {
+        if self.keys.iter().any(|k| !k.value.is_finite()) {
+            return Err(DomainError::OutOfBounds {
+                msg: "cannot compute auto-bezier on non-finite keyframe values".into(),
+            });
+        }
+        if self.keys.len() < 2 {
+            return Ok(());
+        }
+        let values: Vec<f32> = self.keys.iter().map(|k| k.value as f32).collect();
+        let tangents = crate::viewport::auto_bezier_tangents(&values);
+        for i in 0..self.keys.len() - 1 {
+            let dv = self.keys[i + 1].value - self.keys[i].value;
+            if dv.abs() <= 1e-9 {
+                self.keys[i].interp = Interpolation::Linear;
+            } else {
+                let m0 = tangents[i] as f64;
+                let m1 = tangents[i + 1] as f64;
+                let y1 = (m0 / (3.0 * dv)).clamp(-2.0, 3.0);
+                let y2 = (1.0 - m1 / (3.0 * dv)).clamp(-2.0, 3.0);
+                self.keys[i].interp =
+                    Interpolation::Bezier { x1: 1.0 / 3.0, y1, x2: 2.0 / 3.0, y2 };
+            }
+        }
+        Ok(())
     }
 }
 
@@ -272,5 +325,43 @@ mod tests {
         curve.insert(Keyframe::new(Frame(10), 1.0, Interpolation::Linear));
         assert_eq!(a.value_at("opacity", Frame(5)), Some(0.5));
         assert_eq!(a.value_at("scale", Frame(5)), None);
+    }
+
+    #[test]
+    fn ease_preset_validation_and_auto_bezier() {
+        let mut c = Curve::new();
+        c.insert(Keyframe::new(Frame(0), 0.0, Interpolation::EASE));
+        c.insert(Keyframe::new(Frame(10), 1.0, Interpolation::Linear));
+        assert!(c.keys()[0].validate().is_ok());
+        let mid = c.value_at(Frame(5)).unwrap();
+        assert!(mid > 0.5 && mid < 1.0);
+
+        assert!(Keyframe::new(Frame(0), f64::NAN, Interpolation::Linear).validate().is_err());
+        assert!(
+            Keyframe::new(
+                Frame(0),
+                1.0,
+                Interpolation::Bezier { x1: -0.1, y1: 0.0, x2: 0.5, y2: 1.0 },
+            )
+            .validate()
+            .is_err()
+        );
+        assert!(
+            Keyframe::new(
+                Frame(0),
+                1.0,
+                Interpolation::Bezier { x1: 0.2, y1: 0.0, x2: 1.2, y2: 1.0 },
+            )
+            .validate()
+            .is_err()
+        );
+
+        let mut auto = Curve::new();
+        auto.insert(Keyframe::new(Frame(0), 0.0, Interpolation::Linear));
+        auto.insert(Keyframe::new(Frame(10), 5.0, Interpolation::Linear));
+        auto.insert(Keyframe::new(Frame(20), 10.0, Interpolation::Linear));
+        auto.apply_auto_bezier().unwrap();
+        assert!(matches!(auto.keys()[0].interp, Interpolation::Bezier { .. }));
+        assert!((auto.value_at(Frame(5)).unwrap() - 2.5).abs() < 0.2);
     }
 }

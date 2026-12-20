@@ -8,6 +8,7 @@
 //! - validated edits: operations return typed [`DomainError`]s before touching state
 
 pub mod arrange;
+pub mod attachments;
 pub mod audio;
 pub mod color;
 pub mod command;
@@ -28,6 +29,16 @@ pub mod time;
 pub mod viewport;
 
 pub use arrange::{AlignClipsCmd, AlignTo, DistributeClipsCmd};
+pub use attachments::{
+    AudioStretchBackend, AudioStretchConfig, MotionTrackAttachment, MotionTrackTarget,
+    MotionTrackerKind, OpticalFlowConfig, OpticalFlowMode, SetClipAdjustmentLayerCmd,
+    SetClipAlphaMatteCmd, SetClipAudioStretchCmd, SetClipAudioStripCmd, SetClipBlendModeCmd,
+    SetClipChromaKeyCmd, SetClipColorGradeCmd, SetClipCompositeCmd, SetClipMasksCmd,
+    SetClipMediaPathCmd, SetClipMotionTrackCmd, SetClipOpacityCmd, SetClipOpticalFlowCmd,
+    SetClipRichTextCmd, SetClipSpeedRampCmd, SetClipStabilizationCmd, SetTrackAudioStripCmd,
+    SetTrackHiddenCmd, SetTrackMuteCmd, StabilizationConfig, StabilizationCrop, StabilizationMode,
+    TrackedBbox,
+};
 pub use audio::{
     AudioChannelStrip, AudioFades, Compressor, DeEsser, DuckingConfig, EqBand, HumRemoval, Limiter,
     LoudnessTarget, NoiseGate, apply_peak_limiter, ducking_gain, waveform_peaks,
@@ -38,8 +49,9 @@ pub use color::{
 };
 pub use command::{Command, History};
 pub use commands::{
-    AddMarkerCmd, AddTrackCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveMarkerCmd,
-    RemoveTrackCmd, RippleDeleteCmd, SetTrackLockCmd, SplitClipCmd, TrimClipCmd,
+    AddMarkerCmd, AddTrackCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveKeyframeCmd,
+    RemoveMarkerCmd, RemoveTrackCmd, RippleDeleteCmd, SetKeyframeCmd, SetTrackLockCmd,
+    SplitClipCmd, TrimClipCmd,
 };
 pub use compositing::{BlendMode, ChromaKey, CompositeState, Mask, MaskShape, despill_pixel};
 pub use compound::CompoundClipsCmd;
@@ -56,9 +68,10 @@ pub use export::{
 pub use generator::Generator;
 pub use keyframe::{Animations, Curve, Interpolation, Keyframe};
 pub use model::{
-    Clip, ClipId, DEFAULT_SPEED_MILLI, MAX_SPEED_MILLI, MIN_SPEED_MILLI, Marker, Timeline, Track,
-    TrackId, TrackKind,
+    Clip, ClipId, ClipSource, DEFAULT_SPEED_MILLI, MAX_SPEED_MILLI, MIN_SPEED_MILLI, Marker,
+    NestedSequence, SequenceId, Timeline, Track, TrackId, TrackKind,
 };
+pub use paste::PasteClipsCmd;
 pub use project::{CURRENT_SCHEMA, Journal, Project};
 pub use template::{
     GeneratorKind, MediaSlot, ProjectPreset, SafeZone, Template, Transition, TransitionKind,
@@ -69,6 +82,6 @@ pub use text::{
 };
 pub use time::{Fps, Frame, Rational, Timestamp};
 pub use viewport::{
-    AdjustmentLayer, ShuttleState, SourceViewerRange, SpeedRampPoint, TimelineViewport,
-    auto_bezier_tangents, eval_speed_ramp, snap_frame,
+    AdjustmentLayer, ShuttleState, SourceViewerRange, SpeedRamp, SpeedRampCurve, SpeedRampPoint,
+    TimelineViewport, auto_bezier_tangents, eval_speed_ramp, snap_frame,
 };

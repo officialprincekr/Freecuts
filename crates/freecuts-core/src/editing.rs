@@ -466,14 +466,19 @@ impl OverwriteClipCmd {
             snapshot: None,
         }
     }
+
+    pub fn with_source_in(mut self, source_in: Frame) -> Self {
+        self.source_in = source_in;
+        self
+    }
 }
 
 impl Command for OverwriteClipCmd {
     fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
         require_unlocked(tl, self.track)?;
-        if self.start.as_i64() < 0 || self.duration.as_i64() <= 0 {
+        if self.start.as_i64() < 0 || self.duration.as_i64() <= 0 || self.source_in.as_i64() < 0 {
             return Err(DomainError::OutOfBounds {
-                msg: "overwrite requires non-negative start and positive duration".into(),
+                msg: "overwrite requires non-negative start/source_in and positive duration".into(),
             });
         }
         let end = checked_add_frame(self.start, self.duration.as_i64(), "overwrite clip")?;
@@ -840,14 +845,20 @@ impl InsertEditCmd {
             snapshot: None,
         }
     }
+
+    pub fn with_source_in(mut self, source_in: Frame) -> Self {
+        self.source_in = source_in;
+        self
+    }
 }
 
 impl Command for InsertEditCmd {
     fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
         require_unlocked(tl, self.track)?;
-        if self.start.as_i64() < 0 || self.duration.as_i64() <= 0 {
+        if self.start.as_i64() < 0 || self.duration.as_i64() <= 0 || self.source_in.as_i64() < 0 {
             return Err(DomainError::OutOfBounds {
-                msg: "insert edit requires non-negative start and positive duration".into(),
+                msg: "insert edit requires non-negative start/source_in and positive duration"
+                    .into(),
             });
         }
         checked_add_frame(self.start, self.duration.as_i64(), "insert edit")?;
