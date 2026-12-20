@@ -17,6 +17,7 @@ pub mod compound;
 pub mod editing;
 pub mod error;
 pub mod export;
+pub mod generator;
 pub mod keyframe;
 pub mod model;
 pub mod paste;
@@ -52,6 +53,7 @@ pub use export::{
     Chapter, ExportCodec, ExportJob, ExportPreset, ExportQueue, ExportRange, HwEncoder, JobStatus,
     SubtitleMode, UploadTarget, resolve_encoder,
 };
+pub use generator::Generator;
 pub use keyframe::{Animations, Curve, Interpolation, Keyframe};
 pub use model::{
     Clip, ClipId, DEFAULT_SPEED_MILLI, MAX_SPEED_MILLI, MIN_SPEED_MILLI, Marker, Timeline, Track,

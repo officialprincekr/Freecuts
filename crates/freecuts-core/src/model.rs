@@ -1,6 +1,7 @@
 //! Timeline model: tracks, clips, markers. Pure data, no UI, no FFmpeg.
 
 use crate::error::DomainError;
+use crate::generator::Generator;
 use crate::keyframe::Animations;
 use crate::time::{Fps, Frame};
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,9 @@ pub struct Clip {
     /// What this clip shows: imported media or a nested sequence.
     #[serde(default)]
     pub source: ClipSource,
+    /// Optional synthetic generator content (solid, gradient, noise, bars).
+    #[serde(default)]
+    pub generator: Option<Generator>,
 }
 
 impl Clip {
@@ -102,6 +106,7 @@ impl Clip {
             freeze_frame: None,
             group_id: None,
             source: ClipSource::Media,
+            generator: None,
         }
     }
 

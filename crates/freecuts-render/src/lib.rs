@@ -10,8 +10,8 @@
 
 pub mod sequence;
 
-use freecuts_core::Timeline;
 use freecuts_core::time::Frame;
+use freecuts_core::{Generator, Timeline};
 use std::fmt;
 use std::io::Write;
 use std::path::Path;
@@ -69,10 +69,19 @@ impl From<std::io::Error> for RenderError {
 
 /// One contiguous span of the flattened video timeline.
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// A clip span collected before gap-filling.
+struct Span {
+    start: Frame,
+    end: Frame,
+    color: (u8, u8, u8),
+    generator: Option<Generator>,
+}
+
 struct Segment {
     start: Frame,
     frames: i64,
     color: (u8, u8, u8),
+    generator: Option<Generator>,
 }
 
 /// Deterministic palette pick: hash the clip name, index a fixed palette.
@@ -101,19 +110,24 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
     if duration.as_i64() == 0 {
         return Err(RenderError::EmptyTimeline);
     }
-    let mut spans: Vec<(Frame, Frame, (u8, u8, u8))> = Vec::new();
+    let mut spans: Vec<Span> = Vec::new();
     for track in &timeline.tracks {
         if !matches!(track.kind, freecuts_core::TrackKind::Video) || track.hidden {
             continue;
         }
         for clip in &track.clips {
-            spans.push((clip.start, clip.end(), clip_color(&clip.name)));
+            spans.push(Span {
+                start: clip.start,
+                end: clip.end(),
+                color: clip_color(&clip.name),
+                generator: clip.generator,
+            });
         }
     }
-    spans.sort_by_key(|(start, end, _)| (*start, *end));
+    spans.sort_by_key(|s| (s.start, s.end));
     let mut out = Vec::new();
     let mut cursor = Frame::ZERO;
-    for (start, end, color) in spans {
+    for Span { start, end, color, generator } in spans {
         if start < cursor {
             return Err(RenderError::OverlappingClips { at: start });
         }
@@ -122,28 +136,58 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                 start: cursor,
                 frames: (start - cursor).as_i64(),
                 color: (0, 0, 0),
+                generator: None,
             });
         }
-        out.push(Segment { start, frames: (end - start).as_i64(), color });
+        out.push(Segment { start, frames: (end - start).as_i64(), color, generator });
         cursor = end;
     }
     if cursor < duration {
-        out.push(Segment { start: cursor, frames: (duration - cursor).as_i64(), color: (0, 0, 0) });
+        out.push(Segment {
+            start: cursor,
+            frames: (duration - cursor).as_i64(),
+            color: (0, 0, 0),
+            generator: None,
+        });
     }
     Ok(out)
 }
 
 /// Builds the `-filter_complex` graph: one frame-exact color source per segment,
 /// spliced with concat.
+fn source_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
+    let d = seg.frames + 1; // one extra frame, trimmed exactly below
+    match seg.generator {
+        Some(Generator::Solid { r, g, b }) => {
+            format!("color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:r={fps}:d={d}")
+        }
+        Some(Generator::Bars) => format!("smptebars=s={width}x{height}:r={fps}:d={d}"),
+        Some(Generator::Gradient { from, to, angle_deg }) => {
+            let (r0, g0, b0) = from;
+            let (r1, g1, b1) = to;
+            // gradients rotates over time by default; speed=0 freezes it.
+            // angle is applied by rotating the plane later; for now the
+            // orientation is exposed through the source's own gradient axis.
+            let _ = angle_deg;
+            format!(
+                "gradients=s={width}x{height}:r={fps}:d={d}:c0=0x{r0:02x}{g0:02x}{b0:02x}:c1=0x{r1:02x}{g1:02x}{b1:02x}:speed=0"
+            )
+        }
+        Some(Generator::Noise { seed, strength }) => format!(
+            "nullsrc=s={width}x{height}:r={fps}:d={d},format=gray,geq=lum='128+(mod(X*7919+Y*104729+N*15485863+{seed}*2654435761,256)-128)*{strength}/100',format=yuv420p"
+        ),
+        None => {
+            let (r, g, b) = seg.color;
+            format!("color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:r={fps}:d={d}")
+        }
+    }
+}
+
 fn filter_graph(segments: &[Segment], fps: &str, width: u32, height: u32) -> String {
     let mut parts = Vec::with_capacity(segments.len() + 1);
     for (i, seg) in segments.iter().enumerate() {
-        let (r, g, b) = seg.color;
-        parts.push(format!(
-            "color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:r={fps}:d={},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]",
-            seg.frames + 1,
-            seg.frames
-        ));
+        let source = source_expr(seg, fps, width, height);
+        parts.push(format!("{source},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]", seg.frames));
     }
     let labels: String = (0..segments.len()).map(|i| format!("[v{i}]")).collect();
     parts.push(format!("{}concat=n={}:v=1:a=0[out]", labels, segments.len()));
@@ -285,7 +329,12 @@ pub fn render_timeline_range(
             let s1 = s0 + s.frames;
             let r0 = range.start.as_i64().max(s0);
             let r1 = range.end.as_i64().min(s1);
-            (r1 > r0).then_some(Segment { start: Frame(r0), frames: r1 - r0, color: s.color })
+            (r1 > r0).then_some(Segment {
+                start: Frame(r0),
+                frames: r1 - r0,
+                color: s.color,
+                generator: s.generator,
+            })
         })
         .collect();
     if clipped.is_empty() {
@@ -508,6 +557,72 @@ mod tests {
         render_timeline(&tl, &out, &RenderSettings::default()).unwrap();
         let chapters = probe_chapters(&out).unwrap();
         assert_eq!(chapters, vec!["Intro".to_string(), "Main".to_string()]);
+        let _ = std::fs::remove_file(&out);
+    }
+    fn generator_timeline(generator: Generator, frames: i64) -> Timeline {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "gen", Frame(0), Frame(frames))), &mut tl)
+            .unwrap();
+        tl.track_mut(track).unwrap().clips[0].generator = Some(generator);
+        tl
+    }
+
+    #[test]
+    fn generator_bars_differs_from_solid() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let bars = tmp_out("freecuts-gen-bars");
+        let solid = tmp_out("freecuts-gen-solid");
+        let settings = RenderSettings::default();
+        render_timeline(&generator_timeline(Generator::Bars, 15), &bars, &settings).unwrap();
+        render_timeline(&generator_timeline(Generator::solid(255, 0, 0), 15), &solid, &settings)
+            .unwrap();
+        assert_ne!(decoded_frames_hash(&bars).unwrap(), decoded_frames_hash(&solid).unwrap());
+        assert_eq!(probe_frames(&bars).unwrap(), 15);
+        let _ = std::fs::remove_file(&bars);
+        let _ = std::fs::remove_file(&solid);
+    }
+
+    #[test]
+    fn generator_noise_is_seeded() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let a = tmp_out("freecuts-gen-noise-a");
+        let b = tmp_out("freecuts-gen-noise-b");
+        let c = tmp_out("freecuts-gen-noise-c");
+        let settings = RenderSettings::default();
+        let g = Generator::Noise { seed: 7, strength: 80 };
+        render_timeline(&generator_timeline(g, 10), &a, &settings).unwrap();
+        render_timeline(&generator_timeline(g, 10), &b, &settings).unwrap();
+        render_timeline(
+            &generator_timeline(Generator::Noise { seed: 8, strength: 80 }, 10),
+            &c,
+            &settings,
+        )
+        .unwrap();
+        assert_eq!(decoded_frames_hash(&a).unwrap(), decoded_frames_hash(&b).unwrap());
+        assert_ne!(decoded_frames_hash(&a).unwrap(), decoded_frames_hash(&c).unwrap());
+        let _ = std::fs::remove_file(&a);
+        let _ = std::fs::remove_file(&b);
+        let _ = std::fs::remove_file(&c);
+    }
+
+    #[test]
+    fn generator_gradient_renders_exact_frames() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let out = tmp_out("freecuts-gen-gradient");
+        let g = Generator::Gradient { from: (0, 0, 0), to: (255, 255, 255), angle_deg: 0 };
+        render_timeline(&generator_timeline(g, 12), &out, &RenderSettings::default()).unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 12);
         let _ = std::fs::remove_file(&out);
     }
 }
