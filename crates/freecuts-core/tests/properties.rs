@@ -12,7 +12,10 @@ use freecuts_core::commands::{
     AddMarkerCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveMarkerCmd, RippleDeleteCmd,
     SplitClipCmd, TrimClipCmd,
 };
-use freecuts_core::editing::{RippleEdge, RippleTrimCmd};
+use freecuts_core::editing::{
+    GroupClipsCmd, NudgeClipCmd, OverwriteClipCmd, RippleEdge, RippleTrimCmd, SetClipReverseCmd,
+    SetClipSpeedCmd, SetFreezeFrameCmd,
+};
 use freecuts_core::model::{Timeline, TrackKind};
 use freecuts_core::time::Fps;
 use proptest::prelude::*;
@@ -27,6 +30,12 @@ enum Op {
     Ripple { track: usize, idx: usize, edge: bool, delta: i64 },
     RippleDelete { track: usize, idx: usize },
     Marker { frame: i64, remove: bool },
+    Overwrite { track: usize, name: u8, start: i64, dur: i64 },
+    Speed { track: usize, idx: usize, speed_milli: u32 },
+    Nudge { track: usize, idx: usize, delta: i64 },
+    Reverse { track: usize, idx: usize, on: bool },
+    Freeze { track: usize, idx: usize, frame: i64 },
+    Group { track: usize },
 }
 
 fn op_strategy() -> impl Strategy<Value = Op> {
@@ -50,6 +59,26 @@ fn op_strategy() -> impl Strategy<Value = Op> {
             .prop_map(|(track, idx, edge, delta)| Op::Ripple { track, idx, edge, delta }),
         (0usize..2, 0usize..4).prop_map(|(track, idx)| Op::RippleDelete { track, idx }),
         (-5i64..60, any::<bool>()).prop_map(|(frame, remove)| Op::Marker { frame, remove }),
+        (0usize..2, any::<u8>(), -5i64..80, 1i64..30)
+            .prop_map(|(track, name, start, dur)| Op::Overwrite { track, name, start, dur }),
+        (0usize..2, 0usize..4, prop_oneof![Just(500u32), Just(1000), Just(2000), Just(100)])
+            .prop_map(|(track, idx, speed_milli)| Op::Speed { track, idx, speed_milli }),
+        (0usize..2, 0usize..4, -15i64..15).prop_map(|(track, idx, delta)| Op::Nudge {
+            track,
+            idx,
+            delta
+        }),
+        (0usize..2, 0usize..4, any::<bool>()).prop_map(|(track, idx, on)| Op::Reverse {
+            track,
+            idx,
+            on
+        }),
+        (0usize..2, 0usize..4, 0i64..60).prop_map(|(track, idx, frame)| Op::Freeze {
+            track,
+            idx,
+            frame
+        }),
+        (0usize..2).prop_map(|track| Op::Group { track }),
     ]
 }
 
@@ -102,6 +131,35 @@ fn apply(op: Op, history: &mut History, tl: &mut Timeline) -> bool {
         }),
         Op::RippleDelete { track, idx } => clip_id(track, idx)
             .map(|id| Box::new(RippleDeleteCmd::new(track_id(track), id)) as Box<dyn Command>),
+        Op::Overwrite { track, name, start, dur } => Some(Box::new(OverwriteClipCmd::new(
+            track_id(track),
+            format!("o{name}"),
+            freecuts_core::Frame(start.max(0)),
+            freecuts_core::Frame(dur.max(1)),
+        ))),
+        Op::Speed { track, idx, speed_milli } => clip_id(track, idx).map(|id| {
+            Box::new(SetClipSpeedCmd::new(track_id(track), id, speed_milli)) as Box<dyn Command>
+        }),
+        Op::Nudge { track, idx, delta } => clip_id(track, idx)
+            .map(|id| Box::new(NudgeClipCmd::new(track_id(track), id, delta)) as Box<dyn Command>),
+        Op::Reverse { track, idx, on } => clip_id(track, idx).map(|id| {
+            Box::new(SetClipReverseCmd::new(track_id(track), id, on)) as Box<dyn Command>
+        }),
+        Op::Freeze { track, idx, frame } => clip_id(track, idx).map(|id| {
+            Box::new(SetFreezeFrameCmd::new(
+                track_id(track),
+                id,
+                Some(freecuts_core::Frame(frame.max(0))),
+            )) as Box<dyn Command>
+        }),
+        Op::Group { track } => {
+            let tid = track_id(track);
+            let pairs: Vec<(freecuts_core::TrackId, freecuts_core::ClipId)> = tl
+                .track(tid)
+                .map(|t| t.clips.iter().map(|c| (tid, c.id)).collect())
+                .unwrap_or_default();
+            if pairs.len() >= 2 { Some(Box::new(GroupClipsCmd::new(pairs))) } else { None }
+        }
         Op::Marker { frame, remove } => {
             if remove {
                 Some(Box::new(RemoveMarkerCmd::new(freecuts_core::Frame(frame.max(0)))))
