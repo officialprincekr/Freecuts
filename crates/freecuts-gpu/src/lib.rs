@@ -106,6 +106,8 @@ pub enum MaskShape {
     Color = 3,
     /// Use the top layer's own alpha channel as the matte.
     Alpha = 4,
+    /// Arbitrary polygon (up to 16 points) with feathered edges.
+    Freeform = 5,
 }
 
 /// Normalized mask region (0..=1 in both axes) with feather and inversion.
@@ -119,15 +121,38 @@ pub struct Mask {
     /// Soft edge width in normalized units (0 = hard).
     pub feather: f32,
     pub invert: bool,
+    /// Polygon points for `Freeform`, normalized 0..=1.
+    pub poly: [[f32; 2]; 16],
+    pub poly_count: u32,
 }
 
 impl Mask {
     pub fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Self {
-        Mask { shape: MaskShape::Rect, x0, y0, x1, y1, feather: 0.0, invert: false }
+        Mask {
+            shape: MaskShape::Rect,
+            x0,
+            y0,
+            x1,
+            y1,
+            feather: 0.0,
+            invert: false,
+            poly: [[0.0; 2]; 16],
+            poly_count: 0,
+        }
     }
 
     pub fn ellipse(x0: f32, y0: f32, x1: f32, y1: f32) -> Self {
-        Mask { shape: MaskShape::Ellipse, x0, y0, x1, y1, feather: 0.0, invert: false }
+        Mask {
+            shape: MaskShape::Ellipse,
+            x0,
+            y0,
+            x1,
+            y1,
+            feather: 0.0,
+            invert: false,
+            poly: [[0.0; 2]; 16],
+            poly_count: 0,
+        }
     }
 
     pub fn luma(threshold: f32) -> Self {
@@ -139,6 +164,8 @@ impl Mask {
             y1: 1.0,
             feather: 0.0,
             invert: false,
+            poly: [[0.0; 2]; 16],
+            poly_count: 0,
         }
     }
 
@@ -151,6 +178,27 @@ impl Mask {
             y1: tolerance,
             feather: 0.0,
             invert: false,
+            poly: [[0.0; 2]; 16],
+            poly_count: 0,
+        }
+    }
+
+    pub fn freeform(points: &[[f32; 2]]) -> Self {
+        assert!(!points.is_empty() && points.len() <= 16, "freeform mask needs 1..=16 points");
+        let mut poly = [[0.0f32; 2]; 16];
+        for (i, p) in points.iter().enumerate() {
+            poly[i] = *p;
+        }
+        Mask {
+            shape: MaskShape::Freeform,
+            x0: 0.0,
+            y0: 0.0,
+            x1: 1.0,
+            y1: 1.0,
+            feather: 0.0,
+            invert: false,
+            poly,
+            poly_count: points.len() as u32,
         }
     }
 
@@ -250,6 +298,9 @@ struct Params {
     opacity: f32,
     texel: [f32; 2],
     _pad1: [u32; 2],
+    poly: [[f32; 4]; 16],
+    poly_count: u32,
+    _pad_poly: [u32; 3],
 }
 
 const SHADER: &str = r#"
@@ -266,6 +317,11 @@ struct Params {
     opacity: f32,
     texel: vec2<f32>,
     _pad1: vec2<u32>,
+    poly: array<vec4<f32>, 16>,
+    poly_count: u32,
+    _pad_polya: u32,
+    _pad_polyb: u32,
+    _pad_polyc: u32,
 };
 @group(0) @binding(0) var<uniform> p: Params;
 @group(0) @binding(1) var top_tex: texture_2d<f32>;
@@ -471,6 +527,33 @@ fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
     return o;
 }
 
+fn seg_dist(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let ab = b - a;
+    let len2 = max(dot(ab, ab), 1e-9);
+    let t = clamp(dot(p - a, ab) / len2, 0.0, 1.0);
+    return distance(p, a + ab * t);
+}
+
+fn polygon_coverage(uv: vec2<f32>, f: f32) -> f32 {
+    let n = p.poly_count;
+    if n < 3u {
+        return 0.0;
+    }
+    var inside = false;
+    var min_d = 1e9;
+    for (var i = 0u; i < n; i++) {
+        let a = p.poly[i].xy;
+        let b = p.poly[(i + 1u) % n].xy;
+        if ((a.y > uv.y) != (b.y > uv.y))
+            && (uv.x < (b.x - a.x) * (uv.y - a.y) / (b.y - a.y) + a.x) {
+            inside = !inside;
+        }
+        min_d = min(min_d, seg_dist(uv, a, b));
+    }
+    let signed = select(-min_d, min_d, inside);
+    return smoothstep(-f, f, signed);
+}
+
 fn mask_coverage(uv: vec2<f32>, t4: vec4<f32>) -> f32 {
     let rect_min = p.mask_rect.xy;
     let rect_max = p.mask_rect.zw;
@@ -492,6 +575,8 @@ fn mask_coverage(uv: vec2<f32>, t4: vec4<f32>) -> f32 {
         cover = 1.0 - smoothstep(tol - f, tol + f, d);
     } else if p.mask_kind == 4u {
         cover = t4.a;
+    } else if p.mask_kind == 5u {
+        cover = polygon_coverage(uv, f);
     } else {
         let inside = vec2<f32>(min(uv.x - rect_min.x, rect_max.x - uv.x),
                               min(uv.y - rect_min.y, rect_max.y - uv.y));
@@ -664,6 +749,8 @@ impl GpuContext {
             y1: 1.0,
             feather: 0.0,
             invert: false,
+            poly: [[0.0; 2]; 16],
+            poly_count: 0,
         });
         let params = Params {
             bottom: [bottom.r, bottom.g, bottom.b, bottom.a],
@@ -678,6 +765,16 @@ impl GpuContext {
             opacity: opacity.clamp(0.0, 1.0),
             texel: [1.0 / width as f32, 1.0 / height as f32],
             _pad1: [0; 2],
+            poly: {
+                let mut poly = [[0.0f32; 4]; 16];
+                for (i, point) in m.poly.iter().enumerate() {
+                    poly[i][0] = point[0];
+                    poly[i][1] = point[1];
+                }
+                poly
+            },
+            poly_count: m.poly_count,
+            _pad_poly: [0; 3],
         };
         let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("params"),
@@ -1740,6 +1837,8 @@ mod tests {
                     y1: 1.0,
                     feather: 0.0,
                     invert: false,
+                    poly: [[0.0; 2]; 16],
+                    poly_count: 0,
                 }),
                 ..Default::default()
             },
@@ -1783,6 +1882,66 @@ mod tests {
             assert_eq!(BlendMode::from_u32(v), m);
         }
     }
+
+    #[test]
+    fn freeform_polygon_mask_covers_inside() {
+        let Some(g) = ctx() else { return };
+        // Square from 0.25 to 0.75
+        let mask = Mask::freeform(&[[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]);
+        let img = vec![[255u8, 255, 255, 255]; (W * H) as usize];
+        let out = g.composite_layer(
+            Rgba::new(1.0, 0.0, 0.0, 1.0),
+            &img,
+            LayerOptions { mask: Some(mask), ..Default::default() },
+            W,
+            H,
+        );
+        assert_pixel(px(&out, 8, 8), [1.0, 1.0, 1.0, 1.0]); // center: white top
+        assert_pixel(px(&out, 0, 0), [1.0, 0.0, 0.0, 1.0]); // corner: red bottom
+    }
+
+    #[test]
+    fn freeform_concave_notch_is_outside() {
+        let Some(g) = ctx() else { return };
+        // U shape: notch at the top middle.
+        let mask = Mask::freeform(&[
+            [0.1, 0.1],
+            [0.4, 0.1],
+            [0.4, 0.5],
+            [0.6, 0.5],
+            [0.6, 0.1],
+            [0.9, 0.1],
+            [0.9, 0.9],
+            [0.1, 0.9],
+        ]);
+        let img = vec![[255u8, 255, 255, 255]; (W * H) as usize];
+        let out = g.composite_layer(
+            Rgba::new(1.0, 0.0, 0.0, 1.0),
+            &img,
+            LayerOptions { mask: Some(mask), ..Default::default() },
+            W,
+            H,
+        );
+        assert_pixel(px(&out, 8, 12), [1.0, 1.0, 1.0, 1.0]); // inside the U's base
+        assert_pixel(px(&out, 8, 4), [1.0, 0.0, 0.0, 1.0]); // inside the notch: outside
+    }
+
+    #[test]
+    fn inverted_freeform_flips() {
+        let Some(g) = ctx() else { return };
+        let mask =
+            Mask::freeform(&[[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]).inverted();
+        let img = vec![[255u8, 255, 255, 255]; (W * H) as usize];
+        let out = g.composite_layer(
+            Rgba::new(1.0, 0.0, 0.0, 1.0),
+            &img,
+            LayerOptions { mask: Some(mask), ..Default::default() },
+            W,
+            H,
+        );
+        assert_pixel(px(&out, 8, 8), [1.0, 0.0, 0.0, 1.0]);
+        assert_pixel(px(&out, 0, 0), [1.0, 1.0, 1.0, 1.0]);
+    }
 }
 
 #[cfg(test)]
@@ -1791,12 +1950,19 @@ mod shader_validation {
 
     #[test]
     fn shader_is_valid_wgsl() {
-        match naga::front::wgsl::parse_str(SHADER) {
-            Ok(_) => {}
+        let module = match naga::front::wgsl::parse_str(SHADER) {
+            Ok(m) => m,
             Err(e) => {
                 let msg = e.emit_to_string(SHADER);
                 panic!("WGSL parse error:\n{msg}");
             }
+        };
+        let mut validator = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        );
+        if let Err(e) = validator.validate(&module) {
+            panic!("WGSL validation error:\n{e}");
         }
     }
 }
