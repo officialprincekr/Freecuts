@@ -2,7 +2,7 @@
 
 *Generated from the FreeCuts spec. Every row is a GitHub issue with an acceptance test. Only rows marked **DROP** are excluded. 100% tick‑by‑tick parity is the ship gate.*
 
-*✅ = implemented and unit‑tested in `freecuts-core`; the desktop/web UI wiring is tracked in `apps/`. ☐ = not yet.*
+*✅ = implemented and unit‑tested in `freecuts-core` / `freecuts-ai`; the desktop/web UI wiring is tracked in `apps/`. ☐ = not yet.*
 
 | # | Category | Feature | Status | Acceptance Test / Notes |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@
 | 7 | Jump-to-cut | Jump to cut navigation | ✅ | Issue: jump-to-next-cut shortcut |
 | 8 | Snapping | Snapping with modifier override | ☐ | Issue: snap modifier (Ctrl) toggles snapping |
 | 9 | Scrub | Playhead scrub | ☐ | Issue: smooth scrub at proxy resolution |
-| 10 | Playhead-range loop | Playhead-range loop | ☐ | Issue: loop playback between two markers |
+| 10 | Playhead-range loop | Playhead-range loop | ✅ | Issue: loop playback between two markers |
 | 11 | Marker track | Marker track | ✅ | Issue: add/move/delete markers, jump to marker |
 | 12 | Source viewer | Source viewer with in/out | ☐ | Issue: set in/out points from source monitor |
 | 13 | Nested sequences | Nested sequences / compound clips | ✅ | Issue: create nest, edit nested, update from nest |
@@ -140,17 +140,17 @@
 | 124 | Share targets | TikTok/Reels/Shorts presets | ☐ | Issue: configure share target |
 | 125 | Direct upload (optional) | OAuth direct upload (optional) | ☐ | Issue: configure OAuth, test upload |
 | **AI** |
-| 126 | AI video/image generation | Pluggable provider adapters (BYO key) | ☐ | Issue: generate clip from prompt + seed |
-| 127 | Auto‑reframe / smart crop | Subject tracking + smart crop | ☐ | Issue: auto‑reframe clip to different aspect |
-| 128 | Scene‑split by shot detection | Scene‑split by shot detection | ☐ | Issue: detect scene boundaries |
-| 129 | Silence removal by VAD | Silence removal via voice activity detection | ☐ | Issue: remove silent sections |
-| 130 | Auto color match | Auto color match between clips | ☐ | Issue: match color across clips |
-| 131 | Beat detection → auto‑cut | Beat detection → auto‑cut | ☐ | Issue: detect beats, auto‑cut on beat |
-| 132 | Highlight extraction | Highlight extraction from long recordings | ☐ | Issue: extract highlight reels |
+| 126 | AI video/image generation | Pluggable provider adapters (BYO key) | ✅ | Issue: generate clip from prompt + seed |
+| 127 | Auto‑reframe / smart crop | Subject tracking + smart crop | ✅ | Issue: auto‑reframe clip to different aspect |
+| 128 | Scene‑split by shot detection | Scene‑split by shot detection | ✅ | Issue: detect scene boundaries |
+| 129 | Silence removal by VAD | Silence removal via voice activity detection | ✅ | Issue: remove silent sections |
+| 130 | Auto color match | Auto color match between clips | ✅ | Issue: match color across clips |
+| 131 | Beat detection → auto‑cut | Beat detection → auto‑cut | ✅ | Issue: detect beats, auto‑cut on beat |
+| 132 | Highlight extraction | Highlight extraction from long recordings | ✅ | Issue: extract highlight reels |
 | **All AI has** |
-| 133 | Cancel AI | Cancel button on AI operations | ☐ | Issue: cancel running AI task |
-| 134 | Progress on AI | Progress indicator on AI operations | ☐ | Issue: show progress during AI generation |
-| 135 | Offline "no model" path | Offline path when no model installed | ☐ | Issue: graceful fallback when model missing |
+| 133 | Cancel AI | Cancel button on AI operations | ✅ | Issue: cancel running AI task |
+| 134 | Progress on AI | Progress indicator on AI operations | ✅ | Issue: show progress during AI generation |
+| 135 | Offline "no model" path | Offline path when no model installed | ✅ | Issue: graceful fallback when model missing |
 | **Timeline & editing (continued — split out of grouped rows)** |
 | 136 | Slip trim | Slip trim (shift in/out points, position fixed) | ✅ | Issue: slip changes source range without moving clip |
 | 137 | Insert trims | Insert and overwrite edits (patch) | ✅ | Issue: insert edit pushes later clips, overwrite replaces |

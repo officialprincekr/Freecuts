@@ -545,4 +545,25 @@ mod tests {
         assert_eq!(tl.loop_range(Frame(5)), None); // nothing before
         assert_eq!(tl.loop_range(Frame(90)), None); // nothing after
     }
+
+    #[test]
+    fn multitrack_all_kinds_and_over_ten_tracks() {
+        let mut tl = timeline();
+        let kinds = [
+            TrackKind::Video,
+            TrackKind::Audio,
+            TrackKind::Text,
+            TrackKind::Sticker,
+            TrackKind::Effect,
+        ];
+        for i in 0..12 {
+            let kind = kinds[i % kinds.len()];
+            tl.add_track(kind, format!("T{}", i + 1));
+        }
+        assert_eq!(tl.tracks.len(), 12);
+        for kind in kinds {
+            assert!(tl.tracks.iter().any(|t| t.kind == kind));
+        }
+        assert_eq!(tl.validate(), Ok(()));
+    }
 }

@@ -1,0 +1,293 @@
+//! Deterministic, pure-Rust local AI analysis ops (#127–#132).
+//! All timeline output positions use integer `Frame` counts.
+
+use crate::error::AiError;
+use crate::job::{CancelToken, Progress, ProgressFn};
+use freecuts_core::Frame;
+use serde::{Deserialize, Serialize};
+
+/// Scored highlight interval extracted from a long recording (#132).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Highlight {
+    pub start: Frame,
+    pub end: Frame,
+    pub score: i64,
+}
+
+/// Picks up to `top_k` non-overlapping windows of `window_frames` with highest
+/// summed energy. Deterministic ordering by score desc, then start asc.
+pub fn extract_highlights(
+    frame_energy: &[u32],
+    window_frames: usize,
+    top_k: usize,
+    cancel: &CancelToken,
+    mut on_progress: Option<ProgressFn<'_>>,
+) -> Result<Vec<Highlight>, AiError> {
+    if window_frames == 0 {
+        return Err(AiError::InvalidInput { msg: "window_frames must be > 0".into() });
+    }
+    if top_k == 0 || frame_energy.len() < window_frames {
+        return Ok(Vec::new());
+    }
+    let count = frame_energy.len() - window_frames + 1;
+    let mut sum: i64 = frame_energy[..window_frames].iter().map(|&v| v as i64).sum();
+    let mut candidates = Vec::with_capacity(count);
+    for i in 0..count {
+        cancel.check("extract_highlights")?;
+        if i > 0 {
+            sum = sum - frame_energy[i - 1] as i64 + frame_energy[i + window_frames - 1] as i64;
+        }
+        candidates.push(Highlight {
+            start: Frame(i as i64),
+            end: Frame((i + window_frames) as i64),
+            score: sum,
+        });
+        if let Some(cb) = on_progress.as_deref_mut()
+            && (i + 1 == count || i % 64 == 0)
+        {
+            cb(&Progress::new("extract_highlights", i + 1, count));
+        }
+    }
+    candidates.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.start.cmp(&b.start)));
+    let mut chosen: Vec<Highlight> = Vec::with_capacity(top_k);
+    for h in candidates {
+        if chosen.len() >= top_k {
+            break;
+        }
+        if chosen.iter().all(|c| c.end <= h.start || h.end <= c.start) {
+            chosen.push(h);
+        }
+    }
+    chosen.sort_by_key(|h| h.start);
+    Ok(chosen)
+}
+
+/// Detects beat frames using positive energy onset spikes above `threshold`
+/// with a minimum spacing of `min_gap_frames` (#131).
+pub fn detect_beats(
+    frame_energy: &[u32],
+    threshold: u32,
+    min_gap_frames: usize,
+    cancel: &CancelToken,
+    mut on_progress: Option<ProgressFn<'_>>,
+) -> Result<Vec<Frame>, AiError> {
+    let mut beats = Vec::new();
+    let mut last_beat: Option<usize> = None;
+    let total = frame_energy.len();
+    for i in 1..total {
+        cancel.check("detect_beats")?;
+        let delta = frame_energy[i].saturating_sub(frame_energy[i - 1]);
+        let spaced = last_beat.is_none_or(|prev| i - prev >= min_gap_frames);
+        if delta >= threshold && spaced {
+            beats.push(Frame(i as i64));
+            last_beat = Some(i);
+        }
+        if let Some(cb) = on_progress.as_deref_mut()
+            && (i + 1 == total || i % 64 == 0)
+        {
+            cb(&Progress::new("detect_beats", i + 1, total));
+        }
+    }
+    Ok(beats)
+}
+
+/// Per-channel RGB summary statistics for auto color matching (#130).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColorStats {
+    pub mean: [f32; 3],
+    pub std_dev: [f32; 3],
+}
+
+/// Affine per-channel match transform: `out = (in - src_mean) * gain + offset`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColorMatchParams {
+    pub gain: [f32; 3],
+    pub offset: [f32; 3],
+}
+
+/// Computes deterministic per-channel gain/offset to match `source` to `reference`.
+pub fn compute_color_match(
+    source: ColorStats,
+    reference: ColorStats,
+) -> Result<ColorMatchParams, AiError> {
+    let mut gain = [1.0f32; 3];
+    let mut offset = [0.0f32; 3];
+    for c in 0..3 {
+        if !source.mean[c].is_finite()
+            || !reference.mean[c].is_finite()
+            || !source.std_dev[c].is_finite()
+            || !reference.std_dev[c].is_finite()
+            || source.std_dev[c] < 0.0
+            || reference.std_dev[c] < 0.0
+        {
+            return Err(AiError::InvalidInput {
+                msg: "color stats must be finite with non-negative std_dev".into(),
+            });
+        }
+        let g = if source.std_dev[c] > 1e-6 {
+            (reference.std_dev[c] / source.std_dev[c]).clamp(0.1, 10.0)
+        } else {
+            1.0
+        };
+        gain[c] = g;
+        offset[c] = reference.mean[c] - source.mean[c] * g;
+    }
+    Ok(ColorMatchParams { gain, offset })
+}
+
+/// Detects silent frame intervals `[start, end)` where energy < `threshold`
+/// for at least `min_silence_frames` consecutive frames (#129).
+pub fn detect_silence(
+    frame_energy: &[u32],
+    threshold: u32,
+    min_silence_frames: usize,
+    cancel: &CancelToken,
+    mut on_progress: Option<ProgressFn<'_>>,
+) -> Result<Vec<(Frame, Frame)>, AiError> {
+    if min_silence_frames == 0 {
+        return Err(AiError::InvalidInput { msg: "min_silence_frames must be > 0".into() });
+    }
+    let mut ranges = Vec::new();
+    let mut run_start: Option<usize> = None;
+    let total = frame_energy.len();
+    for (i, &energy) in frame_energy.iter().enumerate() {
+        cancel.check("detect_silence")?;
+        if energy < threshold {
+            run_start.get_or_insert(i);
+        } else if let Some(s) = run_start.take()
+            && i - s >= min_silence_frames
+        {
+            ranges.push((Frame(s as i64), Frame(i as i64)));
+        }
+        if let Some(cb) = on_progress.as_deref_mut()
+            && (i + 1 == total || i % 64 == 0)
+        {
+            cb(&Progress::new("detect_silence", i + 1, total));
+        }
+    }
+    if let Some(s) = run_start
+        && total - s >= min_silence_frames
+    {
+        ranges.push((Frame(s as i64), Frame(total as i64)));
+    }
+    Ok(ranges)
+}
+
+/// Detects shot boundaries where frame-to-frame difference >= `threshold` (#128).
+pub fn detect_scene_cuts(
+    frame_diffs: &[u32],
+    threshold: u32,
+    min_shot_frames: usize,
+    cancel: &CancelToken,
+    mut on_progress: Option<ProgressFn<'_>>,
+) -> Result<Vec<Frame>, AiError> {
+    let mut cuts = Vec::new();
+    let mut last_cut = 0usize;
+    let total = frame_diffs.len();
+    for (i, &diff) in frame_diffs.iter().enumerate() {
+        cancel.check("detect_scene_cuts")?;
+        if i > 0 && diff >= threshold && i - last_cut >= min_shot_frames {
+            cuts.push(Frame(i as i64));
+            last_cut = i;
+        }
+        if let Some(cb) = on_progress.as_deref_mut()
+            && (i + 1 == total || i % 64 == 0)
+        {
+            cb(&Progress::new("detect_scene_cuts", i + 1, total));
+        }
+    }
+    Ok(cuts)
+}
+
+/// Integer pixel crop rectangle for smart crop / auto-reframe (#127).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CropRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Tracks a sequence of subject centers `(cx, cy)` and emits clamped crop rects
+/// of size `(crop_w, crop_h)` within `(src_w, src_h)`.
+pub fn track_subject_crop(
+    src_w: u32,
+    src_h: u32,
+    crop_w: u32,
+    crop_h: u32,
+    centers: &[(u32, u32)],
+    cancel: &CancelToken,
+) -> Result<Vec<CropRect>, AiError> {
+    if crop_w == 0 || crop_h == 0 || crop_w > src_w || crop_h > src_h {
+        return Err(AiError::InvalidInput {
+            msg: "crop dimensions must be positive and fit inside source frame".into(),
+        });
+    }
+    let max_x = src_w - crop_w;
+    let max_y = src_h - crop_h;
+    let mut out = Vec::with_capacity(centers.len());
+    for &(cx, cy) in centers {
+        cancel.check("track_subject_crop")?;
+        let x = cx.saturating_sub(crop_w / 2).min(max_x);
+        let y = cy.saturating_sub(crop_h / 2).min(max_y);
+        out.push(CropRect { x, y, width: crop_w, height: crop_h });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn highlights_beats_silence_cuts_crop_and_cancel() {
+        let cancel = CancelToken::new();
+        let mut updates = 0usize;
+        let energy = [1, 1, 1, 10, 12, 11, 2, 1, 1, 1, 20, 22, 19, 1];
+        let mut cb = |p: &Progress| {
+            assert!(p.percent() <= 100);
+            updates += 1;
+        };
+
+        let hl = extract_highlights(&energy, 3, 2, &cancel, Some(&mut cb)).unwrap();
+        assert_eq!(hl.len(), 2);
+        assert_eq!(hl[0].start, Frame(3));
+        assert_eq!(hl[1].start, Frame(10));
+        assert!(updates > 0);
+
+        let beats = detect_beats(&energy, 8, 3, &cancel, None).unwrap();
+        assert_eq!(beats, vec![Frame(3), Frame(10)]);
+
+        let silence = detect_silence(&energy, 3, 3, &cancel, None).unwrap();
+        assert_eq!(silence, vec![(Frame(0), Frame(3)), (Frame(6), Frame(10))]);
+
+        let diffs = [0, 5, 60, 2, 3, 80, 1];
+        let cuts = detect_scene_cuts(&diffs, 50, 2, &cancel, None).unwrap();
+        assert_eq!(cuts, vec![Frame(2), Frame(5)]);
+
+        let crops =
+            track_subject_crop(1920, 1080, 608, 1080, &[(0, 540), (1920, 540)], &cancel).unwrap();
+        assert_eq!(crops[0].x, 0);
+        assert_eq!(crops[1].x, 1920 - 608);
+
+        let cancelled = CancelToken::new();
+        cancelled.cancel();
+        assert!(matches!(
+            extract_highlights(&energy, 3, 1, &cancelled, None),
+            Err(AiError::Cancelled { .. })
+        ));
+    }
+
+    #[test]
+    fn color_match_matches_mean_and_rejects_bad_stats() {
+        let src = ColorStats { mean: [0.2, 0.3, 0.4], std_dev: [0.1, 0.2, 0.2] };
+        let dst = ColorStats { mean: [0.5, 0.5, 0.5], std_dev: [0.2, 0.2, 0.4] };
+        let p = compute_color_match(src, dst).unwrap();
+        for c in 0..3 {
+            let mapped = src.mean[c] * p.gain[c] + p.offset[c];
+            assert!((mapped - dst.mean[c]).abs() < 1e-5);
+        }
+        let bad = ColorStats { mean: [f32::NAN, 0.0, 0.0], std_dev: [0.1, 0.1, 0.1] };
+        assert!(matches!(compute_color_match(bad, dst), Err(AiError::InvalidInput { .. })));
+    }
+}

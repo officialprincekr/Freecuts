@@ -60,6 +60,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "freecuts-ai"
+version = "0.2.0"
+dependencies = [
+ "freecuts-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "freecuts-cli"
 version = "0.2.0"
 dependencies = [
