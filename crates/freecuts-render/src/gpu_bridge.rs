@@ -52,6 +52,42 @@ pub fn composite_frame(
     gpu.composite(Rgba::BLACK, bottom, BlendMode::Normal, None, width, height)
 }
 
+/// Renders one composited frame to a PNG: the headless form of the preview
+/// monitor. The interactive surface is app-level (apps/desktop), but the frame
+/// itself comes from exactly the same GPU path as export.
+pub fn render_preview_png(
+    gpu: &GpuContext,
+    timeline: &Timeline,
+    frame: Frame,
+    width: u32,
+    height: u32,
+    out_path: &std::path::Path,
+) -> Result<(), RenderError> {
+    let pixels = composite_frame(gpu, timeline, frame, width, height);
+    // PPM is trivial to write; FFmpeg converts it to PNG.
+    let ppm_path = out_path.with_extension("ppm");
+    let mut ppm = Vec::with_capacity(15 + (width * height * 3) as usize);
+    ppm.extend_from_slice(format!("P6\n{width} {height}\n255\n").as_bytes());
+    for px in &pixels {
+        ppm.extend_from_slice(&px[..3]);
+    }
+    std::fs::write(&ppm_path, ppm)?;
+    let output = Command::new("ffmpeg")
+        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+        .arg(&ppm_path)
+        .args(["-frames:v", "1"])
+        .arg(out_path)
+        .output()?;
+    let _ = std::fs::remove_file(&ppm_path);
+    if !output.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Renders a timeline by compositing each frame on the GPU and encoding the raw
 /// RGBA stream with FFmpeg. Frame count is exact.
 pub fn render_timeline_gpu(
@@ -235,5 +271,23 @@ mod tests {
         // Frame 5: halfway, the mask edge sits near the middle.
         let f5 = composite_at(Frame(5));
         assert!(f5[8 * 16 + 7][0] > 0, "mid-frame mask should cover x=7");
+    }
+    #[test]
+    fn preview_png_is_written_from_the_gpu_path() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let Some(g) = gpu() else { return };
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let v1 = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(v1, "shot", Frame(0), Frame(5))), &mut tl).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("freecuts-preview-{}.png", std::process::id()));
+        render_preview_png(&g, &tl, Frame(0), 64, 64, &path).unwrap();
+        let meta = std::fs::metadata(&path).unwrap();
+        assert!(meta.len() > 100, "png should have content, got {} bytes", meta.len());
+        let _ = std::fs::remove_file(&path);
     }
 }
