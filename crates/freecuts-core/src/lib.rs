@@ -12,6 +12,7 @@ pub mod audio;
 pub mod color;
 pub mod command;
 pub mod commands;
+pub mod compositing;
 pub mod compound;
 pub mod editing;
 pub mod error;
@@ -23,6 +24,7 @@ pub mod project;
 pub mod template;
 pub mod text;
 pub mod time;
+pub mod viewport;
 
 pub use arrange::{AlignClipsCmd, AlignTo, DistributeClipsCmd};
 pub use audio::{
@@ -38,6 +40,7 @@ pub use commands::{
     AddMarkerCmd, AddTrackCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveMarkerCmd,
     RemoveTrackCmd, RippleDeleteCmd, SetTrackLockCmd, SplitClipCmd, TrimClipCmd,
 };
+pub use compositing::{BlendMode, ChromaKey, CompositeState, Mask, MaskShape, despill_pixel};
 pub use compound::CompoundClipsCmd;
 pub use editing::{
     GroupClipsCmd, InsertEditCmd, NudgeClipCmd, OverwriteClipCmd, RippleEdge, RippleTrimCmd,
@@ -63,3 +66,7 @@ pub use text::{
     export_ass, export_srt, export_vtt, import_srt_or_vtt,
 };
 pub use time::{Fps, Frame, Rational, Timestamp};
+pub use viewport::{
+    AdjustmentLayer, ShuttleState, SourceViewerRange, SpeedRampPoint, TimelineViewport,
+    auto_bezier_tangents, eval_speed_ramp, snap_frame,
+};
