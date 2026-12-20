@@ -96,6 +96,8 @@ pub enum MaskShape {
     /// Mask by distance from a target color. `x0..x1` is the target RGB,
     /// `y1` the tolerance.
     Color = 3,
+    /// Use the top layer's own alpha channel as the matte.
+    Alpha = 4,
 }
 
 /// Normalized mask region (0..=1 in both axes) with feather and inversion.
@@ -152,6 +154,22 @@ impl Mask {
     pub fn inverted(mut self) -> Self {
         self.invert = true;
         self
+    }
+}
+
+/// Everything about one top layer: blending, mask, effect and opacity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerOptions {
+    pub mode: BlendMode,
+    pub mask: Option<Mask>,
+    pub effect: Effect,
+    /// 0..=1, multiplies mask coverage.
+    pub opacity: f32,
+}
+
+impl Default for LayerOptions {
+    fn default() -> Self {
+        LayerOptions { mode: BlendMode::Normal, mask: None, effect: Effect::None, opacity: 1.0 }
     }
 }
 
@@ -221,7 +239,7 @@ struct Params {
     feather: f32,
     amount: f32,
     seed: u32,
-    _pad0: u32,
+    opacity: f32,
     texel: [f32; 2],
     _pad1: [u32; 2],
 }
@@ -237,7 +255,7 @@ struct Params {
     feather: f32,
     amount: f32,
     seed: u32,
-    _pad0: u32,
+    opacity: f32,
     texel: vec2<f32>,
     _pad1: vec2<u32>,
 };
@@ -265,6 +283,10 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VertexOutput {
 
 fn sample_top(uv: vec2<f32>) -> vec3<f32> {
     return textureSampleLevel(top_tex, samp, uv, 0.0).rgb;
+}
+
+fn sample_top_rgba(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(top_tex, samp, uv, 0.0);
 }
 
 fn hash21(p: vec2<f32>, seed: u32) -> f32 {
@@ -441,7 +463,7 @@ fn set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
     return o;
 }
 
-fn mask_coverage(uv: vec2<f32>, t: vec3<f32>) -> f32 {
+fn mask_coverage(uv: vec2<f32>, t4: vec4<f32>) -> f32 {
     let rect_min = p.mask_rect.xy;
     let rect_max = p.mask_rect.zw;
     // smoothstep with equal edges is undefined; keep a minimum softness.
@@ -453,13 +475,15 @@ fn mask_coverage(uv: vec2<f32>, t: vec3<f32>) -> f32 {
         let d = length((uv - center) / radius);
         cover = smoothstep(1.0 + f, 1.0 - f, d);
     } else if p.mask_kind == 2u {
-        let l = lum(t);
+        let l = lum(t4.rgb);
         cover = smoothstep(p.mask_rect.x - f, p.mask_rect.x + f, l);
     } else if p.mask_kind == 3u {
         let target_rgb = p.mask_rect.xyz;
         let tol = max(p.mask_rect.w, 0.0001);
-        let d = distance(t, target_rgb);
+        let d = distance(t4.rgb, target_rgb);
         cover = 1.0 - smoothstep(tol - f, tol + f, d);
+    } else if p.mask_kind == 4u {
+        cover = t4.a;
     } else {
         let inside = vec2<f32>(min(uv.x - rect_min.x, rect_max.x - uv.x),
                               min(uv.y - rect_min.y, rect_max.y - uv.y));
@@ -476,6 +500,7 @@ fn mask_coverage(uv: vec2<f32>, t: vec3<f32>) -> f32 {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let b = p.bottom.rgb;
     let t = apply_effect(in.uv);
+    let t4 = vec4<f32>(t, sample_top_rgba(in.uv).a);
     var blended: vec3<f32>;
     switch p.mode {
         case 1u: { blended = b * t; }
@@ -525,7 +550,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         case 21u: { blended = select(vec3<f32>(0.0), vec3<f32>(1.0), b + t >= vec3<f32>(1.0)); }
         default: { blended = t; }
     }
-    let cover = mask_coverage(in.uv, t);
+    let cover = mask_coverage(in.uv, t4) * p.opacity;
     let out = mix(b, blended, cover);
     return vec4<f32>(out, 1.0);
 }
@@ -562,12 +587,11 @@ impl GpuContext {
         &self,
         bottom: Rgba,
         top_image: &[[u8; 4]],
-        mode: BlendMode,
-        mask: Option<Mask>,
-        effect: Effect,
+        opts: LayerOptions,
         width: u32,
         height: u32,
     ) -> Vec<[u8; 4]> {
+        let LayerOptions { mode, mask, effect, opacity } = opts;
         assert!(width > 0 && height > 0);
         assert_eq!(top_image.len(), (width * height) as usize);
         let bytes_per_row = width * 4;
@@ -639,7 +663,7 @@ impl GpuContext {
             feather: m.feather.max(0.0),
             amount: effect.amount(),
             seed: effect.seed(),
-            _pad0: 0,
+            opacity: opacity.clamp(0.0, 1.0),
             texel: [1.0 / width as f32, 1.0 / height as f32],
             _pad1: [0; 2],
         };
@@ -818,13 +842,30 @@ impl GpuContext {
             (top.a * 255.0).round() as u8,
         ];
         let image = vec![top_px; (width * height) as usize];
-        self.render(bottom, &image, mode, mask, Effect::None, width, height)
+        self.composite_layer(
+            bottom,
+            &image,
+            LayerOptions { mode, mask, ..Default::default() },
+            width,
+            height,
+        )
     }
 
     /// Composites a solid bottom layer with an image top layer, an optional
     /// mask, and an effect shader.
-    // The parameters mirror one GPU draw: layer, blend, mask, effect, geometry.
-    #[allow(clippy::too_many_arguments)]
+    /// Composites one configured layer over a solid bottom color.
+    pub fn composite_layer(
+        &self,
+        bottom: Rgba,
+        top_image: &[[u8; 4]],
+        opts: LayerOptions,
+        width: u32,
+        height: u32,
+    ) -> Vec<[u8; 4]> {
+        self.render(bottom, top_image, opts, width, height)
+    }
+
+    /// Convenience: layer with a blend mode, mask and effect at opacity 1.
     pub fn composite_image(
         &self,
         bottom: Rgba,
@@ -835,7 +876,13 @@ impl GpuContext {
         width: u32,
         height: u32,
     ) -> Vec<[u8; 4]> {
-        self.render(bottom, top_image, mode, mask, effect, width, height)
+        self.composite_layer(
+            bottom,
+            top_image,
+            LayerOptions { mode, mask, effect, opacity: 1.0 },
+            width,
+            height,
+        )
     }
 
     /// Convenience: composite one pixel (64x1 target, first pixel).
@@ -1626,6 +1673,68 @@ mod tests {
             H,
         );
         assert_eq!(out, plain);
+    }
+
+    #[test]
+    fn opacity_blends_toward_bottom() {
+        let Some(g) = ctx() else { return };
+        let img = vec![[255u8, 255, 255, 255]; (W * H) as usize];
+        let out = g.composite_layer(
+            Rgba::BLACK,
+            &img,
+            LayerOptions { opacity: 0.5, ..Default::default() },
+            W,
+            H,
+        );
+        // White at 50% over black is mid gray.
+        assert!((out[0][0] as i32 - 128).abs() <= 1, "got {:?}", out[0]);
+    }
+
+    #[test]
+    fn zero_opacity_shows_bottom() {
+        let Some(g) = ctx() else { return };
+        let img = vec![[255u8, 255, 255, 255]; (W * H) as usize];
+        let out = g.composite_layer(
+            Rgba::new(1.0, 0.0, 0.0, 1.0),
+            &img,
+            LayerOptions { opacity: 0.0, ..Default::default() },
+            W,
+            H,
+        );
+        assert_pixel(out[0], [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn alpha_matte_uses_top_alpha() {
+        let Some(g) = ctx() else { return };
+        let mut img = Vec::with_capacity((W * H) as usize);
+        for _y in 0..H {
+            for x in 0..W {
+                // Opaque white on the left, transparent on the right.
+                let a: u8 = if x < W / 2 { 255 } else { 0 };
+                img.push([255, 255, 255, a]);
+            }
+        }
+        let out = g.composite_layer(
+            Rgba::new(1.0, 0.0, 0.0, 1.0), // bottom: red
+            &img,
+            LayerOptions {
+                mask: Some(Mask {
+                    shape: MaskShape::Alpha,
+                    x0: 0.0,
+                    y0: 0.0,
+                    x1: 1.0,
+                    y1: 1.0,
+                    feather: 0.0,
+                    invert: false,
+                }),
+                ..Default::default()
+            },
+            W,
+            H,
+        );
+        assert_pixel(px(&out, 2, 8), [1.0, 1.0, 1.0, 1.0]); // opaque: white top
+        assert_pixel(px(&out, 13, 8), [1.0, 0.0, 0.0, 1.0]); // transparent: red bottom
     }
 }
 
