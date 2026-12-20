@@ -163,6 +163,9 @@ pub enum Effect {
     Grain { seed: u32, amount: f32 },
     Sharpen { amount: f32 },
     ChromaAberration { amount: f32 },
+    Glitch { amount: f32 },
+    Vhs { amount: f32 },
+    Ripple { amount: f32 },
 }
 
 impl Effect {
@@ -173,6 +176,9 @@ impl Effect {
             Effect::Grain { .. } => 2,
             Effect::Sharpen { .. } => 3,
             Effect::ChromaAberration { .. } => 4,
+            Effect::Glitch { .. } => 5,
+            Effect::Vhs { .. } => 6,
+            Effect::Ripple { .. } => 7,
         }
     }
 
@@ -183,6 +189,9 @@ impl Effect {
             Effect::Grain { amount, .. } => amount,
             Effect::Sharpen { amount } => amount,
             Effect::ChromaAberration { amount } => amount,
+            Effect::Glitch { amount } => amount,
+            Effect::Vhs { amount } => amount,
+            Effect::Ripple { amount } => amount,
         }
     }
 
@@ -282,6 +291,31 @@ fn apply_effect(uv: vec2<f32>) -> vec3<f32> {
             // Red samples toward the left, blue toward the right.
             let off = vec2<f32>(p.amount * p.texel.x * 8.0, 0.0);
             c = vec3<f32>(sample_top(uv - off).r, c.g, sample_top(uv + off).b);
+        }
+        case 5u: {
+            // Glitch: per-row horizontal displacement + RGB split.
+            let row = floor(uv.y * 24.0);
+            let shift = (hash21(vec2<f32>(row, 0.0), 1u) - 0.5) * 0.2 * p.amount;
+            let uv2 = vec2<f32>(clamp(uv.x + shift, 0.0, 1.0), uv.y);
+            let off = vec2<f32>(p.texel.x * 3.0 * p.amount, 0.0);
+            c = vec3<f32>(sample_top(uv2 + off).r, sample_top(uv2).g, sample_top(uv2 - off).b);
+        }
+        case 6u: {
+            // VHS: per-scanline jitter, chroma smear and scanlines.
+            let line = floor(uv.y * 240.0);
+            let jitter = (hash21(vec2<f32>(line, 1.0), 1u) - 0.5) * p.amount * 0.01;
+            let uv2 = vec2<f32>(clamp(uv.x + jitter, 0.0, 1.0), uv.y);
+            let chroma = vec2<f32>(p.texel.x * 4.0 * p.amount, 0.0);
+            let scan = 0.9 + 0.1 * sin(uv.y * 800.0);
+            c = vec3<f32>(sample_top(uv2 + chroma).r, sample_top(uv2).g, sample_top(uv2 - chroma).b) * scan;
+        }
+        case 7u: {
+            // Ripple: radial sinusoidal warp.
+            let d = uv - vec2<f32>(0.5);
+            let r = length(d);
+            let wave = sin(r * 60.0) * p.amount * 0.05;
+            let uv2 = clamp(uv + normalize(d + vec2<f32>(1e-6)) * wave, vec2<f32>(0.0), vec2<f32>(1.0));
+            c = sample_top(uv2);
         }
         default: {}
     }
@@ -1335,6 +1369,52 @@ mod tests {
         );
         assert!(px(&out, 2, 8)[0] > 20 && px(&out, 2, 8)[1] > 20); // dark half now shows top
         assert_pixel(px(&out, 13, 8), [1.0, 0.0, 0.0, 1.0]); // bright half now bottom
+    }
+    #[test]
+    fn glitch_vhs_ripple_are_deterministic_and_change_the_image() {
+        let Some(g) = ctx() else { return };
+        // Vertical stripes give the distortions something to move around.
+        let mut img = Vec::with_capacity((W * H) as usize);
+        for _y in 0..H {
+            for x in 0..W {
+                let v: u8 = if x % 2 == 0 { 40 } else { 220 };
+                img.push([v, v, v, 255]);
+            }
+        }
+        let plain =
+            g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, Effect::None, W, H);
+        for effect in [
+            Effect::Glitch { amount: 1.0 },
+            Effect::Vhs { amount: 1.0 },
+            Effect::Ripple { amount: 1.0 },
+        ] {
+            let a = g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, effect, W, H);
+            let b = g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, effect, W, H);
+            assert_eq!(a, b, "{effect:?} must be deterministic");
+            assert_ne!(a, plain, "{effect:?} must change the image");
+        }
+    }
+
+    #[test]
+    fn zero_amount_effects_are_identity() {
+        let Some(g) = ctx() else { return };
+        let mut img = Vec::with_capacity((W * H) as usize);
+        for _y in 0..H {
+            for x in 0..W {
+                let v: u8 = if x % 2 == 0 { 40 } else { 220 };
+                img.push([v, v, v, 255]);
+            }
+        }
+        let plain =
+            g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, Effect::None, W, H);
+        for effect in [
+            Effect::Glitch { amount: 0.0 },
+            Effect::Ripple { amount: 0.0 },
+            Effect::Sharpen { amount: 0.0 },
+        ] {
+            let out = g.composite_image(Rgba::BLACK, &img, BlendMode::Normal, None, effect, W, H);
+            assert_eq!(out, plain, "{effect:?} with amount 0 must be identity");
+        }
     }
 }
 
