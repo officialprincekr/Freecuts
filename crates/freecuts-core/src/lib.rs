@@ -8,6 +8,8 @@
 //! - validated edits: operations return typed [`DomainError`]s before touching state
 
 pub mod arrange;
+pub mod audio;
+pub mod color;
 pub mod command;
 pub mod commands;
 pub mod compound;
@@ -18,10 +20,19 @@ pub mod keyframe;
 pub mod model;
 pub mod paste;
 pub mod project;
+pub mod template;
 pub mod text;
 pub mod time;
 
 pub use arrange::{AlignClipsCmd, AlignTo, DistributeClipsCmd};
+pub use audio::{
+    AudioChannelStrip, AudioFades, Compressor, DeEsser, DuckingConfig, EqBand, HumRemoval, Limiter,
+    LoudnessTarget, NoiseGate, apply_peak_limiter, ducking_gain, waveform_peaks,
+};
+pub use color::{
+    ColorCurves, ColorGrade, ColorWheels, Hdr10Metadata, Histogram256, HslAdjust, Lut3d,
+    WhiteBalance, compute_histogram,
+};
 pub use command::{Command, History};
 pub use commands::{
     AddMarkerCmd, AddTrackCmd, InsertClipCmd, MoveClipCmd, RemoveClipCmd, RemoveMarkerCmd,
@@ -44,6 +55,9 @@ pub use model::{
     TrackId, TrackKind,
 };
 pub use project::{CURRENT_SCHEMA, Journal, Project};
+pub use template::{
+    GeneratorKind, MediaSlot, ProjectPreset, SafeZone, Template, Transition, TransitionKind,
+};
 pub use text::{
     CaptionCue, CaptionPreset, CaptionWord, GlyphSpan, RichText, SafeAreaGuide, TextEffects,
     export_ass, export_srt, export_vtt, import_srt_or_vtt,

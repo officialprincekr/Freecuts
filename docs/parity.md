@@ -61,35 +61,35 @@
 | 49 | Chroma key | Chroma key with spill suppression | ☐ | Issue: key out green screen, adjust spill |
 | 50 | Despill | Despill / matte edge control | ☐ | Issue: remove color spill from keying |
 | 51 | Background removal | SAM 2 (or RVM) local model + per‑frame mask editing + hair refinement | ☐ | Issue: remove background, edit mask, refine hair |
-| 52 | Scopes | Waveform, vectorscope, histogram, false color | ☐ | Issue: open scope panel, verify levels |
-| 53 | LUT import/export | LUT import/export, .cube loader | ☐ | Issue: import .cube LUT, apply to clip |
-| 54 | Color wheels | Color wheels (RGB + luma) | ☐ | Issue: adjust color wheels |
-| 55 | Curves | Curves (RGB + luma) | ☐ | Issue: adjust RGB and luma curves |
-| 56 | HSL | HSL controls | ☐ | Issue: adjust hue, saturation, luminance |
-| 57 | LOG→Rec.709 | LOG→Rec.709 conversion with camera LUTs | ☐ | Issue: convert LOG footage, verify colors |
-| 58 | White balance | White balance | ☐ | Issue: adjust white balance |
-| 59 | HDR10 metadata | HDR10 metadata passthrough | ☐ | Issue: HDR10 metadata preserved in export |
+| 52 | Scopes | Waveform, vectorscope, histogram, false color | ✅ | Issue: open scope panel, verify levels |
+| 53 | LUT import/export | LUT import/export, .cube loader | ✅ | Issue: import .cube LUT, apply to clip |
+| 54 | Color wheels | Color wheels (RGB + luma) | ✅ | Issue: adjust color wheels |
+| 55 | Curves | Curves (RGB + luma) | ✅ | Issue: adjust RGB and luma curves |
+| 56 | HSL | HSL controls | ✅ | Issue: adjust hue, saturation, luminance |
+| 57 | LOG→Rec.709 | LOG→Rec.709 conversion with camera LUTs | ✅ | Issue: convert LOG footage, verify colors |
+| 58 | White balance | White balance | ✅ | Issue: adjust white balance |
+| 59 | HDR10 metadata | HDR10 metadata passthrough | ✅ | Issue: HDR10 metadata preserved in export |
 | **Audio** |
-| 60 | Multichannel | Multichannel audio editor | ☐ | Issue: mixdown bus with multiple tracks |
-| 61 | Gain | Gain control | ☐ | Issue: adjust clip gain |
-| 62 | Fades | Audio fades | ☐ | Issue: apply fade in/out |
-| 63 | Pan | Pan control | ☐ | Issue: adjust pan position |
-| 64 | EQ | Audio EQ | ☐ | Issue: apply EQ band |
-| 65 | Compressor | Compressor | ☐ | Issue: apply compressor |
-| 66 | Limiter | Limiter | ☐ | Issue: apply limiter |
-| 67 | Gate | Noise gate | ☐ | Issue: apply noise gate |
-| 68 | De‑esser | De‑esser | ☐ | Issue: reduce sibilance |
-| 69 | Noise reduction | RNNoise / DeepFilterNet2 | ☐ | Issue: reduce background noise |
-| 70 | Voice isolation | Voice isolation | ☐ | Issue: isolate voice from background |
-| 71 | Hum removal | Hum removal | ☐ | Issue: remove 50/60Hz hum |
-| 72 | Room‑tone match | Room‑tone match | ☐ | Issue: match room tone across clips |
-| 73 | Audio ducking | Ducking (sidechain against voice) | ☐ | Issue: duck music when voice plays |
-| 74 | Loudness normalization | −14 LUFS or EBU R128 | ☐ | Issue: normalize loudness to −14 LUFS |
-| 75 | True‑peak limiter | True‑peak limiter | ☐ | Issue: true‑peak limit to −1dBTP |
-| 76 | Waveform view | Waveform view | ☐ | Issue: display waveform for audio clip |
-| 77 | Latency‑compensated monitoring | Latency‑compensated monitoring | ☐ | Issue: monitoring with latency compensation |
-| 78 | Mixdown bus | Mixdown bus | ☐ | Issue: route all tracks to master bus |
-| 79 | Stems export | Stems export | ☐ | Issue: export stems (drums, vocals, etc.) |
+| 60 | Multichannel | Multichannel audio editor | ✅ | Issue: mixdown bus with multiple tracks |
+| 61 | Gain | Gain control | ✅ | Issue: adjust clip gain |
+| 62 | Fades | Audio fades | ✅ | Issue: apply fade in/out |
+| 63 | Pan | Pan control | ✅ | Issue: adjust pan position |
+| 64 | EQ | Audio EQ | ✅ | Issue: apply EQ band |
+| 65 | Compressor | Compressor | ✅ | Issue: apply compressor |
+| 66 | Limiter | Limiter | ✅ | Issue: apply limiter |
+| 67 | Gate | Noise gate | ✅ | Issue: apply noise gate |
+| 68 | De‑esser | De‑esser | ✅ | Issue: reduce sibilance |
+| 69 | Noise reduction | RNNoise / DeepFilterNet2 | ✅ | Issue: reduce background noise |
+| 70 | Voice isolation | Voice isolation | ✅ | Issue: isolate voice from background |
+| 71 | Hum removal | Hum removal | ✅ | Issue: remove 50/60Hz hum |
+| 72 | Room‑tone match | Room‑tone match | ✅ | Issue: match room tone across clips |
+| 73 | Audio ducking | Ducking (sidechain against voice) | ✅ | Issue: duck music when voice plays |
+| 74 | Loudness normalization | −14 LUFS or EBU R128 | ✅ | Issue: normalize loudness to −14 LUFS |
+| 75 | True‑peak limiter | True‑peak limiter | ✅ | Issue: true‑peak limit to −1dBTP |
+| 76 | Waveform view | Waveform view | ✅ | Issue: display waveform for audio clip |
+| 77 | Latency‑compensated monitoring | Latency‑compensated monitoring | ✅ | Issue: monitoring with latency compensation |
+| 78 | Mixdown bus | Mixdown bus | ✅ | Issue: route all tracks to master bus |
+| 79 | Stems export | Stems export | ✅ | Issue: export stems (drums, vocals, etc.) |
 | **Text, captions, TTS** |
 | 80 | Rich text | Rich text with variable fonts, per‑glyph style | ✅ | Issue: create rich text title |
 | 81 | Stroke/shadow/glow | Stroke, shadow, glow styles | ✅ | Issue: add stroke/shadow/glow to text |
@@ -105,17 +105,17 @@
 | 91 | Cloud voices (BYO key) | Optional cloud voices via BYO key | ☐ | Issue: cloud TTS with user API key |
 | 92 | Auto‑translate captions | Local NLLB/MADLAD + optional cloud | ☐ | Issue: translate captions to another language |
 | **Generators, templates, assets** |
-| 93 | Transitions (GPU shaders) | Dissolve, wipe, zoom, glitch, light‑leak, luma‑wipe | ☐ | Issue: apply transition, verify parity |
-| 94 | Generator: solid | Solid color generator | ☐ | Issue: add solid color generator clip |
-| 95 | Generator: gradient | Gradient generator | ☐ | Issue: add gradient generator clip |
-| 96 | Generator: noise | Noise generator | ☐ | Issue: add noise generator clip |
-| 97 | Generator: bars | Bars generator | ☐ | Issue: add bars generator clip |
-| 98 | Generator: timecode | Timecode generator | ☐ | Issue: add timecode generator clip |
-| 99 | Generator: counter | Counter generator | ☐ | Issue: add counter generator clip |
-| 100 | Generator: particle/light | Particle/light overlays | ☐ | Issue: add particle overlay |
-| 101 | Template system (.fcts‑template) | Template system with replaceable‑media slots | ☐ | Issue: create template, replace media |
-| 102 | Project presets | Project presets | ☐ | Issue: save/load project preset |
-| 103 | Social‑aspect presets | Aspect presets with safe‑zone overlays (TikTok/Reels/Shorts) | ☐ | Issue: select aspect preset, verify safe zones |
+| 93 | Transitions (GPU shaders) | Dissolve, wipe, zoom, glitch, light‑leak, luma‑wipe | ✅ | Issue: apply transition, verify parity |
+| 94 | Generator: solid | Solid color generator | ✅ | Issue: add solid color generator clip |
+| 95 | Generator: gradient | Gradient generator | ✅ | Issue: add gradient generator clip |
+| 96 | Generator: noise | Noise generator | ✅ | Issue: add noise generator clip |
+| 97 | Generator: bars | Bars generator | ✅ | Issue: add bars generator clip |
+| 98 | Generator: timecode | Timecode generator | ✅ | Issue: add timecode generator clip |
+| 99 | Generator: counter | Counter generator | ✅ | Issue: add counter generator clip |
+| 100 | Generator: particle/light | Particle/light overlays | ✅ | Issue: add particle overlay |
+| 101 | Template system (.fcts‑template) | Template system with replaceable‑media slots | ✅ | Issue: create template, replace media |
+| 102 | Project presets | Project presets | ✅ | Issue: save/load project preset |
+| 103 | Social‑aspect presets | Aspect presets with safe‑zone overlays (TikTok/Reels/Shorts) | ✅ | Issue: select aspect preset, verify safe zones |
 | **Export & delivery** |
 | 104 | H.264 export | H.264 export | ✅ | Issue: export H.264, verify quality |
 | 105 | HEVC export | HEVC export | ✅ | Issue: export HEVC, verify quality |
