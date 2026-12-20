@@ -40,6 +40,9 @@ cargo test --workspace
 - No `sudo`, no `/tmp`: use `$TMPDIR` on Termux.
 - FFmpeg is optional for the core and CLI; the render crate gates on it.
 - GPU backends are feature-flagged per platform with graceful degradation messages.
+- `freecuts-ai` builds ONNX Runtime through the `ort` crate. On Android/Termux set
+  `ORT_CACHE_DIR` (e.g. `export ORT_CACHE_DIR=$HOME/.cache/ort`) or the `ort-sys`
+  build cannot pick a cache directory. On Linux/macOS/Windows no variable is needed.
 - `freecuts-gpu` tests need a Vulkan adapter. On Termux install the software driver
   (`apt-get install mesa-vulkan-icd-swrast`); on CI install `mesa-vulkan-drivers`.
   Tests skip themselves when no adapter exists.

@@ -8,6 +8,7 @@ pub mod adapters;
 pub mod error;
 pub mod job;
 pub mod models;
+pub mod onnx;
 pub mod ops;
 pub mod provider;
 pub mod runtime;
