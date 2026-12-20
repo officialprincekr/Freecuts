@@ -9,6 +9,7 @@
 //! (timeline in, file out) stays the same.
 
 pub mod sequence;
+pub mod stabilize;
 
 use freecuts_core::time::Frame;
 use freecuts_core::{Generator, Timeline};

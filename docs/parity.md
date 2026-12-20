@@ -44,7 +44,7 @@
 | 33 | Easing presets | Easing presets (linear, ease-in, etc.) | ✅ | Issue: apply easing preset to keyframe |
 | 34 | Auto‑bezier | Auto‑bezier | ✅ | Issue: auto‑bezier from linear keys |
 | 35 | Motion tracking | OpenCV CSRT/KCF motion tracking with attach | ☐ | Issue: track object, attach text/sticker/mask |
-| 36 | Stabilization | 3‑pass vidstabdetect → vidstabtransform (no clipping) | ☐ | Issue: stabilize shaky clip, test balanced/full modes |
+| 36 | Stabilization | 3‑pass vidstabdetect → vidstabtransform (no clipping) | ✅ | Issue: stabilize shaky clip, test balanced/full modes |
 | **Compositing & color** |
 | 37 | GPU preview compositor | GPU preview and export compositor (wgpu) | ☐ | Issue: preview renders with compositor enabled |
 | 38 | Blend modes | Blend modes (25 modes) | ✅ | Issue: apply blend mode to clip, verify output |
