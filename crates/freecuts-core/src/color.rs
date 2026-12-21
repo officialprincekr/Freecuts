@@ -162,11 +162,35 @@ pub enum ColorFilter {
     Lomo,
     Matrix,
     Amber,
+    Glacier,
+    Cocoa,
+    Lavender,
+    Citrus,
+    Steel,
+    Sangria,
+    Jade,
+    Sakura,
+    Cobalt,
+    Rust,
+    Moss,
+    Denim,
+    Peach,
+    Plum,
+    Sand,
+    Forest,
+    Ice,
+    Lava,
+    Storm,
+    Tangerine,
+    Opal,
+    Onyx,
+    Sage,
+    Rubine,
 }
 
 impl ColorFilter {
     /// Preset catalog, in menu order.
-    pub const ALL: [ColorFilter; 26] = [
+    pub const ALL: [ColorFilter; 50] = [
         ColorFilter::Vintage,
         ColorFilter::Noir,
         ColorFilter::Warm,
@@ -193,6 +217,30 @@ impl ColorFilter {
         ColorFilter::Lomo,
         ColorFilter::Matrix,
         ColorFilter::Amber,
+        ColorFilter::Glacier,
+        ColorFilter::Cocoa,
+        ColorFilter::Lavender,
+        ColorFilter::Citrus,
+        ColorFilter::Steel,
+        ColorFilter::Sangria,
+        ColorFilter::Jade,
+        ColorFilter::Sakura,
+        ColorFilter::Cobalt,
+        ColorFilter::Rust,
+        ColorFilter::Moss,
+        ColorFilter::Denim,
+        ColorFilter::Peach,
+        ColorFilter::Plum,
+        ColorFilter::Sand,
+        ColorFilter::Forest,
+        ColorFilter::Ice,
+        ColorFilter::Lava,
+        ColorFilter::Storm,
+        ColorFilter::Tangerine,
+        ColorFilter::Opal,
+        ColorFilter::Onyx,
+        ColorFilter::Sage,
+        ColorFilter::Rubine,
     ];
 
     pub fn name(self) -> &'static str {
@@ -223,6 +271,30 @@ impl ColorFilter {
             ColorFilter::Lomo => "Lomo",
             ColorFilter::Matrix => "Matrix",
             ColorFilter::Amber => "Amber",
+            ColorFilter::Glacier => "Glacier",
+            ColorFilter::Cocoa => "Cocoa",
+            ColorFilter::Lavender => "Lavender",
+            ColorFilter::Citrus => "Citrus",
+            ColorFilter::Steel => "Steel",
+            ColorFilter::Sangria => "Sangria",
+            ColorFilter::Jade => "Jade",
+            ColorFilter::Sakura => "Sakura",
+            ColorFilter::Cobalt => "Cobalt",
+            ColorFilter::Rust => "Rust",
+            ColorFilter::Moss => "Moss",
+            ColorFilter::Denim => "Denim",
+            ColorFilter::Peach => "Peach",
+            ColorFilter::Plum => "Plum",
+            ColorFilter::Sand => "Sand",
+            ColorFilter::Forest => "Forest",
+            ColorFilter::Ice => "Ice",
+            ColorFilter::Lava => "Lava",
+            ColorFilter::Storm => "Storm",
+            ColorFilter::Tangerine => "Tangerine",
+            ColorFilter::Opal => "Opal",
+            ColorFilter::Onyx => "Onyx",
+            ColorFilter::Sage => "Sage",
+            ColorFilter::Rubine => "Rubine",
         }
     }
 
@@ -355,6 +427,41 @@ impl ColorFilter {
                 let v = luma * 1.05;
                 (v, v * 0.7, v * 0.3)
             }
+            ColorFilter::Glacier => (r * 0.92, g + 0.02, b * 1.1 + 0.05),
+            ColorFilter::Cocoa => (r * 0.95 + 0.05, g * 0.85, b * 0.75),
+            ColorFilter::Lavender => (r * 1.02 + 0.05, g * 0.96, b * 1.05 + 0.06),
+            ColorFilter::Citrus => (r * 1.08 + 0.03, g * 1.08 + 0.03, b * 0.85),
+            ColorFilter::Steel => {
+                (0.5 + (r - 0.5) * 0.8, 0.5 + (g - 0.5) * 0.85, 0.5 + (b - 0.5) * 0.95)
+            }
+            ColorFilter::Sangria => (r * 1.12, g * 0.85, b * 0.9),
+            ColorFilter::Jade => (r * 0.85, g * 1.1 + 0.02, b * 0.95),
+            ColorFilter::Sakura => (r * 1.08 + 0.06, g * 0.98 + 0.04, b * 1.02 + 0.05),
+            ColorFilter::Cobalt => (r * 0.85, g * 0.95, b * 1.15 + 0.03),
+            ColorFilter::Rust => (r * 1.05 + 0.05, g * 0.85, b * 0.7),
+            ColorFilter::Moss => (r * 0.92, g * 1.02, b * 0.85),
+            ColorFilter::Denim => (r * 0.9, g * 0.98, b * 1.08),
+            ColorFilter::Peach => (r * 1.1 + 0.05, g + 0.02, b * 0.92),
+            ColorFilter::Plum => (r * 1.05, g * 0.88, b * 1.1),
+            ColorFilter::Sand => (r * 1.05 + 0.04, g + 0.02, b * 0.88),
+            ColorFilter::Forest => (r * 0.88, g * 1.08, b * 0.9),
+            ColorFilter::Ice => (
+                0.5 + (r - 0.5) * 0.9,
+                0.5 + (g - 0.5) * 0.95 + 0.03,
+                0.5 + (b - 0.5) * 1.05 + 0.05,
+            ),
+            ColorFilter::Lava => {
+                (luma + (r - luma) * 1.5, luma + (g - luma) * 1.1, luma + (b - luma) * 0.9)
+            }
+            ColorFilter::Storm => (r * 0.85, g * 0.9, b * 1.02),
+            ColorFilter::Tangerine => (r * 1.12 + 0.05, g * 0.95 + 0.02, b * 0.8),
+            ColorFilter::Opal => (r * 1.02 + 0.08, g * 1.02 + 0.06, b * 1.06 + 0.08),
+            ColorFilter::Onyx => {
+                let v = (luma - 0.5) * 1.8 + 0.45;
+                (v, v, v)
+            }
+            ColorFilter::Sage => (r * 0.95, g * 1.04, b * 0.94),
+            ColorFilter::Rubine => (r * 1.15, g * 0.9, b * 0.95),
         };
         let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         [to_u8(r), to_u8(g), to_u8(b)]
@@ -594,7 +701,7 @@ mod tests {
             .filter(|p| p.extension().is_some_and(|e| e == "cube"))
             .collect();
         entries.sort();
-        assert!(entries.len() >= 10, "expected at least 10 LUTs, got {}", entries.len());
+        assert!(entries.len() >= 50, "expected at least 50 LUTs, got {}", entries.len());
         for path in &entries {
             let text = std::fs::read_to_string(path).unwrap();
             let lut = Lut3d::from_cube(&text)
