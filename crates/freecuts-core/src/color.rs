@@ -298,6 +298,14 @@ impl ColorFilter {
         }
     }
 
+    /// Applies the look at `strength` in `0..=1`: 0 keeps the original pixel,
+    /// 1 is the full look, in between is a smooth blend (UI intensity slider).
+    pub fn apply_at(self, rgb: [u8; 3], strength: f32) -> [u8; 3] {
+        let t = strength.clamp(0.0, 1.0);
+        let full = self.apply(rgb);
+        [0, 1, 2].map(|i| (rgb[i] as f32 + (full[i] as f32 - rgb[i] as f32) * t).round() as u8)
+    }
+
     /// Applies the look to one RGB pixel.
     pub fn apply(self, rgb: [u8; 3]) -> [u8; 3] {
         let [r, g, b] = rgb.map(|c| c as f32 / 255.0);
@@ -694,6 +702,7 @@ mod tests {
     fn shipped_lut_pack_loads_roundtrips_and_applies() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/luts");
         let mut count = 0;
+        let mut fingerprints = std::collections::BTreeSet::new();
         let mut entries: Vec<_> = std::fs::read_dir(&dir)
             .expect("assets/luts must exist")
             .filter_map(|e| e.ok())
@@ -724,8 +733,49 @@ mod tests {
             // The text form round-trips through the parser.
             let again = Lut3d::from_cube(&lut.to_cube()).unwrap();
             assert_eq!(again.size, lut.size);
+
+            // No two shipped LUTs may have identical content.
+            let fingerprint: u64 =
+                lut.entries.iter().flat_map(|e| e.iter()).fold(0xcbf29ce484222325u64, |h, v| {
+                    (h ^ v.to_bits() as u64).wrapping_mul(0x100000001b3)
+                });
+            assert!(fingerprints.insert(fingerprint), "{} duplicates another LUT", path.display());
             count += 1;
         }
         assert_eq!(count, entries.len());
+    }
+
+    #[test]
+    fn filters_are_pairwise_distinct_and_smooth() {
+        let samples = [
+            [0u8, 0, 0],
+            [32, 64, 96],
+            [128, 128, 128],
+            [200, 40, 90],
+            [15, 200, 60],
+            [255, 255, 255],
+        ];
+        // No two filters may produce the same output on every sample.
+        for (i, a) in ColorFilter::ALL.iter().enumerate() {
+            for b in &ColorFilter::ALL[i + 1..] {
+                let identical = samples.iter().all(|&px| a.apply(px) == b.apply(px));
+                assert!(!identical, "{a:?} and {b:?} behave identically - duplicate look");
+            }
+        }
+        // Intensity is a smooth slider: 0 = original, 1 = full look, monotone.
+        for filter in ColorFilter::ALL {
+            for px in samples {
+                assert_eq!(filter.apply_at(px, 0.0), px, "{filter:?} at 0 must be a no-op");
+                assert_eq!(filter.apply_at(px, 1.0), filter.apply(px));
+                let mid = filter.apply_at(px, 0.5);
+                let (lo, hi) = (px[0].min(filter.apply(px)[0]), px[0].max(filter.apply(px)[0]));
+                assert!(
+                    (lo..=hi).contains(&mid[0]),
+                    "{filter:?}: half strength must sit between original and full"
+                );
+                assert_eq!(filter.apply_at(px, -1.0), px);
+                assert_eq!(filter.apply_at(px, 2.0), filter.apply(px));
+            }
+        }
     }
 }

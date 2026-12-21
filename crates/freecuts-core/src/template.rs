@@ -362,4 +362,37 @@ mod tests {
         assert_eq!(TransitionKind::Dissolve.sample(2.0, [0.5, 0.5], from, to), to);
         assert_eq!(TransitionKind::Dissolve.sample(-1.0, [0.5, 0.5], from, to), from);
     }
+
+    #[test]
+    fn transition_kinds_are_pairwise_distinct() {
+        let pairs = [([200u8, 60, 30], [20u8, 40, 220]), ([10, 200, 10], [240, 240, 10])];
+        let uvs = [
+            [0.0f32, 0.0f32],
+            [0.2, 0.8],
+            [0.5, 0.5],
+            [0.8, 0.2],
+            [1.0, 1.0],
+            [0.2, 0.5],
+            [0.9, 0.3],
+            [0.1, 0.25],
+        ];
+        let progresses = [0.1f32, 0.35, 0.5, 0.65, 0.9];
+        let mut fingerprints = Vec::new();
+        for kind in TransitionKind::ALL {
+            let mut fp = Vec::new();
+            for p in progresses {
+                for uv in uvs {
+                    for (from, to) in pairs {
+                        fp.extend_from_slice(&kind.sample(p, uv, from, to));
+                    }
+                }
+            }
+            fingerprints.push((kind, fp));
+        }
+        for (i, (a, fa)) in fingerprints.iter().enumerate() {
+            for (b, fb) in &fingerprints[i + 1..] {
+                assert_ne!(fa, fb, "{a:?} and {b:?} behave identically - duplicate transition");
+            }
+        }
+    }
 }

@@ -259,6 +259,34 @@ pub enum Effect {
 }
 
 impl Effect {
+    /// Every effect, for catalogs and tests.
+    pub const ALL: [Effect; 24] = [
+        Effect::None,
+        Effect::Vignette { strength: 0.5 },
+        Effect::Grain { seed: 1, amount: 0.5 },
+        Effect::Sharpen { amount: 0.5 },
+        Effect::ChromaAberration { amount: 0.5 },
+        Effect::Glitch { amount: 0.5 },
+        Effect::Vhs { amount: 0.5 },
+        Effect::Ripple { amount: 0.5 },
+        Effect::Bloom { amount: 0.5 },
+        Effect::Halation { amount: 0.5 },
+        Effect::Pixelate { amount: 0.5 },
+        Effect::Posterize { amount: 0.5 },
+        Effect::Scanlines { amount: 0.5 },
+        Effect::Duotone { amount: 0.5 },
+        Effect::Mirror { amount: 0.5 },
+        Effect::Kaleidoscope { amount: 0.5 },
+        Effect::Twirl { amount: 0.5 },
+        Effect::Bulge { amount: 0.5 },
+        Effect::Edge { amount: 0.5 },
+        Effect::Emboss { amount: 0.5 },
+        Effect::Blur { amount: 0.5 },
+        Effect::Threshold { amount: 0.5 },
+        Effect::NightVision { amount: 0.5 },
+        Effect::SepiaTone { amount: 0.5 },
+    ];
+
     fn kind(self) -> u32 {
         match self {
             Effect::None => 0,
@@ -2111,5 +2139,21 @@ mod shader_validation {
         if let Err(e) = validator.validate(&module) {
             panic!("WGSL validation error:\n{e}");
         }
+    }
+
+    #[test]
+    fn effect_kinds_are_unique_and_cover_the_shader_switch() {
+        let mut kinds: Vec<u32> = Effect::ALL.iter().map(|e| e.kind()).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        assert_eq!(
+            kinds.len(),
+            Effect::ALL.len(),
+            "each effect needs its own shader kind - duplicate kind number"
+        );
+        // Kinds are dense from 0 so the WGSL switch covers every case.
+        assert_eq!(kinds.first(), Some(&0));
+        assert_eq!(kinds.last(), Some(&(Effect::ALL.len() as u32 - 1)));
+        assert!(Effect::ALL.iter().all(|e| e.amount().is_finite()));
     }
 }

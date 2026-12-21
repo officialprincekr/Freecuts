@@ -962,4 +962,31 @@ mod tests {
         // Zero-length elements are treated as finished.
         assert_eq!(TextAnimation::FadeIn.sample(start, Frame(0), 5).opacity, 1.0);
     }
+
+    #[test]
+    fn text_animations_are_pairwise_distinct() {
+        let mut states = Vec::new();
+        for anim in TextAnimation::ALL {
+            let mut fingerprint = Vec::new();
+            for frame in [0i64, 5, 15, 29, 30, 60] {
+                for chars in [0usize, 8] {
+                    let s = anim.sample(Frame(frame), Frame(30), chars);
+                    fingerprint.extend_from_slice(&[
+                        s.opacity,
+                        s.scale,
+                        s.offset[0],
+                        s.offset[1],
+                        s.rotation_deg,
+                        s.visible_chars.map_or(-1.0, |c| c as f32),
+                    ]);
+                }
+            }
+            states.push((anim, fingerprint));
+        }
+        for (i, (a, fa)) in states.iter().enumerate() {
+            for (b, fb) in &states[i + 1..] {
+                assert_ne!(fa, fb, "{a:?} and {b:?} behave identically - duplicate animation");
+            }
+        }
+    }
 }

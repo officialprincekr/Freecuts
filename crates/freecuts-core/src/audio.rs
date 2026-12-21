@@ -598,4 +598,28 @@ mod tests {
             VoiceEffect::ALL.iter().map(|e| e.name()).collect();
         assert_eq!(names.len(), VoiceEffect::ALL.len());
     }
+
+    #[test]
+    fn voice_effects_are_pairwise_distinct() {
+        let rate = 16_000u32;
+        // A short chirp exercises delays, filters and modulation differently.
+        let input: Vec<f32> = (0..6000)
+            .map(|i| {
+                let t = i as f32 / rate as f32;
+                (std::f32::consts::TAU * (300.0 + 800.0 * t) * t).sin() * 0.4
+            })
+            .collect();
+        let mut outputs = Vec::new();
+        for effect in VoiceEffect::ALL {
+            let mut out = input.clone();
+            effect.apply(&mut out, rate).unwrap();
+            assert_ne!(out, input, "{effect:?} must change the signal");
+            outputs.push((effect, out));
+        }
+        for (i, (a, oa)) in outputs.iter().enumerate() {
+            for (b, ob) in &outputs[i + 1..] {
+                assert_ne!(oa, ob, "{a:?} and {b:?} produce identical output - duplicate effect");
+            }
+        }
+    }
 }
