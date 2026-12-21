@@ -42,7 +42,7 @@ const mockProject: MockProject = {
         kind: "Video",
         name: "V1",
         locked: false,
-        clips: [clip(1, "intro", 0, 60), clip(2, "main", 60, 120)],
+        clips: [clip(1, "intro", 0, 60, { media_path: "/sample.mp4" }), clip(2, "main", 60, 120)],
       },
       {
         id: 2,

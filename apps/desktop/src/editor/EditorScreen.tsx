@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
 import { mediaKind, pickFile } from "../importMedia";
 import { ExportSheet } from "./ExportSheet";
@@ -30,6 +30,14 @@ interface Selection {
 }
 
 const PX_PER_FRAME = 2;
+
+/** Webview URL for an on-device media path (asset protocol inside Tauri). */
+function assetSrc(path: string): string {
+  const internals = (window as unknown as { __TAURI_INTERNALS__?: { convertFileSrc?: unknown } })
+    .__TAURI_INTERNALS__;
+  if (internals && typeof internals.convertFileSrc === "function") return convertFileSrc(path);
+  return path;
+}
 
 const SPEED_STEPS = [1000, 2000, 500, 1500, 250, 4000];
 
@@ -62,6 +70,7 @@ export function EditorScreen({
   const history = useRef(new EditHistory());
   const [, setHistoryTick] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   const fps = fpsOf(project.timeline);
   const total = totalFrames(project);
@@ -70,6 +79,29 @@ export function EditorScreen({
     project.timeline.tracks
       .find((t) => t.id === selection.trackId)
       ?.clips.find((c) => c.id === selection.clipId);
+
+  // The preview shows the selected clip's media, else whatever media sits
+  // under the playhead.
+  const clipAtPlayhead = project.timeline.tracks
+    .flatMap((t) => t.clips)
+    .find((c) => c.media_path && playhead >= c.start && playhead < c.start + c.duration);
+  const mediaPath = ((selected?.media_path ?? clipAtPlayhead?.media_path) as string | undefined) ?? null;
+  const mediaSrc = mediaPath ? assetSrc(mediaPath) : null;
+
+  // Follow the playhead in the preview player.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const target = playhead / Math.max(1, fps);
+    if (Math.abs(v.currentTime - target) > 0.25) v.currentTime = target;
+  }, [playhead, fps, mediaSrc]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (playing) void v.play().catch(() => {});
+    else v.pause();
+  }, [playing, mediaSrc]);
 
   // Real preview clock: advances one frame at the project rate.
   useEffect(() => {
@@ -181,8 +213,18 @@ export function EditorScreen({
       {/* ---- preview canvas ---- */}
       <div className="preview">
         <div className="preview-frame">
+          {mediaSrc ? (
+            <video
+              ref={videoRef}
+              src={mediaSrc}
+              muted
+              playsInline
+              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 8 }}
+            />
+          ) : (
+            <span className="preview-hint">Preview · {project.timeline.tracks.length} tracks</span>
+          )}
           <span className="preview-time">{timeLabel(playhead)}</span>
-          <span className="preview-hint">Preview · {project.timeline.tracks.length} tracks</span>
           <button className="icon-btn preview-fullscreen" aria-label="Fullscreen" onClick={fullscreen}>
             <Icon name="expand" />
           </button>

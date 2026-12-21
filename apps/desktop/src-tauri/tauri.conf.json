@@ -10,12 +10,31 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "FreeCuts", "width": 1280, "height": 720 }],
-    "security": { "csp": null }
+    "windows": [
+      {
+        "title": "FreeCuts",
+        "width": 1280,
+        "height": 720
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPDATA/**",
+          "$APPLOCALDATA/**",
+          "$TEMP/**"
+        ]
+      }
+    }
   },
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": ["icons/icon.png", "icons/icon.ico"]
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
   }
 }
