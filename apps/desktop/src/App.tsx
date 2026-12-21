@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { CatalogPanel } from "./CatalogPanel";
+import { ExportDialog } from "./ExportDialog";
 
 interface Clip {
   id: number;
@@ -36,6 +37,7 @@ export function App() {
   const [path, setPath] = useState("");
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showExport, setShowExport] = useState(false);
 
   const open = async () => {
     try {
@@ -74,6 +76,9 @@ export function App() {
         <button className={btn} onClick={() => void save()} disabled={!project}>
           Save
         </button>
+        <button className={btn} onClick={() => setShowExport(true)}>
+          Export
+        </button>
       </div>
       {error && (
         <pre style={{ color: "#fca5a5", background: "#450a0a", padding: 8, borderRadius: 6 }}>{error}</pre>
@@ -101,6 +106,12 @@ export function App() {
         </section>
       )}
       <CatalogPanel />
+      {showExport && (
+        <ExportDialog
+          projectName={project?.name ?? "freecuts-project"}
+          onClose={() => setShowExport(false)}
+        />
+      )}
     </main>
   );
 }

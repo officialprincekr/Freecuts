@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { CatalogPanel } from "./components/CatalogPanel";
+import { ExportDialog } from "./components/ExportDialog";
 import { Inspector } from "./components/Inspector";
 import { Timeline } from "./components/Timeline";
 import { Transport } from "./components/Transport";
@@ -10,6 +11,7 @@ export function App() {
   const { project, setProject, zoom, setZoom } = useEditor();
   const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showExport, setShowExport] = useState(false);
 
   const importProject = async (file: File) => {
     try {
@@ -64,6 +66,13 @@ export function App() {
         >
           Save .fctsproj
         </button>
+        <button
+          type="button"
+          onClick={() => setShowExport(true)}
+          className="rounded-md bg-cyan-600 px-3 py-1 text-sm font-medium text-white hover:bg-cyan-500"
+        >
+          Export
+        </button>
         <label className="flex items-center gap-2 text-xs text-zinc-500">
           Zoom
           <input
@@ -92,6 +101,8 @@ export function App() {
       </div>
 
       <CatalogPanel />
+
+      {showExport && <ExportDialog onClose={() => setShowExport(false)} />}
 
       <footer className="text-xs text-zinc-600">
         Space play · ←/→ frame step (Shift ×10) · Home/End · imported projects stay on this device
