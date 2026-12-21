@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "vfx": [
+    {
+      "id": "vfx-camera-shake",
+      "name": "Handheld Camera Shake",
+      "category": "motion",
+      "params": {
+        "amplitude_px": 8,
+        "frequency_hz": 3.5
+      }
+    },
+    {
+      "id": "vfx-speed-lines",
+      "name": "Radial Speed Lines",
+      "category": "anime-action",
+      "params": {
+        "density": 48,
+        "opacity": 0.6
+      }
+    },
+    {
+      "id": "vfx-lens-flare",
+      "name": "Anamorphic Lens Flare",
+      "category": "light",
+      "params": {
+        "streak": 0.7,
+        "warmth": 0.6
+      }
+    },
+    {
+      "id": "vfx-film-burn",
+      "name": "Warm Film Burn",
+      "category": "light",
+      "params": {
+        "intensity": 0.8,
+        "speed": 1.0
+      }
+    },
+    {
+      "id": "vfx-dust-scratches",
+      "name": "Archive Dust & Scratches",
+      "category": "texture",
+      "params": {
+        "dust": 0.35,
+        "scratches": 0.2
+      }
+    },
+    {
+      "id": "vfx-bokeh-drift",
+      "name": "Soft Bokeh Drift",
+      "category": "atmosphere",
+      "params": {
+        "count": 24,
+        "blur_px": 18
+      }
+    },
+    {
+      "id": "vfx-rain-streaks",
+      "name": "Cinematic Rain Streaks",
+      "category": "atmosphere",
+      "params": {
+        "angle_deg": 12,
+        "density": 0.65
+      }
+    },
+    {
+      "id": "vfx-snow-flurry",
+      "name": "Soft Snow Flurry",
+      "category": "atmosphere",
+      "params": {
+        "count": 80,
+        "drift": 0.4
+      }
+    },
+    {
+      "id": "vfx-crt-curvature",
+      "name": "CRT Glass & Scanlines",
+      "category": "retro",
+      "params": {
+        "curvature": 0.18,
+        "scanline_alpha": 0.35
+      }
+    },
+    {
+      "id": "vfx-strobe-flash",
+      "name": "Beat Strobe Flash",
+      "category": "rhythm",
+      "params": {
+        "frames_on": 1,
+        "frames_off": 3
+      }
+    },
+    {
+      "id": "vfx-mirror-split",
+      "name": "Horizontal Mirror Split",
+      "category": "geometry",
+      "params": {
+        "axis": "x",
+        "offset": 0.5
+      }
+    },
+    {
+      "id": "vfx-quad-grid",
+      "name": "4-Up Split Grid",
+      "category": "geometry",
+      "params": {
+        "cols": 2,
+        "rows": 2,
+        "gap_px": 6
+      }
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "masks": [
+    {
+      "id": "mask-circle-portrait",
+      "name": "Circle Portrait",
+      "shape": "ellipse",
+      "feather_px": 6.0,
+      "invert": false
+    },
+    {
+      "id": "mask-cinema-letterbox",
+      "name": "2.39:1 Letterbox",
+      "shape": "rect",
+      "feather_px": 0.0,
+      "invert": true
+    },
+    {
+      "id": "mask-rounded-card",
+      "name": "Rounded Card",
+      "shape": "rect",
+      "feather_px": 2.0,
+      "invert": false
+    },
+    {
+      "id": "mask-horizontal-band",
+      "name": "Center Band Split",
+      "shape": "rect",
+      "feather_px": 10.0,
+      "invert": false
+    },
+    {
+      "id": "mask-diagonal-wipe",
+      "name": "Diagonal Split",
+      "shape": "freeform",
+      "feather_px": 4.0,
+      "invert": false
+    },
+    {
+      "id": "mask-soft-spotlight",
+      "name": "Soft Spotlight",
+      "shape": "ellipse",
+      "feather_px": 48.0,
+      "invert": false
+    },
+    {
+      "id": "mask-luma-highlights",
+      "name": "Luma Highlights Only",
+      "shape": "luma",
+      "feather_px": 12.0,
+      "invert": false
+    }
+  ]
+}

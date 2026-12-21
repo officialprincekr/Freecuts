@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "project": "FreeCuts",
+  "policy": "Clean-room open catalog. Zero proprietary assets. No duplicates.",
+  "categories": {
+    "audio-presets": {
+      "file_count": 1,
+      "files": [
+        "presets.json"
+      ]
+    },
+    "audio-sfx": {
+      "file_count": 1,
+      "files": [
+        "sources.json"
+      ]
+    },
+    "color-grades": {
+      "file_count": 1,
+      "files": [
+        "presets.json"
+      ]
+    },
+    "effects": {
+      "file_count": 1,
+      "files": [
+        "presets.json"
+      ]
+    },
+    "fonts": {
+      "file_count": 10,
+      "files": [
+        "Anton-Regular.ttf",
+        "ArchivoBlack-Regular.ttf",
+        "Inter.ttf",
+        "JetBrainsMono.ttf",
+        "Montserrat.ttf",
+        "OpenSans.ttf",
+        "Poppins-Bold.ttf",
+        "WorkSans.ttf",
+        "catalog.json",
+        "downloaded.json"
+      ]
+    },
+    "generators": {
+      "file_count": 1,
+      "files": [
+        "presets.json"
+      ]
+    },
+    "luts": {
+      "file_count": 11,
+      "files": [
+        "bw-high-contrast.cube",
+        "bw-soft-silver.cube",
+        "cine-teal-orange.cube",
+        "clean-crisp-hd.cube",
+        "cool-matte-slate.cube",
+        "cyberpunk-neon-night.cube",
+        "emerald-forest.cube",
+        "index.json",
+        "sunset-peach.cube",
+        "vintage-fade-film.cube",
+        "warm-golden-hour.cube"
+      ]
+    },
+    "masks": {
+      "file_count": 1,
+      "files": [
+        "presets.json"
+      ]
+    },
+    "speed-ramps": {
+      "file_count": 1,
+      "files": [
+        "presets.json"
+      ]
+    },
+    "stickers-shapes": {
+      "file_count": 7,
+      "files": [
+        "arrow-right.svg",
+        "callout-pill.svg",
+        "circle-highlight.svg",
+        "frame-corner-guides.svg",
+        "index.json",
+        "lower-third-bar.svg",
+        "rec-indicator.svg"
+      ]
+    },
+    "templates": {
+      "file_count": 6,
+      "files": [
+        "before-after-split.fcts-template",
+        "index.json",
+        "podcast-clip-9x16.fcts-template",
+        "product-showcase-1x1.fcts-template",
+        "reel-hook-9x16.fcts-template",
+        "yt-intro-16x9.fcts-template"
+      ]
+    },
+    "text-animations": {
+      "file_count": 1,
+      "files": [
+        "presets.json"
+      ]
+    },
+    "transitions": {
+      "file_count": 7,
+      "files": [
+        "dissolve.wgsl",
+        "glitch_split.wgsl",
+        "light_leak.wgsl",
+        "luma_wipe.wgsl",
+        "presets.json",
+        "wipe_horizontal.wgsl",
+        "zoom_blur.wgsl"
+      ]
+    },
+    "vfx": {
+      "file_count": 1,
+      "files": [
+        "presets.json"
+      ]
+    }
+  },
+  "total_categories": 14,
+  "total_unique_ids": 79,
+  "duplicates": 0
+}

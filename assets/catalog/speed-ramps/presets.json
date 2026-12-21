@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "ramps": [
+    {
+      "id": "ramp-hero-slowmo",
+      "name": "Hero Slow-Mo",
+      "points": [
+        [
+          0,
+          2000
+        ],
+        [
+          15,
+          400
+        ],
+        [
+          45,
+          400
+        ],
+        [
+          60,
+          2000
+        ]
+      ]
+    },
+    {
+      "id": "ramp-beat-punch",
+      "name": "Beat Punch",
+      "points": [
+        [
+          0,
+          1000
+        ],
+        [
+          8,
+          4000
+        ],
+        [
+          16,
+          500
+        ],
+        [
+          30,
+          1000
+        ]
+      ]
+    },
+    {
+      "id": "ramp-bullet-time",
+      "name": "Bullet Time",
+      "points": [
+        [
+          0,
+          3000
+        ],
+        [
+          10,
+          250
+        ],
+        [
+          40,
+          250
+        ],
+        [
+          50,
+          3000
+        ]
+      ]
+    },
+    {
+      "id": "ramp-smooth-slow-in",
+      "name": "Smooth Slow In",
+      "points": [
+        [
+          0,
+          3000
+        ],
+        [
+          30,
+          1000
+        ]
+      ]
+    },
+    {
+      "id": "ramp-flash-out",
+      "name": "Flash Speed Out",
+      "points": [
+        [
+          0,
+          1000
+        ],
+        [
+          20,
+          1000
+        ],
+        [
+          30,
+          6000
+        ]
+      ]
+    },
+    {
+      "id": "ramp-montage-wave",
+      "name": "Montage Wave",
+      "points": [
+        [
+          0,
+          1000
+        ],
+        [
+          15,
+          2500
+        ],
+        [
+          30,
+          500
+        ],
+        [
+          45,
+          2500
+        ],
+        [
+          60,
+          1000
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "name": "YouTube Intro",
+  "preset": {
+    "name": "1920x1080 60fps",
+    "width": 1920,
+    "height": 1080,
+    "fps": [
+      60,
+      1
+    ],
+    "safe_zone": {
+      "top_pct": 10,
+      "bottom_pct": 8,
+      "left_pct": 6,
+      "right_pct": 6
+    }
+  },
+  "slots": [
+    {
+      "id": "opener",
+      "label": "Teaser Shot",
+      "duration": 180,
+      "media_path": null
+    },
+    {
+      "id": "logo",
+      "label": "Title Card",
+      "duration": 120,
+      "media_path": null
+    }
+  ],
+  "metadata": {
+    "license": "Apache-2.0"
+  }
+}

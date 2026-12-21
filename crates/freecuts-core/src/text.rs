@@ -141,6 +141,142 @@ impl RichText {
     }
 }
 
+/// Named one-tap text styles for [`RichText`].
+///
+/// Original preset set: each one only sets look-and-feel fields, so content,
+/// glyph spans and the curve path are preserved when applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextStylePreset {
+    Clean,
+    BoldOutline,
+    SoftShadow,
+    NeonGlow,
+    BoxedCaption,
+    TitleCard,
+    ComicPop,
+    LowerThird,
+    Minimal,
+    StickerPop,
+}
+
+impl TextStylePreset {
+    /// Preset catalog, in menu order.
+    pub const ALL: [TextStylePreset; 10] = [
+        TextStylePreset::Clean,
+        TextStylePreset::BoldOutline,
+        TextStylePreset::SoftShadow,
+        TextStylePreset::NeonGlow,
+        TextStylePreset::BoxedCaption,
+        TextStylePreset::TitleCard,
+        TextStylePreset::ComicPop,
+        TextStylePreset::LowerThird,
+        TextStylePreset::Minimal,
+        TextStylePreset::StickerPop,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TextStylePreset::Clean => "Clean",
+            TextStylePreset::BoldOutline => "Bold Outline",
+            TextStylePreset::SoftShadow => "Soft Shadow",
+            TextStylePreset::NeonGlow => "Neon Glow",
+            TextStylePreset::BoxedCaption => "Boxed Caption",
+            TextStylePreset::TitleCard => "Title Card",
+            TextStylePreset::ComicPop => "Comic Pop",
+            TextStylePreset::LowerThird => "Lower Third",
+            TextStylePreset::Minimal => "Minimal",
+            TextStylePreset::StickerPop => "Sticker Pop",
+        }
+    }
+
+    /// Applies the style to `text`, keeping its content, spans and curve.
+    pub fn apply(self, text: &mut RichText) {
+        let (size, effects, color) = match self {
+            TextStylePreset::Clean => (48, TextEffects::default(), None),
+            TextStylePreset::BoldOutline => (
+                56,
+                TextEffects {
+                    stroke_px: 4,
+                    stroke_color: Some("#000000".into()),
+                    ..Default::default()
+                },
+                Some("#FFFFFF".into()),
+            ),
+            TextStylePreset::SoftShadow => (
+                48,
+                TextEffects {
+                    shadow_px: 6,
+                    shadow_color: Some("#00000088".into()),
+                    ..Default::default()
+                },
+                None,
+            ),
+            TextStylePreset::NeonGlow => (
+                52,
+                TextEffects {
+                    glow_radius: 12,
+                    glow_color: Some("#00E5FF".into()),
+                    ..Default::default()
+                },
+                Some("#E0FFFF".into()),
+            ),
+            TextStylePreset::BoxedCaption => (
+                40,
+                TextEffects {
+                    stroke_px: 2,
+                    stroke_color: Some("#111111".into()),
+                    ..Default::default()
+                },
+                Some("#FFFFFF".into()),
+            ),
+            TextStylePreset::TitleCard => (
+                88,
+                TextEffects {
+                    shadow_px: 4,
+                    shadow_color: Some("#00000066".into()),
+                    ..Default::default()
+                },
+                Some("#F5F5F5".into()),
+            ),
+            TextStylePreset::ComicPop => (
+                64,
+                TextEffects {
+                    stroke_px: 6,
+                    stroke_color: Some("#1A1A1A".into()),
+                    shadow_px: 8,
+                    shadow_color: Some("#FF3B7F".into()),
+                    ..Default::default()
+                },
+                Some("#FFE066".into()),
+            ),
+            TextStylePreset::LowerThird => (
+                36,
+                TextEffects {
+                    shadow_px: 2,
+                    shadow_color: Some("#000000AA".into()),
+                    ..Default::default()
+                },
+                Some("#FFFFFF".into()),
+            ),
+            TextStylePreset::Minimal => (32, TextEffects::default(), Some("#CCCCCC".into())),
+            TextStylePreset::StickerPop => (
+                60,
+                TextEffects {
+                    stroke_px: 5,
+                    stroke_color: Some("#FFFFFF".into()),
+                    glow_radius: 6,
+                    glow_color: Some("#FF9F1C".into()),
+                    ..Default::default()
+                },
+                Some("#FF5C8A".into()),
+            ),
+        };
+        text.font_size_px = size;
+        text.effects = effects;
+        text.color = color;
+    }
+}
+
 /// Enter/loop animation for a text or caption element.
 ///
 /// Original preset set in the spirit of short-form editors: every animation
@@ -760,6 +896,34 @@ mod tests {
         assert_eq!(cues[0].start, Frame(30));
         assert_eq!(cues[0].end, Frame(90));
         assert_eq!(cues[0].text, "Line one");
+    }
+
+    #[test]
+    fn text_style_presets_keep_content_and_stay_valid() {
+        let mut text = RichText::plain("Hello world");
+        text.spans.push(GlyphSpan {
+            char_start: 0,
+            char_end: 5,
+            font_family: None,
+            weight: 700,
+            italic: false,
+            color: None,
+        });
+        text.curve_path = Some("M 0 0 Q 50 50 100 0".into());
+        let content = text.content.clone();
+        let spans = text.spans.clone();
+        let curve = text.curve_path.clone();
+
+        let mut looks = std::collections::BTreeSet::new();
+        for preset in TextStylePreset::ALL {
+            preset.apply(&mut text);
+            text.validate().unwrap_or_else(|e| panic!("{preset:?} must produce valid text: {e}"));
+            assert_eq!(text.content, content);
+            assert_eq!(text.spans, spans);
+            assert_eq!(text.curve_path, curve);
+            looks.insert((preset.name(), text.font_size_px, format!("{:?}", text.effects)));
+        }
+        assert_eq!(looks.len(), TextStylePreset::ALL.len(), "presets must be distinct");
     }
 
     #[test]

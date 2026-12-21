@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "items": [
+    {
+      "id": "arrow-right",
+      "file": "arrow-right.svg",
+      "kind": "svg-vector"
+    },
+    {
+      "id": "callout-pill",
+      "file": "callout-pill.svg",
+      "kind": "svg-vector"
+    },
+    {
+      "id": "circle-highlight",
+      "file": "circle-highlight.svg",
+      "kind": "svg-vector"
+    },
+    {
+      "id": "frame-corner-guides",
+      "file": "frame-corner-guides.svg",
+      "kind": "svg-vector"
+    },
+    {
+      "id": "lower-third-bar",
+      "file": "lower-third-bar.svg",
+      "kind": "svg-vector"
+    },
+    {
+      "id": "rec-indicator",
+      "file": "rec-indicator.svg",
+      "kind": "svg-vector"
+    }
+  ]
+}

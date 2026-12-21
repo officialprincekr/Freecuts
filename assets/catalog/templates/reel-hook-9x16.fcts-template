@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "name": "Vertical Reel Hook",
+  "preset": {
+    "name": "1080x1920 30fps",
+    "width": 1080,
+    "height": 1920,
+    "fps": [
+      30,
+      1
+    ],
+    "safe_zone": {
+      "top_pct": 10,
+      "bottom_pct": 20,
+      "left_pct": 6,
+      "right_pct": 14
+    }
+  },
+  "slots": [
+    {
+      "id": "hook",
+      "label": "3s Hook Clip",
+      "duration": 90,
+      "media_path": null
+    },
+    {
+      "id": "body",
+      "label": "Main Clip",
+      "duration": 360,
+      "media_path": null
+    },
+    {
+      "id": "cta",
+      "label": "Outro CTA",
+      "duration": 90,
+      "media_path": null
+    }
+  ],
+  "metadata": {
+    "license": "Apache-2.0"
+  }
+}

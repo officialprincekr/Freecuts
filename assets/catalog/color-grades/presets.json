@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "grades": [
+    {
+      "id": "grade-natural-balanced",
+      "name": "Natural Balanced",
+      "temperature_k": 6500,
+      "tint": 0.0,
+      "saturation": 1.0,
+      "contrast": 1.05
+    },
+    {
+      "id": "grade-warm-portrait",
+      "name": "Warm Portrait",
+      "temperature_k": 7200,
+      "tint": 0.03,
+      "saturation": 1.08,
+      "contrast": 1.04
+    },
+    {
+      "id": "grade-crisp-tech",
+      "name": "Crisp Tech Review",
+      "temperature_k": 6100,
+      "tint": -0.02,
+      "saturation": 1.06,
+      "contrast": 1.12
+    },
+    {
+      "id": "grade-moody-cinema",
+      "name": "Moody Low-Key",
+      "temperature_k": 5900,
+      "tint": -0.04,
+      "saturation": 0.92,
+      "contrast": 1.22
+    },
+    {
+      "id": "grade-pastel-soft",
+      "name": "Pastel Soft Vlog",
+      "temperature_k": 6800,
+      "tint": 0.05,
+      "saturation": 0.88,
+      "contrast": 0.92
+    },
+    {
+      "id": "grade-log-to-709",
+      "name": "LOG to Rec.709 Base",
+      "temperature_k": 6500,
+      "tint": 0.0,
+      "saturation": 1.15,
+      "contrast": 1.28,
+      "log_to_rec709": true
+    }
+  ]
+}

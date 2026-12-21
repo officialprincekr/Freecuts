@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "generators": [
+    {
+      "id": "gen-solid-matte",
+      "name": "Solid Color Matte",
+      "shader": "shaders/generators/solid.wgsl"
+    },
+    {
+      "id": "gen-gradient-backdrop",
+      "name": "Soft Gradient Backdrop",
+      "shader": "shaders/generators/gradient.wgsl"
+    },
+    {
+      "id": "gen-film-noise",
+      "name": "Procedural Film Noise",
+      "shader": "shaders/generators/noise.wgsl"
+    },
+    {
+      "id": "gen-smpte-bars",
+      "name": "Calibration Bars",
+      "shader": "shaders/generators/bars.wgsl"
+    },
+    {
+      "id": "gen-timecode-slate",
+      "name": "Burn-In Timecode",
+      "shader": "shaders/generators/timecode.wgsl"
+    },
+    {
+      "id": "gen-frame-counter",
+      "name": "Numeric Counter",
+      "shader": "shaders/generators/counter.wgsl"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "templates": [
+    {
+      "id": "reel-hook-9x16",
+      "file": "reel-hook-9x16.fcts-template",
+      "name": "Vertical Reel Hook",
+      "resolution": "1080x1920"
+    },
+    {
+      "id": "yt-intro-16x9",
+      "file": "yt-intro-16x9.fcts-template",
+      "name": "YouTube Intro",
+      "resolution": "1920x1080"
+    },
+    {
+      "id": "podcast-clip-9x16",
+      "file": "podcast-clip-9x16.fcts-template",
+      "name": "Podcast Vertical Clip",
+      "resolution": "1080x1920"
+    },
+    {
+      "id": "before-after-split",
+      "file": "before-after-split.fcts-template",
+      "name": "Before & After Split",
+      "resolution": "1080x1920"
+    },
+    {
+      "id": "product-showcase-1x1",
+      "file": "product-showcase-1x1.fcts-template",
+      "name": "Product Showcase Square",
+      "resolution": "1080x1080"
+    }
+  ]
+}
