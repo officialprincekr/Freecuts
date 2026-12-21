@@ -1,3 +1,3 @@
 # Text Animations
 
-10 clean-room caption & title animation presets in `presets.json`.
+40 clean-room presets (12 In, 12 Out, 12 Loop, 4 Caption styles).

@@ -1,4 +1,4 @@
-struct Params { progress: f32, softness: f32 };
+struct Params { progress: f32, param: f32 };
 @group(0) @binding(0) var tex_a: texture_2d<f32>;
 @group(0) @binding(1) var tex_b: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -6,9 +6,6 @@ struct Params { progress: f32, softness: f32 };
 
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-    let a = textureSample(tex_a, samp, uv);
-    let b = textureSample(tex_b, samp, uv);
-    let edge = max(p.softness, 0.001);
-    let m = smoothstep(p.progress - edge, p.progress + edge, uv.x);
-    return mix(b, a, m);
+    let e = max(p.param, 0.002);
+    return mix(textureSample(tex_b, samp, uv), textureSample(tex_a, samp, uv), smoothstep(p.progress - e, p.progress + e, uv.x));
 }

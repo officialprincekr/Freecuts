@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "license": "CC0-1.0",
+  "sample_rate": 44100,
+  "sfx": [
+    {
+      "id": "whoosh-light",
+      "file": "whoosh-light.wav",
+      "category": "whoosh",
+      "duration_s": 0.45,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "whoosh-deep",
+      "file": "whoosh-deep.wav",
+      "category": "whoosh",
+      "duration_s": 0.85,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "swish-fast",
+      "file": "swish-fast.wav",
+      "category": "whoosh",
+      "duration_s": 0.22,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "riser-tension",
+      "file": "riser-tension.wav",
+      "category": "riser",
+      "duration_s": 1.6,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "sweep-up",
+      "file": "sweep-up.wav",
+      "category": "riser",
+      "duration_s": 0.9,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "impact-sub-boom",
+      "file": "impact-sub-boom.wav",
+      "category": "impact",
+      "duration_s": 1.1,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "impact-punch",
+      "file": "impact-punch.wav",
+      "category": "impact",
+      "duration_s": 0.35,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "bass-drop",
+      "file": "bass-drop.wav",
+      "category": "impact",
+      "duration_s": 1.4,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "pop-bubble",
+      "file": "pop-bubble.wav",
+      "category": "pop",
+      "duration_s": 0.1,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "click-ui",
+      "file": "click-ui.wav",
+      "category": "pop",
+      "duration_s": 0.03,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "chime-notify",
+      "file": "chime-notify.wav",
+      "category": "pop",
+      "duration_s": 0.45,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "shutter-snap",
+      "file": "shutter-snap.wav",
+      "category": "shutter",
+      "duration_s": 0.06,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "shutter-double",
+      "file": "shutter-double.wav",
+      "category": "shutter",
+      "duration_s": 0.17,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "glitch-burst",
+      "file": "glitch-burst.wav",
+      "category": "glitch",
+      "duration_s": 0.24,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "static-hit",
+      "file": "static-hit.wav",
+      "category": "glitch",
+      "duration_s": 0.2,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "tape-stop",
+      "file": "tape-stop.wav",
+      "category": "transition",
+      "duration_s": 0.55,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "rewind-zip",
+      "file": "rewind-zip.wav",
+      "category": "transition",
+      "duration_s": 0.35,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "whoosh-impact",
+      "file": "whoosh-impact.wav",
+      "category": "transition",
+      "duration_s": 1.0,
+      "license": "CC0-1.0"
+    }
+  ]
+}

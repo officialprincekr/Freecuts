@@ -1,3 +1,3 @@
 # Effects
 
-9 curated effect presets in `presets.json` mapped to existing `shaders/effects/*.wgsl`.
+24 tuned effect presets mapped to existing `shaders/effects/*.wgsl`.

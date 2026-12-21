@@ -3,58 +3,172 @@
   "license": "Apache-2.0",
   "effects": [
     {
-      "id": "soft-dream-bloom",
+      "id": "fx-soft-bloom",
       "name": "Soft Dream Bloom",
+      "category": "light",
       "shader": "shaders/effects/bloom.wgsl",
       "intensity": 0.45
     },
     {
-      "id": "analog-16mm",
+      "id": "fx-heavy-bloom",
+      "name": "Halation Glow Heavy",
+      "category": "light",
+      "shader": "shaders/effects/bloom.wgsl",
+      "intensity": 0.8
+    },
+    {
+      "id": "fx-16mm-grain",
       "name": "Analog 16mm Grain",
+      "category": "retro",
       "shader": "shaders/effects/grain.wgsl",
       "intensity": 0.35
     },
     {
-      "id": "film-halation",
-      "name": "Red Film Halation",
-      "shader": "shaders/effects/halation.wgsl",
-      "intensity": 0.4
+      "id": "fx-35mm-heavy-grain",
+      "name": "35mm Cinema Grain",
+      "category": "retro",
+      "shader": "shaders/effects/grain.wgsl",
+      "intensity": 0.65
     },
     {
-      "id": "retro-vhs",
+      "id": "fx-red-halation",
+      "name": "Red Film Halation",
+      "category": "light",
+      "shader": "shaders/effects/halation.wgsl",
+      "intensity": 0.45
+    },
+    {
+      "id": "fx-90s-vhs",
       "name": "90s Tape VHS",
+      "category": "retro",
       "shader": "shaders/effects/vhs.wgsl",
       "intensity": 0.65
     },
     {
-      "id": "rgb-fringe",
-      "name": "Chromatic Fringe",
-      "shader": "shaders/effects/chromatic_aberration.wgsl",
-      "intensity": 0.3
+      "id": "fx-vcr-bad-track",
+      "name": "VCR Tracking Noise",
+      "category": "retro",
+      "shader": "shaders/effects/vhs.wgsl",
+      "intensity": 0.9
     },
     {
-      "id": "digital-glitch",
+      "id": "fx-rgb-subtle",
+      "name": "Subtle RGB Fringe",
+      "category": "glitch",
+      "shader": "shaders/effects/chromatic_aberration.wgsl",
+      "intensity": 0.25
+    },
+    {
+      "id": "fx-rgb-heavy",
+      "name": "Cyber RGB Split",
+      "category": "glitch",
+      "shader": "shaders/effects/chromatic_aberration.wgsl",
+      "intensity": 0.75
+    },
+    {
+      "id": "fx-digital-glitch",
       "name": "Digital Glitch",
+      "category": "glitch",
       "shader": "shaders/effects/glitch.wgsl",
       "intensity": 0.55
     },
     {
-      "id": "crisp-sharpen",
+      "id": "fx-destructive-glitch",
+      "name": "Heavy Signal Glitch",
+      "category": "glitch",
+      "shader": "shaders/effects/glitch.wgsl",
+      "intensity": 0.92
+    },
+    {
+      "id": "fx-crisp-detail",
       "name": "Crisp Detail",
+      "category": "basic",
       "shader": "shaders/effects/sharpen.wgsl",
       "intensity": 0.35
     },
     {
-      "id": "focus-vignette",
+      "id": "fx-ultra-sharp",
+      "name": "Ultra Sharp Punch",
+      "category": "basic",
+      "shader": "shaders/effects/sharpen.wgsl",
+      "intensity": 0.7
+    },
+    {
+      "id": "fx-soft-vignette",
       "name": "Soft Vignette",
+      "category": "basic",
       "shader": "shaders/effects/vignette.wgsl",
       "intensity": 0.4
     },
     {
-      "id": "water-ripple",
-      "name": "Ripple Distort",
+      "id": "fx-tunnel-vignette",
+      "name": "Dark Tunnel Vignette",
+      "category": "nightclub",
+      "shader": "shaders/effects/vignette.wgsl",
+      "intensity": 0.85
+    },
+    {
+      "id": "fx-water-ripple",
+      "name": "Water Ripple",
+      "category": "distortion",
       "shader": "shaders/effects/ripple_distort.wgsl",
       "intensity": 0.45
+    },
+    {
+      "id": "fx-heat-wave",
+      "name": "Heat Wave Distort",
+      "category": "distortion",
+      "shader": "shaders/effects/ripple_distort.wgsl",
+      "intensity": 0.7
+    },
+    {
+      "id": "fx-dreamy-highlight",
+      "name": "Dreamy Highlight Halo",
+      "category": "light",
+      "shader": "shaders/effects/halation.wgsl",
+      "intensity": 0.7
+    },
+    {
+      "id": "fx-doc-grain",
+      "name": "Documentary Fine Grain",
+      "category": "retro",
+      "shader": "shaders/effects/grain.wgsl",
+      "intensity": 0.18
+    },
+    {
+      "id": "fx-edge-prism",
+      "name": "Edge Prism Shift",
+      "category": "camera",
+      "shader": "shaders/effects/chromatic_aberration.wgsl",
+      "intensity": 0.5
+    },
+    {
+      "id": "fx-micro-sharp",
+      "name": "Portrait Micro Sharp",
+      "category": "basic",
+      "shader": "shaders/effects/sharpen.wgsl",
+      "intensity": 0.18
+    },
+    {
+      "id": "fx-retro-soft-vhs",
+      "name": "Soft Nostalgia Tape",
+      "category": "retro",
+      "shader": "shaders/effects/vhs.wgsl",
+      "intensity": 0.32
+    },
+    {
+      "id": "fx-glitch-pulse",
+      "name": "Beat Glitch Pulse",
+      "category": "nightclub",
+      "shader": "shaders/effects/glitch.wgsl",
+      "intensity": 0.35
+    },
+    {
+      "id": "fx-cinema-vignette",
+      "name": "Cinema Matte Vignette",
+      "category": "movies",
+      "shader": "shaders/effects/vignette.wgsl",
+      "intensity": 0.58
     }
   ]
 }

@@ -3,105 +3,248 @@
   "license": "Apache-2.0",
   "presets": [
     {
-      "id": "karaoke-word-pop",
-      "name": "Karaoke Word Pop",
-      "kind": "caption",
-      "font": "Montserrat",
-      "weight": 800,
-      "highlight_color": "#FFE066",
-      "easing": "ease-out-back",
-      "duration_frames": 8
-    },
-    {
-      "id": "punch-hook-anton",
-      "name": "Punch Hook Bold",
-      "kind": "title",
-      "font": "Anton",
-      "weight": 400,
-      "stroke_px": 4,
-      "stroke_color": "#000000",
-      "easing": "spring",
-      "duration_frames": 10
-    },
-    {
-      "id": "smooth-slide-up",
-      "name": "Smooth Slide Up",
-      "kind": "in",
-      "property": "position_y",
-      "from": 40,
-      "to": 0,
-      "easing": "ease-out-cubic",
+      "id": "txt-in-fade-in",
+      "name": "Fade In",
+      "phase": "in",
       "duration_frames": 14
     },
     {
-      "id": "elastic-bounce-in",
-      "name": "Elastic Bounce In",
-      "kind": "in",
-      "property": "scale",
-      "from": 0.6,
-      "to": 1.0,
-      "easing": "ease-out-back",
+      "id": "txt-in-typewriter-in",
+      "name": "Typewriter In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-bounce-in",
+      "name": "Bounce In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-slide-up-in",
+      "name": "Slide Up In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-slide-left-in",
+      "name": "Slide Left In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-zoom-in",
+      "name": "Zoom In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-pop-scale-in",
+      "name": "Pop Scale In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-blur-in",
+      "name": "Blur In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-flip-in",
+      "name": "Flip In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-glitch-in",
+      "name": "Glitch In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-drop-in",
+      "name": "Drop In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-in-tracking-spread-in",
+      "name": "Tracking Spread In",
+      "phase": "in",
+      "duration_frames": 14
+    },
+    {
+      "id": "txt-out-fade-out",
+      "name": "Fade Out",
+      "phase": "out",
       "duration_frames": 12
     },
     {
-      "id": "typewriter-reveal",
-      "name": "Typewriter Reveal",
-      "kind": "in",
-      "property": "visible_chars",
-      "easing": "linear",
-      "duration_frames": 24
+      "id": "txt-out-dissolve-out",
+      "name": "Dissolve Out",
+      "phase": "out",
+      "duration_frames": 12
     },
     {
-      "id": "neon-glow-pulse",
-      "name": "Neon Glow Pulse",
-      "kind": "loop",
-      "font": "Archivo Black",
-      "glow_color": "#00E5FF",
-      "glow_radius": 12,
-      "easing": "ease-in-out",
+      "id": "txt-out-blur-out",
+      "name": "Blur Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-slide-down-out",
+      "name": "Slide Down Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-slide-right-out",
+      "name": "Slide Right Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-zoom-out",
+      "name": "Zoom Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-shrink-out",
+      "name": "Shrink Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-flip-out",
+      "name": "Flip Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-glitch-out",
+      "name": "Glitch Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-reverse-typewriter-out",
+      "name": "Reverse Typewriter Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-bounce-out",
+      "name": "Bounce Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-out-explode-out",
+      "name": "Explode Out",
+      "phase": "out",
+      "duration_frames": 12
+    },
+    {
+      "id": "txt-loop-wave-loop",
+      "name": "Wave Loop",
+      "phase": "loop",
       "duration_frames": 30
     },
     {
-      "id": "clean-fade-sub",
+      "id": "txt-loop-ripple-loop",
+      "name": "Ripple Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-float-loop",
+      "name": "Float Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-pendulum-loop",
+      "name": "Pendulum Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-pulse-loop",
+      "name": "Pulse Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-heartbeat-loop",
+      "name": "Heartbeat Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-breathing-loop",
+      "name": "Breathing Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-neon-glow-loop",
+      "name": "Neon Glow Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-color-cycle-loop",
+      "name": "Color Cycle Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-glitch-jitter-loop",
+      "name": "Glitch Jitter Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-spin-loop",
+      "name": "Spin Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "txt-loop-ticker-scroll-loop",
+      "name": "Ticker Scroll Loop",
+      "phase": "loop",
+      "duration_frames": 30
+    },
+    {
+      "id": "cap-karaoke-pop",
+      "name": "Karaoke Word Pop",
+      "phase": "caption",
+      "font": "Montserrat",
+      "highlight": "#FFE066"
+    },
+    {
+      "id": "cap-punch-hook",
+      "name": "Punch Hook Bold",
+      "phase": "caption",
+      "font": "Anton",
+      "stroke_px": 4
+    },
+    {
+      "id": "cap-clean-sub",
       "name": "Clean Fade Subtitle",
-      "kind": "caption",
+      "phase": "caption",
       "font": "Inter",
-      "weight": 700,
-      "shadow_px": 3,
-      "easing": "ease-out",
-      "duration_frames": 10
+      "shadow_px": 3
     },
     {
-      "id": "outline-fill-reveal",
-      "name": "Outline Fill Reveal",
-      "kind": "title",
-      "font": "Poppins",
-      "weight": 700,
-      "stroke_px": 3,
-      "stroke_color": "#FFFFFF",
-      "easing": "ease-in-out",
-      "duration_frames": 18
-    },
-    {
-      "id": "tracking-spread",
-      "name": "Cinematic Tracking Spread",
-      "kind": "in",
-      "property": "letter_spacing",
-      "from": -2,
-      "to": 8,
-      "easing": "ease-out-cubic",
-      "duration_frames": 22
-    },
-    {
-      "id": "scale-punch-exit",
-      "name": "Scale Punch Out",
-      "kind": "out",
-      "property": "scale",
-      "from": 1.0,
-      "to": 1.25,
-      "opacity_to": 0.0,
-      "easing": "ease-in-quad",
-      "duration_frames": 8
+      "id": "cap-neon-glow",
+      "name": "Neon Outline Glow",
+      "phase": "caption",
+      "font": "Archivo Black",
+      "glow_color": "#00E5FF"
     }
   ]
 }

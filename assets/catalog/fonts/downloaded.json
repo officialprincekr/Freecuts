@@ -81,6 +81,66 @@
       "ofl_verified": true,
       "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
       "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/OFL.txt"
+    },
+    {
+      "family": "Playfair Display",
+      "file": "PlayfairDisplay.ttf",
+      "size_bytes": 300724,
+      "sha256": "c40f2293766a503bc70cce9e512ef844a4ccb7cbcde792fe2ea31d191917d8d6",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/OFL.txt"
+    },
+    {
+      "family": "Bebas Neue",
+      "file": "BebasNeue-Regular.ttf",
+      "size_bytes": 61400,
+      "sha256": "08e4623805102d819f58601e46e345648846075e363b2ceb23313c2d1c83ec73",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/bebasneue/BebasNeue-Regular.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/bebasneue/OFL.txt"
+    },
+    {
+      "family": "Oswald",
+      "file": "Oswald.ttf",
+      "size_bytes": 172088,
+      "sha256": "5b38c246e255a12f5712d640d56bcced0472466fc68983d2d0410ec0457c2817",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/oswald/Oswald%5Bwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/oswald/OFL.txt"
+    },
+    {
+      "family": "Pacifico",
+      "file": "Pacifico-Regular.ttf",
+      "size_bytes": 329380,
+      "sha256": "5b6c0d5334a7bf77dea52b975c5a0c408878c0f7115ed5b6fb151f634b7bf701",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/pacifico/Pacifico-Regular.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/pacifico/OFL.txt"
+    },
+    {
+      "family": "Caveat",
+      "file": "Caveat.ttf",
+      "size_bytes": 403648,
+      "sha256": "0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/caveat/Caveat%5Bwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/caveat/OFL.txt"
+    },
+    {
+      "family": "Dancing Script",
+      "file": "DancingScript.ttf",
+      "size_bytes": 133636,
+      "sha256": "21808625578fe8d8cd10cb684be546dca077b27cd03a53a2f1ec11dc743c924c",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dancingscript/DancingScript%5Bwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dancingscript/OFL.txt"
     }
   ]
 }

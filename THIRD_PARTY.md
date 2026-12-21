@@ -49,6 +49,12 @@ a file header says otherwise.
 | Open Sans | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/opensans |
 | Work Sans | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/worksans |
 | JetBrains Mono | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/jetbrainsmono |
+| Playfair Display | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/playfairdisplay |
+| Bebas Neue | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/bebasneue |
+| Oswald | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/oswald |
+| Pacifico | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/pacifico |
+| Caveat | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/caveat |
+| Dancing Script | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/dancingscript |
 
 ## Model weights
 

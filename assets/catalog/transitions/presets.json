@@ -4,54 +4,129 @@
   "transitions": [
     {
       "id": "dissolve",
-      "name": "Cross Dissolve",
+      "name": "Dissolve",
+      "category": "basic",
       "shader": "dissolve.wgsl",
-      "default_frames": 18
+      "default_frames": 15
     },
     {
-      "id": "wipe-h",
-      "name": "Horizontal Wipe",
+      "id": "fade_black",
+      "name": "Fade Black",
+      "category": "basic",
+      "shader": "fade_black.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "fade_white",
+      "name": "Fade White",
+      "category": "basic",
+      "shader": "fade_white.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "wipe_horizontal",
+      "name": "Wipe Horizontal",
+      "category": "basic",
       "shader": "wipe_horizontal.wgsl",
-      "default_frames": 15,
-      "params": {
-        "softness": 0.04
-      }
+      "default_frames": 15
     },
     {
-      "id": "zoom-blur",
-      "name": "Cinematic Zoom",
+      "id": "wipe_vertical",
+      "name": "Wipe Vertical",
+      "category": "basic",
+      "shader": "wipe_vertical.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "wipe_diagonal",
+      "name": "Wipe Diagonal",
+      "category": "basic",
+      "shader": "wipe_diagonal.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "whip_pan_left",
+      "name": "Whip Pan Left",
+      "category": "camera",
+      "shader": "whip_pan_left.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "zoom_blur",
+      "name": "Zoom Blur",
+      "category": "camera",
       "shader": "zoom_blur.wgsl",
-      "default_frames": 16,
-      "params": {
-        "strength": 0.35
-      }
+      "default_frames": 15
     },
     {
-      "id": "glitch-split",
-      "name": "RGB Glitch Split",
+      "id": "pull_out",
+      "name": "Pull Out",
+      "category": "camera",
+      "shader": "pull_out.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "spin_rotate",
+      "name": "Spin Rotate",
+      "category": "camera",
+      "shader": "spin_rotate.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "glitch_split",
+      "name": "Glitch Split",
+      "category": "glitch",
       "shader": "glitch_split.wgsl",
-      "default_frames": 12,
-      "params": {
-        "intensity": 0.8
-      }
+      "default_frames": 15
     },
     {
-      "id": "light-leak",
-      "name": "Warm Light Leak",
+      "id": "vcr_flicker",
+      "name": "Vcr Flicker",
+      "category": "glitch",
+      "shader": "vcr_flicker.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "light_leak",
+      "name": "Light Leak",
+      "category": "light",
       "shader": "light_leak.wgsl",
-      "default_frames": 20,
-      "params": {
-        "warmth": 0.7
-      }
+      "default_frames": 15
     },
     {
-      "id": "luma-wipe",
+      "id": "flash_glare",
+      "name": "Flash Glare",
+      "category": "light",
+      "shader": "flash_glare.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "film_burn",
+      "name": "Film Burn",
+      "category": "light",
+      "shader": "film_burn.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "luma_wipe",
       "name": "Luma Wipe",
+      "category": "luma",
       "shader": "luma_wipe.wgsl",
-      "default_frames": 18,
-      "params": {
-        "softness": 0.08
-      }
+      "default_frames": 15
+    },
+    {
+      "id": "directional_blur",
+      "name": "Directional Blur",
+      "category": "blur",
+      "shader": "directional_blur.wgsl",
+      "default_frames": 15
+    },
+    {
+      "id": "grid_split_wipe",
+      "name": "Grid Split Wipe",
+      "category": "split",
+      "shader": "grid_split_wipe.wgsl",
+      "default_frames": 15
     }
   ]
 }

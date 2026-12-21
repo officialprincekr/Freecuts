@@ -15,9 +15,31 @@ pub enum TransitionKind {
     Glitch,
     LightLeak,
     LumaWipe,
+    ClockWipe,
+    Flash,
+    PushUp,
+    Diamond,
+    Checker,
+    Burn,
 }
 
 impl TransitionKind {
+    /// Full catalog, in menu order.
+    pub const ALL: [TransitionKind; 12] = [
+        TransitionKind::Dissolve,
+        TransitionKind::Wipe,
+        TransitionKind::Zoom,
+        TransitionKind::Glitch,
+        TransitionKind::LightLeak,
+        TransitionKind::LumaWipe,
+        TransitionKind::ClockWipe,
+        TransitionKind::Flash,
+        TransitionKind::PushUp,
+        TransitionKind::Diamond,
+        TransitionKind::Checker,
+        TransitionKind::Burn,
+    ];
+
     /// Per-pixel CPU reference of the transition at `progress` in `0..=1`.
     ///
     /// `uv` is the normalized pixel position, `from` the outgoing and `to`
@@ -64,6 +86,45 @@ impl TransitionKind {
             TransitionKind::LumaWipe => {
                 // Reveal in luminance order: dark areas of the outgoing clip first.
                 mix(from, to, ((p * 1.1 - luma(from)) / 0.1 + 0.5).clamp(0.0, 1.0))
+            }
+            TransitionKind::ClockWipe => {
+                // Sweep clockwise from the top.
+                let angle = (uv[0] - 0.5).atan2(uv[1] - 0.5) / std::f32::consts::TAU + 0.5;
+                mix(from, to, ((p * 1.1 - angle) / 0.1 + 0.5).clamp(0.0, 1.0))
+            }
+            TransitionKind::Flash => {
+                // White flash peaking mid-transition.
+                let base = mix(from, to, p);
+                let flash = (std::f32::consts::PI * p).sin();
+                [0, 1, 2].map(|i| (base[i] as f32 + (255.0 - base[i] as f32) * flash).round() as u8)
+            }
+            TransitionKind::PushUp => {
+                // Vertical wipe: the incoming clip rises from the bottom.
+                let edge = p * 1.1 - 0.05;
+                mix(from, to, ((uv[1] - (1.0 - edge)) / 0.05 + 0.5).clamp(0.0, 1.0))
+            }
+            TransitionKind::Diamond => {
+                // Growing diamond: manhattan distance from the center.
+                let d = (uv[0] - 0.5).abs() + (uv[1] - 0.5).abs();
+                mix(from, to, ((p * 1.1 - d) / 0.1).clamp(0.0, 1.0))
+            }
+            TransitionKind::Checker => {
+                // Checkerboard dissolve, cell order fixed by position.
+                let cell = ((uv[0] * 8.0).floor() + (uv[1] * 8.0).floor()) % 2.0;
+                let order = (cell * 0.5 + (uv[0] + uv[1]) * 0.25).fract();
+                mix(from, to, ((p * 1.2 - order) / 0.15).clamp(0.0, 1.0))
+            }
+            TransitionKind::Burn => {
+                // Wipe with a hot ember band at the boundary.
+                let edge = p * 1.1 - 0.05;
+                let t = ((edge - uv[0]) / 0.05 + 0.5).clamp(0.0, 1.0);
+                let base = mix(from, to, t);
+                let band = (1.0 - (uv[0] - edge).abs() / 0.08).clamp(0.0, 1.0);
+                let ember = band * (std::f32::consts::PI * p).sin();
+                [0, 1, 2].map(|i| {
+                    let hot = [255.0f32, 120.0, 20.0][i];
+                    (base[i] as f32 + hot * ember * 0.7).clamp(0.0, 255.0).round() as u8
+                })
             }
         }
     }
@@ -278,14 +339,7 @@ mod tests {
         let from = [200u8, 60, 30];
         let to = [20u8, 40, 220];
         let samples = [[0.0f32, 0.0f32], [0.25, 0.75], [0.9, 0.1], [0.5, 0.5]];
-        for kind in [
-            TransitionKind::Dissolve,
-            TransitionKind::Wipe,
-            TransitionKind::Zoom,
-            TransitionKind::Glitch,
-            TransitionKind::LightLeak,
-            TransitionKind::LumaWipe,
-        ] {
+        for kind in TransitionKind::ALL {
             for uv in samples {
                 // Start state: still the outgoing clip (glitch rows may
                 // already flip at p=0 only if the hash is negative - it is
@@ -294,7 +348,7 @@ mod tests {
                 let end = kind.sample(1.0, uv, from, to);
                 // Ends fully on the incoming clip for every kind.
                 assert_eq!(end, to, "{kind:?} at uv {uv:?} must end at 'to'");
-                if kind != TransitionKind::LightLeak {
+                if kind != TransitionKind::LightLeak && kind != TransitionKind::Flash {
                     assert_eq!(start, from, "{kind:?} at uv {uv:?} must start at 'from'");
                 }
                 // Deterministic.
