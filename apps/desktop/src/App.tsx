@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { ExportDialog } from "./ExportDialog";
+import { SettingsPanel } from "./SettingsPanel";
+import { buttonStyle, errorStyle, inputStyle } from "./ui";
 
 interface Clip {
   id: number;
@@ -28,11 +30,6 @@ interface Project {
   name: string;
   timeline: Timeline;
 }
-
-const input =
-  "w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 font-mono text-sm text-zinc-200";
-const btn =
-  "rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1 text-sm text-zinc-200 hover:bg-zinc-700";
 
 export function App() {
   const [path, setPath] = useState("");
@@ -62,28 +59,37 @@ export function App() {
   };
 
   return (
-    <main style={{ fontFamily: "system-ui", background: "#09090b", color: "#e4e4e7", minHeight: "100vh", padding: 16 }}>
-      <h1 style={{ fontSize: 18, marginBottom: 12 }}>FreeCuts</h1>
+    <main
+      style={{
+        fontFamily: "system-ui",
+        background: "var(--bg)",
+        color: "var(--text)",
+        minHeight: "100vh",
+        padding: 16,
+        transition: "background 0.2s ease, color 0.2s ease",
+      }}
+    >
+      <h1 style={{ fontSize: 18, marginBottom: 12, letterSpacing: 0.5 }}>
+        FreeCuts <span style={{ color: "var(--accent)", fontSize: 12 }}>●</span>
+      </h1>
       <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         <input
-          className={input}
+          style={inputStyle}
           value={path}
           placeholder="/path/to/project.fctsproj"
           onChange={(e) => setPath(e.target.value)}
         />
-        <button className={btn} onClick={() => void open()}>
+        <button style={buttonStyle} onClick={() => void open()}>
           Open
         </button>
-        <button className={btn} onClick={() => void save()} disabled={!project}>
+        <button style={buttonStyle} onClick={() => void save()} disabled={!project}>
           Save
         </button>
-        <button className={btn} onClick={() => setShowExport(true)}>
+        <button style={buttonStyle} onClick={() => setShowExport(true)}>
           Export
         </button>
       </div>
-      {error && (
-        <pre style={{ color: "#fca5a5", background: "#450a0a", padding: 8, borderRadius: 6 }}>{error}</pre>
-      )}
+      {error && <pre style={errorStyle}>{error}</pre>}
       {project && (
         <section>
           <p style={{ marginBottom: 8 }}>
@@ -93,9 +99,9 @@ export function App() {
           {project.timeline.tracks.map((track) => (
             <div key={track.id} style={{ marginBottom: 8 }}>
               <strong>
-                {track.name} <span style={{ color: "#71717a" }}>({track.kind})</span>
+                {track.name} <span style={{ color: "var(--muted)" }}>({track.kind})</span>
               </strong>
-              <ul style={{ margin: "4px 0 0 16px", color: "#a1a1aa" }}>
+              <ul style={{ margin: "4px 0 0 16px", color: "var(--muted)" }}>
                 {track.clips.map((clip) => (
                   <li key={clip.id}>
                     {clip.name} [{clip.start}, {clip.start + clip.duration})
@@ -108,6 +114,7 @@ export function App() {
       )}
       <CatalogPanel />
       <AiPanel />
+      <SettingsPanel />
       {showExport && (
         <ExportDialog
           projectName={project?.name ?? "freecuts-project"}

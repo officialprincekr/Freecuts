@@ -96,13 +96,13 @@ export function CatalogPanel() {
         padding: 12,
         borderRadius: 8,
         border: "1px solid #27272a",
-        background: "#18181b",
+        background: "var(--surface)",
       }}
     >
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
         <strong style={{ fontSize: 14 }}>Catalog</strong>
         {manifest && (
-          <span style={{ fontSize: 12, color: "#71717a" }}>{manifest.total_items} assets</span>
+          <span style={{ fontSize: 12, color: "var(--muted)" }}>{manifest.total_items} assets</span>
         )}
       </div>
 
@@ -117,8 +117,8 @@ export function CatalogPanel() {
               fontSize: 11,
               borderRadius: 4,
               border: "1px solid #3f3f46",
-              background: cat === category ? "#0891b2" : "#27272a",
-              color: "#e4e4e7",
+              background: cat === category ? "var(--accent)" : "var(--surface-2)",
+              color: "var(--text)",
               cursor: "pointer",
             }}
           >
@@ -137,7 +137,7 @@ export function CatalogPanel() {
             marginBottom: 8,
             borderRadius: 6,
             border: "1px solid #065f46",
-            background: "#022c22",
+            background: "var(--surface-2)",
             fontSize: 12,
           }}
         >
@@ -153,8 +153,8 @@ export function CatalogPanel() {
               padding: "2px 8px",
               borderRadius: 4,
               border: "none",
-              background: "#0891b2",
-              color: "#fff",
+              background: "var(--accent)",
+              color: "var(--accent-text)",
               cursor: "pointer",
             }}
           >
@@ -186,8 +186,8 @@ export function CatalogPanel() {
               textAlign: "left",
               borderRadius: 6,
               border: selected?.id === item.id ? "1px solid #22d3ee" : "1px solid #27272a",
-              background: "#09090b",
-              color: "#e4e4e7",
+              background: "var(--bg)",
+              color: "var(--text)",
               cursor: "pointer",
             }}
           >
@@ -206,9 +206,9 @@ export function CatalogPanel() {
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  background: "#27272a",
+                  background: "var(--surface-2)",
                   fontSize: 10,
-                  color: "#a1a1aa",
+                  color: "var(--muted)",
                   textTransform: "uppercase",
                 }}
               >
@@ -219,7 +219,7 @@ export function CatalogPanel() {
               <div style={{ fontSize: 11, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {prettyName(item.file)}
               </div>
-              <div style={{ fontSize: 10, color: "#71717a" }}>
+              <div style={{ fontSize: 10, color: "var(--muted)" }}>
                 {item.license} · {formatBytes(item.size_bytes)}
               </div>
             </div>

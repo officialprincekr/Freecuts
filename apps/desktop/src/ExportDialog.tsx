@@ -80,8 +80,8 @@ export function ExportDialog({
   };
 
   const fieldStyle = {
-    background: "#09090b",
-    color: "#e4e4e7",
+    background: "var(--bg)",
+    color: "var(--text)",
     border: "1px solid #3f3f46",
     borderRadius: 4,
     padding: "4px 6px",
@@ -105,16 +105,16 @@ export function ExportDialog({
         style={{
           width: "100%",
           maxWidth: 460,
-          background: "#18181b",
+          background: "var(--surface)",
           border: "1px solid #3f3f46",
           borderRadius: 8,
           padding: 16,
-          color: "#e4e4e7",
+          color: "var(--text)",
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
           <strong>Export (No Watermark · No 4K Cap)</strong>
-          <button type="button" onClick={onClose} style={{ background: "none", color: "#a1a1aa", border: "none", cursor: "pointer" }}>
+          <button type="button" onClick={onClose} style={{ background: "none", color: "var(--muted)", border: "none", cursor: "pointer" }}>
             Close
           </button>
         </div>
@@ -129,8 +129,8 @@ export function ExportDialog({
                 fontSize: 11,
                 borderRadius: 4,
                 border: "1px solid #3f3f46",
-                background: preset === p.id ? "#0891b2" : "#27272a",
-                color: "#fff",
+                background: preset === p.id ? "var(--accent)" : "var(--surface-2)",
+                color: "var(--accent-text)",
                 cursor: "pointer",
               }}
             >
@@ -172,12 +172,12 @@ export function ExportDialog({
           <input type="checkbox" checked={streamCopy} onChange={(e) => setStreamCopy(e.target.checked)} />
           Prefer lossless -c copy when eligible
         </label>
-        {msg && <div style={{ fontSize: 12, color: "#67e8f9", marginBottom: 8 }}>{msg}</div>}
+        {msg && <div style={{ fontSize: 12, color: "var(--ok-text)", marginBottom: 8 }}>{msg}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button type="button" onClick={onClose} style={{ ...fieldStyle, background: "#27272a", cursor: "pointer" }}>
+          <button type="button" onClick={onClose} style={{ ...fieldStyle, background: "var(--surface-2)", cursor: "pointer" }}>
             Cancel
           </button>
-          <button type="button" onClick={saveSpec} style={{ ...fieldStyle, background: "#0891b2", border: "none", cursor: "pointer" }}>
+          <button type="button" onClick={saveSpec} style={{ ...fieldStyle, background: "var(--accent)", border: "none", cursor: "pointer" }}>
             Save Export Job
           </button>
         </div>
