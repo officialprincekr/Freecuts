@@ -60,6 +60,9 @@ pub struct RichText {
     /// Optional SVG-like curve path for text-on-curve (#82).
     pub curve_path: Option<String>,
     pub guide: SafeAreaGuide,
+    /// Optional in/loop animation preset.
+    #[serde(default)]
+    pub animation: Option<TextAnimation>,
 }
 
 impl RichText {
@@ -74,6 +77,7 @@ impl RichText {
             effects: TextEffects::default(),
             curve_path: None,
             guide: SafeAreaGuide::default(),
+            animation: None,
         }
     }
 

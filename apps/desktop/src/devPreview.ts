@@ -93,6 +93,10 @@ export function installDevPreviewMock(): void {
     export_file: () => "/data/app/exports/export.json",
     import_media: (args) => `/data/app/media/${String(args?.name ?? "import.bin")}`,
     find_filler_cuts: () => JSON.stringify([]),
+    set_text_animation: (args) => {
+      const text = JSON.parse(String(args?.richTextJson ?? "{}"));
+      return JSON.stringify({ ...text, animation: String(args?.animation ?? "FadeIn") });
+    },
     apply_text_style: (args) => {
       const text = JSON.parse(String(args?.richTextJson ?? "{}"));
       return JSON.stringify({ ...text, font_size_px: 56, color: "#FFE066" });

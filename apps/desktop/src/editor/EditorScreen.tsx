@@ -1029,6 +1029,7 @@ export function EditorScreen({
                 }}
               />
             </div>
+            <h3 className="section-title">Style</h3>
             <div className="row" style={{ gap: 6 }}>
               {(catalog["text_styles"] ?? []).map((style) => (
                 <button
@@ -1049,6 +1050,67 @@ export function EditorScreen({
                   {style}
                 </button>
               ))}
+            </div>
+
+            <h3 className="section-title">Animation</h3>
+            <div className="row" style={{ gap: 6 }}>
+              {(catalog["text_animations"] ?? []).map((animation) => (
+                <button
+                  key={animation}
+                  className="chip"
+                  onClick={() =>
+                    void invoke<string>("set_text_animation", {
+                      richTextJson: JSON.stringify(
+                        selected.rich_text ?? { content: textContent },
+                      ),
+                      animation,
+                    }).then((json) => {
+                      const parsed = JSON.parse(json) as unknown;
+                      onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
+                    })
+                  }
+                >
+                  {animation}
+                </button>
+              ))}
+            </div>
+
+            <h3 className="section-title">Look</h3>
+            <div className="row" style={{ gap: 10 }}>
+              <label className="hint">
+                Size{" "}
+                <input
+                  type="range"
+                  min={12}
+                  max={160}
+                  defaultValue={(selected.rich_text as { font_size_px?: number } | undefined)?.font_size_px ?? 48}
+                  onChange={(e) =>
+                    onChange(
+                      setRichText(project, selection.trackId, selection.clipId, {
+                        ...(selected.rich_text ?? { content: textContent }),
+                        font_size_px: Number(e.target.value),
+                      }) ?? project,
+                    )
+                  }
+                />
+              </label>
+              <label className="hint">
+                Color{" "}
+                <input
+                  type="color"
+                  defaultValue={
+                    ((selected.rich_text as { color?: string } | undefined)?.color ?? "#E4E4E7")
+                  }
+                  onChange={(e) =>
+                    onChange(
+                      setRichText(project, selection.trackId, selection.clipId, {
+                        ...(selected.rich_text ?? { content: textContent }),
+                        color: e.target.value,
+                      }) ?? project,
+                    )
+                  }
+                />
+              </label>
             </div>
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
               <button className="btn btn-accent" onClick={() => setTextSheet(false)}>

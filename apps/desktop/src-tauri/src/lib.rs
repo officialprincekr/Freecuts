@@ -209,6 +209,18 @@ fn apply_text_style(rich_text_json: String, style: String) -> Result<String, Str
     serde_json::to_string(&text).map_err(|e| e.to_string())
 }
 
+/// Sets a text animation preset on a RichText JSON document.
+#[tauri::command]
+fn set_text_animation(rich_text_json: String, animation: String) -> Result<String, String> {
+    let mut text: RichText = serde_json::from_str(&rich_text_json).map_err(|e| e.to_string())?;
+    let preset = TextAnimation::ALL
+        .into_iter()
+        .find(|a| a.name() == animation)
+        .ok_or_else(|| format!("unknown animation '{animation}'"))?;
+    text.animation = Some(preset);
+    serde_json::to_string(&text).map_err(|e| e.to_string())
+}
+
 /// Samples a text animation at one local frame.
 #[tauri::command]
 fn sample_text_animation(
@@ -268,7 +280,8 @@ pub fn run() {
             list_projects,
             find_filler_cuts,
             list_media,
-            apply_text_style
+            apply_text_style,
+            set_text_animation
         ])
         .run(tauri::generate_context!())
         .expect("error while running FreeCuts");
