@@ -34,7 +34,11 @@ export function ExportSheet({
   const [aspect, setAspect] = useState("16:9");
   const [smartHdr, setSmartHdr] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [savedPath, setSavedPath] = useState<string | null>(null);
+  const initialResult =
+    import.meta.env.DEV && new URLSearchParams(window.location.search).get("sheet") === "export-result";
+  const [savedPath, setSavedPath] = useState<string | null>(
+    initialResult ? "/data/app/exports/Preview project.export-job.json" : null,
+  );
 
   const height = RESOLUTIONS[resolution];
   const ratio = ASPECTS.find((a) => a.id === aspect)?.ratio ?? 16 / 9;
@@ -99,6 +103,49 @@ export function ExportSheet({
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        {savedPath ? (
+          <div style={{ textAlign: "center", padding: "6px 0 2px" }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 999,
+                margin: "0 auto 8px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                background: "var(--accent)",
+                color: "var(--accent-text)",
+                fontSize: 22,
+                fontWeight: 700,
+              }}
+              aria-hidden="true"
+            >
+              ✓
+            </div>
+            <p style={{ margin: "0 0 8px", fontWeight: 600 }}>Export job saved</p>
+            <pre className="pre" style={{ textAlign: "left" }}>{savedPath}</pre>
+            <p className="hint">
+              Render it on a desktop or the CLI: <code>freecuts render &lt;project&gt; &lt;out&gt;</code>
+            </p>
+            <div className="row" style={{ justifyContent: "center", marginTop: 8 }}>
+              <button
+                className="btn"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(savedPath);
+                  setMsg("Path copied to clipboard");
+                }}
+              >
+                Copy path
+              </button>
+              <button className="btn btn-accent" onClick={onClose}>
+                Done
+              </button>
+            </div>
+            {msg && <p className="hint" style={{ marginTop: 6 }}>{msg}</p>}
+          </div>
+        ) : (
+          <>
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
           <strong>Export settings</strong>
           <div className="row" style={{ gap: 4 }}>
@@ -183,6 +230,8 @@ export function ExportSheet({
             Export
           </button>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

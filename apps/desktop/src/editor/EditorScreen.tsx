@@ -64,7 +64,9 @@ export function EditorScreen({
   const initialSheet = import.meta.env.DEV
     ? new URLSearchParams(window.location.search).get("sheet")
     : null;
-  const [showExport, setShowExport] = useState(initialSheet === "export");
+  const [showExport, setShowExport] = useState(
+    initialSheet === "export" || initialSheet === "export-result",
+  );
   const [mediaOpen, setMediaOpen] = useState(initialSheet === "media");
   const [mediaItems, setMediaItems] = useState<{ path: string; name: string; size: number }[]>([]);
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
