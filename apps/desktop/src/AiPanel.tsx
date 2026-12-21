@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { buttonStyle, errorStyle, inputStyle, preStyle } from "./ui";
-
 
 export function AiPanel() {
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
@@ -12,6 +10,7 @@ export function AiPanel() {
   const [packDir, setPackDir] = useState("");
   const [packs, setPacks] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
     invoke<string>("ai_catalog")
@@ -19,84 +18,104 @@ export function AiPanel() {
       .catch((e) => setError(String(e)));
   }, []);
 
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (label: string, fn: () => Promise<void>) => {
+    setBusy(label);
     try {
       await fn();
       setError(null);
     } catch (e) {
       setError(String(e));
+    } finally {
+      setBusy(null);
     }
   };
 
   return (
-    <section style={{ marginTop: 16 }}>
-      <h2 style={{ fontSize: 14, marginBottom: 8 }}>AI tools</h2>
-      {error && (
-        <pre style={errorStyle}>{error}</pre>
-      )}
+    <section className="panel">
+      <h2 className="panel-title">AI tools</h2>
+      {error && <pre className="error">{error}</pre>}
 
-      <h3 style={{ fontSize: 13, margin: "8px 0 4px" }}>Captions (SRT/VTT)</h3>
-      <textarea style={inputStyle} rows={4} value={srt} onChange={(e) => setSrt(e.target.value)} />
-      <div style={{ display: "flex", gap: 8, margin: "6px 0" }}>
+      <h3 className="section-title">Captions (SRT/VTT)</h3>
+      <textarea
+        className="textarea"
+        rows={4}
+        aria-label="Caption text"
+        value={srt}
+        onChange={(e) => setSrt(e.target.value)}
+      />
+      <div className="row" style={{ margin: "6px 0" }}>
         <button
-          style={buttonStyle}
+          className="btn"
+          disabled={busy === "import"}
           onClick={() =>
-            void run(async () => {
+            void run("import", async () => {
               setCues(await invoke<string>("caption_import", { text: srt, fpsNum: 30, fpsDen: 1 }));
             })
           }
         >
-          Import
+          {busy === "import" ? "Importing…" : "Import"}
         </button>
-        <select style={{ ...inputStyle, width: 90 }} value={format} onChange={(e) => setFormat(e.target.value)}>
+        <select
+          className="select"
+          aria-label="Caption export format"
+          value={format}
+          onChange={(e) => setFormat(e.target.value)}
+        >
           <option value="srt">srt</option>
           <option value="vtt">vtt</option>
           <option value="ass">ass</option>
         </select>
         <button
-          style={buttonStyle}
-          disabled={!cues}
+          className="btn btn-accent"
+          disabled={!cues || busy === "export"}
           onClick={() =>
-            void run(async () => {
+            void run("export", async () => {
               setExported(
-                await invoke<string>("caption_export", { cuesJson: cues, format, fpsNum: 30, fpsDen: 1 }),
+                await invoke<string>("caption_export", {
+                  cuesJson: cues,
+                  format,
+                  fpsNum: 30,
+                  fpsDen: 1,
+                }),
               );
             })
           }
         >
-          Export
+          {busy === "export" ? "Exporting…" : "Export"}
         </button>
       </div>
-      {cues && <pre style={preStyle}>{cues}</pre>}
-      {exported && <pre style={preStyle}>{exported}</pre>}
+      {cues && <pre className="pre">{cues}</pre>}
+      {exported && <pre className="pre">{exported}</pre>}
 
-      <h3 style={{ fontSize: 13, margin: "12px 0 4px" }}>Catalog</h3>
+      <h3 className="section-title">Catalog</h3>
       {Object.entries(catalog).map(([group, names]) => (
-        <p key={group} style={{ margin: "2px 0", fontSize: 13, color: "var(--muted)" }}>
-          <strong style={{ color: "var(--text)" }}>{group.replaceAll("_", " ")}</strong>: {names.join(", ")}
+        <p key={group} className="catalog-group">
+          <strong>{group.replaceAll("_", " ")}</strong>: {names.join(", ")}
         </p>
       ))}
 
-      <h3 style={{ fontSize: 13, margin: "12px 0 4px" }}>Preset packs</h3>
-      <div style={{ display: "flex", gap: 8 }}>
+      <h3 className="section-title">Preset packs</h3>
+      <div className="row">
         <input
-          style={inputStyle}
+          className="input grow"
           value={packDir}
           placeholder="/path/to/presets"
+          aria-label="Preset pack directory"
           onChange={(e) => setPackDir(e.target.value)}
         />
         <button
-          style={buttonStyle}
+          className="btn"
+          disabled={busy === "packs"}
           onClick={() =>
-            void run(async () => {
+            void run("packs", async () => {
               setPacks(await invoke<string>("load_preset_packs", { dir: packDir }));
             })
           }
         >
-          Load
+          {busy === "packs" ? "Loading…" : "Load"}
         </button>
       </div>
-      {packs && <pre style={preStyle}>{packs}</pre>}
+      {packs && <pre className="pre">{packs}</pre>}
     </section>
   );
 }

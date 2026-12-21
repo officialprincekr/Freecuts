@@ -79,15 +79,6 @@ export function ExportDialog({
     setMsg("Saved export job spec (no watermark, no 4K cap).");
   };
 
-  const fieldStyle = {
-    background: "var(--bg)",
-    color: "var(--text)",
-    border: "1px solid #3f3f46",
-    borderRadius: 4,
-    padding: "4px 6px",
-    fontSize: 12,
-  };
-
   return (
     <div
       style={{
@@ -102,19 +93,12 @@ export function ExportDialog({
       }}
     >
       <div
-        style={{
-          width: "100%",
-          maxWidth: 460,
-          background: "var(--surface)",
-          border: "1px solid #3f3f46",
-          borderRadius: 8,
-          padding: 16,
-          color: "var(--text)",
-        }}
+        className="panel"
+        style={{ width: "100%", maxWidth: 460, margin: 0, padding: 16 }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
           <strong>Export (No Watermark · No 4K Cap)</strong>
-          <button type="button" onClick={onClose} style={{ background: "none", color: "var(--muted)", border: "none", cursor: "pointer" }}>
+          <button type="button" onClick={onClose} className="btn btn-ghost">
             Close
           </button>
         </div>
@@ -124,15 +108,8 @@ export function ExportDialog({
               key={p.id}
               type="button"
               onClick={() => applyPreset(p.id)}
-              style={{
-                padding: "4px 8px",
-                fontSize: 11,
-                borderRadius: 4,
-                border: "1px solid #3f3f46",
-                background: preset === p.id ? "var(--accent)" : "var(--surface-2)",
-                color: "var(--accent-text)",
-                cursor: "pointer",
-              }}
+              className={`chip${preset === p.id ? " chip-active" : ""}`}
+              aria-pressed={preset === p.id}
             >
               {p.label}
             </button>
@@ -141,7 +118,7 @@ export function ExportDialog({
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10, fontSize: 12 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             Codec
-            <select value={codec} onChange={(e) => setCodec(e.target.value)} style={fieldStyle}>
+            <select value={codec} onChange={(e) => setCodec(e.target.value)} className="input">
               {CODECS.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
@@ -149,7 +126,7 @@ export function ExportDialog({
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             HW Encoder
-            <select value={encoder} onChange={(e) => setEncoder(e.target.value)} style={fieldStyle}>
+            <select value={encoder} onChange={(e) => setEncoder(e.target.value)} className="input">
               {HW.map((h) => (
                 <option key={h} value={h}>{h}</option>
               ))}
@@ -157,11 +134,11 @@ export function ExportDialog({
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             Width
-            <input type="number" value={width} onChange={(e) => setWidth(Number(e.target.value))} style={fieldStyle} />
+            <input type="number" value={width} onChange={(e) => setWidth(Number(e.target.value))} className="input" />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             Height
-            <input type="number" value={height} onChange={(e) => setHeight(Number(e.target.value))} style={fieldStyle} />
+            <input type="number" value={height} onChange={(e) => setHeight(Number(e.target.value))} className="input" />
           </label>
         </div>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, marginBottom: 8 }}>
@@ -174,10 +151,10 @@ export function ExportDialog({
         </label>
         {msg && <div style={{ fontSize: 12, color: "var(--ok-text)", marginBottom: 8 }}>{msg}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button type="button" onClick={onClose} style={{ ...fieldStyle, background: "var(--surface-2)", cursor: "pointer" }}>
+          <button type="button" onClick={onClose} className="btn">
             Cancel
           </button>
-          <button type="button" onClick={saveSpec} style={{ ...fieldStyle, background: "var(--accent)", border: "none", cursor: "pointer" }}>
+          <button type="button" onClick={saveSpec} className="btn btn-accent">
             Save Export Job
           </button>
         </div>

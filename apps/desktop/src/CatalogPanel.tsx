@@ -90,20 +90,10 @@ export function CatalogPanel() {
   };
 
   return (
-    <section
-      style={{
-        marginTop: 16,
-        padding: 12,
-        borderRadius: 8,
-        border: "1px solid #27272a",
-        background: "var(--surface)",
-      }}
-    >
-      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
-        <strong style={{ fontSize: 14 }}>Catalog</strong>
-        {manifest && (
-          <span style={{ fontSize: 12, color: "var(--muted)" }}>{manifest.total_items} assets</span>
-        )}
+    <section className="panel">
+      <div className="row" style={{ marginBottom: 8 }}>
+        <h2 className="panel-title" style={{ margin: 0 }}>Catalog</h2>
+        {manifest && <span className="hint">{manifest.total_items} assets</span>}
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
@@ -112,15 +102,8 @@ export function CatalogPanel() {
             key={cat}
             type="button"
             onClick={() => setCategory(cat)}
-            style={{
-              padding: "2px 8px",
-              fontSize: 11,
-              borderRadius: 4,
-              border: "1px solid #3f3f46",
-              background: cat === category ? "var(--accent)" : "var(--surface-2)",
-              color: "var(--text)",
-              cursor: "pointer",
-            }}
+            className={`chip${cat === category ? " chip-active" : ""}`}
+            aria-pressed={cat === category}
           >
             {cat}
           </button>
@@ -135,8 +118,8 @@ export function CatalogPanel() {
             alignItems: "center",
             padding: "6px 8px",
             marginBottom: 8,
-            borderRadius: 6,
-            border: "1px solid #065f46",
+            borderRadius: 8,
+            border: "1px solid var(--border)",
             background: "var(--surface-2)",
             fontSize: 12,
           }}
@@ -149,14 +132,7 @@ export function CatalogPanel() {
             type="button"
             disabled={busy}
             onClick={() => void downloadAndVerify(selected)}
-            style={{
-              padding: "2px 8px",
-              borderRadius: 4,
-              border: "none",
-              background: "var(--accent)",
-              color: "var(--accent-text)",
-              cursor: "pointer",
-            }}
+            className="btn btn-accent"
           >
             {busy ? "Downloading…" : "Download & Verify"}
           </button>
@@ -184,11 +160,12 @@ export function CatalogPanel() {
               padding: 0,
               overflow: "hidden",
               textAlign: "left",
-              borderRadius: 6,
-              border: selected?.id === item.id ? "1px solid #22d3ee" : "1px solid #27272a",
+              borderRadius: 8,
+              border: `1px solid ${selected?.id === item.id ? "var(--accent)" : "var(--border)"}`,
               background: "var(--bg)",
               color: "var(--text)",
               cursor: "pointer",
+              transition: "border-color 0.15s ease",
             }}
           >
             {item.preview_path && item.category === "luts" ? (

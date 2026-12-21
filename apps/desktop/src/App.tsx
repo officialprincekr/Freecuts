@@ -4,7 +4,6 @@ import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { ExportDialog } from "./ExportDialog";
 import { SettingsPanel } from "./SettingsPanel";
-import { buttonStyle, errorStyle, inputStyle } from "./ui";
 
 interface Clip {
   id: number;
@@ -36,8 +35,10 @@ export function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showExport, setShowExport] = useState(false);
+  const [opening, setOpening] = useState(false);
 
   const open = async () => {
+    setOpening(true);
     try {
       const json: string = await invoke("open_project", { path });
       setProject(JSON.parse(json) as Project);
@@ -45,6 +46,8 @@ export function App() {
     } catch (e) {
       setError(String(e));
       setProject(null);
+    } finally {
+      setOpening(false);
     }
   };
 
@@ -59,49 +62,48 @@ export function App() {
   };
 
   return (
-    <main
-      style={{
-        fontFamily: "system-ui",
-        background: "var(--bg)",
-        color: "var(--text)",
-        minHeight: "100vh",
-        padding: 16,
-        transition: "background 0.2s ease, color 0.2s ease",
-      }}
-    >
-      <h1 style={{ fontSize: 18, marginBottom: 12, letterSpacing: 0.5 }}>
-        FreeCuts <span style={{ color: "var(--accent)", fontSize: 12 }}>●</span>
-      </h1>
-      <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+    <main className="shell">
+      <header className="header">
+        <div className="brand">
+          <span className="brand-dot">●</span>
+          FreeCuts
+          <span className="brand-sub">local-first video editor</span>
+        </div>
+      </header>
+
+      <div className="row">
         <input
-          style={inputStyle}
+          className="input grow"
           value={path}
           placeholder="/path/to/project.fctsproj"
+          aria-label="Project file path"
           onChange={(e) => setPath(e.target.value)}
         />
-        <button style={buttonStyle} onClick={() => void open()}>
-          Open
+        <button className="btn" onClick={() => void open()} disabled={opening}>
+          {opening ? "Opening…" : "Open"}
         </button>
-        <button style={buttonStyle} onClick={() => void save()} disabled={!project}>
+        <button className="btn" onClick={() => void save()} disabled={!project}>
           Save
         </button>
-        <button style={buttonStyle} onClick={() => setShowExport(true)}>
+        <button className="btn" onClick={() => setShowExport(true)}>
           Export
         </button>
       </div>
-      {error && <pre style={errorStyle}>{error}</pre>}
+
+      {error && <pre className="error" style={{ marginTop: 12 }}>{error}</pre>}
+
       {project && (
-        <section>
-          <p style={{ marginBottom: 8 }}>
+        <section className="panel">
+          <h2 className="panel-title">
             {project.name} · schema v{project.schema_version} · {project.timeline.fps.num}/
             {project.timeline.fps.den} fps
-          </p>
+          </h2>
           {project.timeline.tracks.map((track) => (
             <div key={track.id} style={{ marginBottom: 8 }}>
               <strong>
-                {track.name} <span style={{ color: "var(--muted)" }}>({track.kind})</span>
+                {track.name} <span className="hint">({track.kind})</span>
               </strong>
-              <ul style={{ margin: "4px 0 0 16px", color: "var(--muted)" }}>
+              <ul className="clip-list">
                 {track.clips.map((clip) => (
                   <li key={clip.id}>
                     {clip.name} [{clip.start}, {clip.start + clip.duration})
@@ -112,9 +114,11 @@ export function App() {
           ))}
         </section>
       )}
+
       <CatalogPanel />
       <AiPanel />
       <SettingsPanel />
+
       {showExport && (
         <ExportDialog
           projectName={project?.name ?? "freecuts-project"}
