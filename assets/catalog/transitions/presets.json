@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "transitions": [
+    {
+      "id": "dissolve",
+      "name": "Cross Dissolve",
+      "shader": "dissolve.wgsl",
+      "default_frames": 18
+    },
+    {
+      "id": "wipe-h",
+      "name": "Horizontal Wipe",
+      "shader": "wipe_horizontal.wgsl",
+      "default_frames": 15,
+      "params": {
+        "softness": 0.04
+      }
+    },
+    {
+      "id": "zoom-blur",
+      "name": "Cinematic Zoom",
+      "shader": "zoom_blur.wgsl",
+      "default_frames": 16,
+      "params": {
+        "strength": 0.35
+      }
+    },
+    {
+      "id": "glitch-split",
+      "name": "RGB Glitch Split",
+      "shader": "glitch_split.wgsl",
+      "default_frames": 12,
+      "params": {
+        "intensity": 0.8
+      }
+    },
+    {
+      "id": "light-leak",
+      "name": "Warm Light Leak",
+      "shader": "light_leak.wgsl",
+      "default_frames": 20,
+      "params": {
+        "warmth": 0.7
+      }
+    },
+    {
+      "id": "luma-wipe",
+      "name": "Luma Wipe",
+      "shader": "luma_wipe.wgsl",
+      "default_frames": 18,
+      "params": {
+        "softness": 0.08
+      }
+    }
+  ]
+}

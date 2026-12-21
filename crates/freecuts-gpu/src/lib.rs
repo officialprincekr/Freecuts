@@ -246,6 +246,16 @@ pub enum Effect {
     Posterize { amount: f32 },
     Scanlines { amount: f32 },
     Duotone { amount: f32 },
+    Mirror { amount: f32 },
+    Kaleidoscope { amount: f32 },
+    Twirl { amount: f32 },
+    Bulge { amount: f32 },
+    Edge { amount: f32 },
+    Emboss { amount: f32 },
+    Blur { amount: f32 },
+    Threshold { amount: f32 },
+    NightVision { amount: f32 },
+    SepiaTone { amount: f32 },
 }
 
 impl Effect {
@@ -265,6 +275,16 @@ impl Effect {
             Effect::Posterize { .. } => 11,
             Effect::Scanlines { .. } => 12,
             Effect::Duotone { .. } => 13,
+            Effect::Mirror { .. } => 14,
+            Effect::Kaleidoscope { .. } => 15,
+            Effect::Twirl { .. } => 16,
+            Effect::Bulge { .. } => 17,
+            Effect::Edge { .. } => 18,
+            Effect::Emboss { .. } => 19,
+            Effect::Blur { .. } => 20,
+            Effect::Threshold { .. } => 21,
+            Effect::NightVision { .. } => 22,
+            Effect::SepiaTone { .. } => 23,
         }
     }
 
@@ -284,6 +304,16 @@ impl Effect {
             Effect::Posterize { amount } => amount,
             Effect::Scanlines { amount } => amount,
             Effect::Duotone { amount } => amount,
+            Effect::Mirror { amount } => amount,
+            Effect::Kaleidoscope { amount } => amount,
+            Effect::Twirl { amount } => amount,
+            Effect::Bulge { amount } => amount,
+            Effect::Edge { amount } => amount,
+            Effect::Emboss { amount } => amount,
+            Effect::Blur { amount } => amount,
+            Effect::Threshold { amount } => amount,
+            Effect::NightVision { amount } => amount,
+            Effect::SepiaTone { amount } => amount,
         }
     }
 
@@ -435,6 +465,88 @@ fn apply_effect(uv: vec2<f32>) -> vec3<f32> {
             // Halation: warm-tinted glow, like light bleeding through film.
             let acc = glow(uv);
             c = c + acc * p.amount * vec3<f32>(1.0, 0.55, 0.25);
+        }
+        case 14u: {
+            // Mirror: fold the left half onto the right.
+            let uv2 = vec2<f32>(select(1.0 - uv.x, uv.x, uv.x < 0.5), uv.y);
+            c = mix(c, sample_top(uv2), clamp(p.amount, 0.0, 1.0));
+        }
+        case 15u: {
+            // Kaleidoscope: polar fold into six wedges.
+            let d = uv - vec2<f32>(0.5);
+            let radius = length(d);
+            let angle = atan2(d.y, d.x);
+            let wedge = 6.2831853 / 6.0;
+            let folded = abs(angle % wedge - wedge * 0.5);
+            let uv2 = vec2<f32>(0.5) + vec2<f32>(cos(folded), sin(folded)) * radius;
+            c = mix(c, sample_top(clamp(uv2, vec2<f32>(0.0), vec2<f32>(1.0))), p.amount);
+        }
+        case 16u: {
+            // Twirl: rotate more toward the center.
+            let d = uv - vec2<f32>(0.5);
+            let radius = length(d);
+            let angle = p.amount * 4.0 * (1.0 - smoothstep(0.0, 0.5, radius));
+            let cs = cos(angle);
+            let sn = sin(angle);
+            let uv2 = vec2<f32>(0.5) + vec2<f32>(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+            c = sample_top(clamp(uv2, vec2<f32>(0.0), vec2<f32>(1.0)));
+        }
+        case 17u: {
+            // Bulge: magnify the center, pinch the rim.
+            let d = (uv - vec2<f32>(0.5)) * 2.0;
+            let r2 = dot(d, d);
+            let uv2 = vec2<f32>(0.5) + d * (1.0 + p.amount * (1.0 - r2) * 0.5) * 0.5;
+            c = sample_top(clamp(uv2, vec2<f32>(0.0), vec2<f32>(1.0)));
+        }
+        case 18u: {
+            // Edge: central-difference gradient magnitude.
+            let lw = vec3<f32>(0.299, 0.587, 0.114);
+            let dx = vec2<f32>(p.texel.x, 0.0);
+            let dy = vec2<f32>(0.0, p.texel.y);
+            let gx = dot(sample_top(uv + dx) - sample_top(uv - dx), lw);
+            let gy = dot(sample_top(uv + dy) - sample_top(uv - dy), lw);
+            let edge = clamp(length(vec2<f32>(gx, gy)) * 4.0, 0.0, 1.0);
+            c = mix(c, vec3<f32>(edge), clamp(p.amount, 0.0, 1.0));
+        }
+        case 19u: {
+            // Emboss: diagonal difference added back as relief.
+            let lw = vec3<f32>(0.299, 0.587, 0.114);
+            let step = (p.texel.x + p.texel.y) * 0.5;
+            let diff = dot(
+                sample_top(uv + vec2<f32>(step, step)) - sample_top(uv - vec2<f32>(step, step)),
+                lw
+            );
+            c = clamp(c + vec3<f32>(diff * p.amount * 2.0), vec3<f32>(0.0), vec3<f32>(1.0));
+        }
+        case 20u: {
+            // Blur: four-tap box.
+            let d = p.texel * clamp(p.amount, 0.0, 1.0) * 6.0;
+            let acc = sample_top(uv + vec2<f32>(d.x, 0.0)) + sample_top(uv - vec2<f32>(d.x, 0.0))
+                    + sample_top(uv + vec2<f32>(0.0, d.y)) + sample_top(uv - vec2<f32>(0.0, d.y));
+            c = mix(c, acc * 0.25, clamp(p.amount, 0.0, 1.0));
+        }
+        case 21u: {
+            // Threshold: hard luma cut.
+            let y = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+            let edge = mix(0.2, 0.8, clamp(p.amount, 0.0, 1.0));
+            c = vec3<f32>(select(0.0, 1.0, y > edge));
+        }
+        case 22u: {
+            // Night vision: green gain, noise and a soft scope vignette.
+            let y = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+            let n = (hash21(uv * 512.0, p.seed) - 0.5) * 0.2;
+            let scope = 1.0 - smoothstep(0.4, 0.9, distance(uv, vec2<f32>(0.5)));
+            c = vec3<f32>(0.05, 0.9, 0.15) * clamp(y * 1.4 + n, 0.0, 1.0)
+                * mix(1.0, scope, clamp(p.amount, 0.0, 1.0));
+        }
+        case 23u: {
+            // Sepia tone: classic warm monochrome mix.
+            let s = vec3<f32>(
+                dot(c, vec3<f32>(0.393, 0.769, 0.189)),
+                dot(c, vec3<f32>(0.349, 0.686, 0.168)),
+                dot(c, vec3<f32>(0.272, 0.534, 0.131))
+            );
+            c = mix(c, s, clamp(p.amount, 0.0, 1.0));
         }
         case 10u: {
             // Pixelate: snap the sample to a block grid.

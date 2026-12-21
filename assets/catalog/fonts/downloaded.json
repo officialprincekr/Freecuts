@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "license": "OFL-1.1",
+  "fonts": [
+    {
+      "family": "Inter",
+      "file": "Inter.ttf",
+      "size_bytes": 876576,
+      "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/OFL.txt"
+    },
+    {
+      "family": "Montserrat",
+      "file": "Montserrat.ttf",
+      "size_bytes": 744936,
+      "sha256": "0f7b311b2f3279e4eef9b2f968bcdbab6e28f4daeb1f049f4f278a902bcd82f7",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/OFL.txt"
+    },
+    {
+      "family": "Poppins",
+      "file": "Poppins-Bold.ttf",
+      "size_bytes": 155996,
+      "sha256": "983676516167748b74de6f4771fb384c664fd913acb8b471122ecacf5da5ea6c",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/OFL.txt"
+    },
+    {
+      "family": "Anton",
+      "file": "Anton-Regular.ttf",
+      "size_bytes": 170812,
+      "sha256": "a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/OFL.txt"
+    },
+    {
+      "family": "Archivo Black",
+      "file": "ArchivoBlack-Regular.ttf",
+      "size_bytes": 90988,
+      "sha256": "dd9a89a019b4849f66ab75455fe7bdf931311042cbb0f0f97acc061539703180",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/archivoblack/ArchivoBlack-Regular.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/archivoblack/OFL.txt"
+    },
+    {
+      "family": "Open Sans",
+      "file": "OpenSans.ttf",
+      "size_bytes": 532636,
+      "sha256": "36643644f318a812aab2d2ed3bb98f8cf0872527f835fe9398d95fe6b9adb878",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans%5Bwdth%2Cwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OFL.txt"
+    },
+    {
+      "family": "Work Sans",
+      "file": "WorkSans.ttf",
+      "size_bytes": 361072,
+      "sha256": "f50f61f2ba738e239442d40bf1069adb195c224b6a5a73a581fc2f3ed62a9f63",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/worksans/WorkSans%5Bwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/worksans/OFL.txt"
+    },
+    {
+      "family": "JetBrains Mono",
+      "file": "JetBrainsMono.ttf",
+      "size_bytes": 187208,
+      "sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
+      "license": "OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/OFL.txt"
+    }
+  ]
+}

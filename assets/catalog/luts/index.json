@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "luts": [
+    {
+      "file": "cine-teal-orange.cube",
+      "title": "Cine Teal & Orange",
+      "size": 17,
+      "description": "Moody shadows toward teal, warm highlights",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "warm-golden-hour.cube",
+      "title": "Warm Golden Hour",
+      "size": 17,
+      "description": "Soft amber warmth for daylight and vlogs",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "vintage-fade-film.cube",
+      "title": "Vintage Fade Film",
+      "size": 17,
+      "description": "Lifted blacks and softened analog contrast",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "cool-matte-slate.cube",
+      "title": "Cool Matte Slate",
+      "size": 17,
+      "description": "Subtle blue-slate shadows with matte floor",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "clean-crisp-hd.cube",
+      "title": "Clean Crisp HD",
+      "size": 17,
+      "description": "Balanced clarity, natural WB, gentle saturation boost",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "cyberpunk-neon-night.cube",
+      "title": "Cyberpunk Neon Night",
+      "size": 17,
+      "description": "High contrast cyan shadows with magenta-blue highs",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "bw-high-contrast.cube",
+      "title": "B&W High Contrast",
+      "size": 17,
+      "description": "Punchy monochrome Rec.709 S-curve",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "bw-soft-silver.cube",
+      "title": "B&W Soft Silver",
+      "size": 17,
+      "description": "Lifted silver-gelatin monochrome tone",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "sunset-peach.cube",
+      "title": "Sunset Peach",
+      "size": 17,
+      "description": "Warm peach highlights with soft twilight shadows",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "emerald-forest.cube",
+      "title": "Emerald Forest",
+      "size": 17,
+      "description": "Rich natural greens with grounded dark shadows",
+      "license": "Apache-2.0"
+    }
+  ]
+}

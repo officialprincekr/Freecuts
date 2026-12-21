@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "effects": [
+    {
+      "id": "soft-dream-bloom",
+      "name": "Soft Dream Bloom",
+      "shader": "shaders/effects/bloom.wgsl",
+      "intensity": 0.45
+    },
+    {
+      "id": "analog-16mm",
+      "name": "Analog 16mm Grain",
+      "shader": "shaders/effects/grain.wgsl",
+      "intensity": 0.35
+    },
+    {
+      "id": "film-halation",
+      "name": "Red Film Halation",
+      "shader": "shaders/effects/halation.wgsl",
+      "intensity": 0.4
+    },
+    {
+      "id": "retro-vhs",
+      "name": "90s Tape VHS",
+      "shader": "shaders/effects/vhs.wgsl",
+      "intensity": 0.65
+    },
+    {
+      "id": "rgb-fringe",
+      "name": "Chromatic Fringe",
+      "shader": "shaders/effects/chromatic_aberration.wgsl",
+      "intensity": 0.3
+    },
+    {
+      "id": "digital-glitch",
+      "name": "Digital Glitch",
+      "shader": "shaders/effects/glitch.wgsl",
+      "intensity": 0.55
+    },
+    {
+      "id": "crisp-sharpen",
+      "name": "Crisp Detail",
+      "shader": "shaders/effects/sharpen.wgsl",
+      "intensity": 0.35
+    },
+    {
+      "id": "focus-vignette",
+      "name": "Soft Vignette",
+      "shader": "shaders/effects/vignette.wgsl",
+      "intensity": 0.4
+    },
+    {
+      "id": "water-ripple",
+      "name": "Ripple Distort",
+      "shader": "shaders/effects/ripple_distort.wgsl",
+      "intensity": 0.45
+    }
+  ]
+}

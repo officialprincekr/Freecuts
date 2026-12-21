@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "license_policy": "SIL Open Font License 1.1 (OFL-1.1) only \u2014 safe for commercial and open-source redistribution",
+  "fonts": [
+    {
+      "family": "Montserrat",
+      "weights": [
+        600,
+        700,
+        800,
+        900
+      ],
+      "use": "social captions & titles",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Montserrat"
+    },
+    {
+      "family": "Roboto",
+      "weights": [
+        500,
+        700,
+        900
+      ],
+      "use": "general subtitles & UI",
+      "license": "Apache-2.0 / OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Roboto"
+    },
+    {
+      "family": "Poppins",
+      "weights": [
+        600,
+        700,
+        800
+      ],
+      "use": "lifestyle & clean captions",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Poppins"
+    },
+    {
+      "family": "Inter",
+      "weights": [
+        500,
+        700,
+        800
+      ],
+      "use": "UI, numbers, tutorials",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Inter"
+    },
+    {
+      "family": "Anton",
+      "weights": [
+        400
+      ],
+      "use": "high-impact 1-3 word hooks",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Anton"
+    },
+    {
+      "family": "Archivo Black",
+      "weights": [
+        400
+      ],
+      "use": "gaming & sports bold captions",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Archivo+Black"
+    },
+    {
+      "family": "Open Sans",
+      "weights": [
+        600,
+        700
+      ],
+      "use": "multi-line storytelling",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Open+Sans"
+    },
+    {
+      "family": "Work Sans",
+      "weights": [
+        600,
+        700
+      ],
+      "use": "crisp small subtitles",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Work+Sans"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weights": [
+        400,
+        600
+      ],
+      "use": "timecode & editor monospace UI",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/JetBrains+Mono"
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "license": "Apache-2.0",
+  "presets": [
+    {
+      "id": "karaoke-word-pop",
+      "name": "Karaoke Word Pop",
+      "kind": "caption",
+      "font": "Montserrat",
+      "weight": 800,
+      "highlight_color": "#FFE066",
+      "easing": "ease-out-back",
+      "duration_frames": 8
+    },
+    {
+      "id": "punch-hook-anton",
+      "name": "Punch Hook Bold",
+      "kind": "title",
+      "font": "Anton",
+      "weight": 400,
+      "stroke_px": 4,
+      "stroke_color": "#000000",
+      "easing": "spring",
+      "duration_frames": 10
+    },
+    {
+      "id": "smooth-slide-up",
+      "name": "Smooth Slide Up",
+      "kind": "in",
+      "property": "position_y",
+      "from": 40,
+      "to": 0,
+      "easing": "ease-out-cubic",
+      "duration_frames": 14
+    },
+    {
+      "id": "elastic-bounce-in",
+      "name": "Elastic Bounce In",
+      "kind": "in",
+      "property": "scale",
+      "from": 0.6,
+      "to": 1.0,
+      "easing": "ease-out-back",
+      "duration_frames": 12
+    },
+    {
+      "id": "typewriter-reveal",
+      "name": "Typewriter Reveal",
+      "kind": "in",
+      "property": "visible_chars",
+      "easing": "linear",
+      "duration_frames": 24
+    },
+    {
+      "id": "neon-glow-pulse",
+      "name": "Neon Glow Pulse",
+      "kind": "loop",
+      "font": "Archivo Black",
+      "glow_color": "#00E5FF",
+      "glow_radius": 12,
+      "easing": "ease-in-out",
+      "duration_frames": 30
+    },
+    {
+      "id": "clean-fade-sub",
+      "name": "Clean Fade Subtitle",
+      "kind": "caption",
+      "font": "Inter",
+      "weight": 700,
+      "shadow_px": 3,
+      "easing": "ease-out",
+      "duration_frames": 10
+    },
+    {
+      "id": "outline-fill-reveal",
+      "name": "Outline Fill Reveal",
+      "kind": "title",
+      "font": "Poppins",
+      "weight": 700,
+      "stroke_px": 3,
+      "stroke_color": "#FFFFFF",
+      "easing": "ease-in-out",
+      "duration_frames": 18
+    },
+    {
+      "id": "tracking-spread",
+      "name": "Cinematic Tracking Spread",
+      "kind": "in",
+      "property": "letter_spacing",
+      "from": -2,
+      "to": 8,
+      "easing": "ease-out-cubic",
+      "duration_frames": 22
+    },
+    {
+      "id": "scale-punch-exit",
+      "name": "Scale Punch Out",
+      "kind": "out",
+      "property": "scale",
+      "from": 1.0,
+      "to": 1.25,
+      "opacity_to": 0.0,
+      "easing": "ease-in-quad",
+      "duration_frames": 8
+    }
+  ]
+}

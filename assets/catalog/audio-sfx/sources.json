@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "policy": "Track per-file license before bundling into FreeCuts releases. Prefer CC0 (Public Domain).",
+  "sources": [
+    {
+      "name": "Lots of Sounds",
+      "url": "https://lotsofsounds.com",
+      "license": "CC0",
+      "attribution_required": false,
+      "best_for": "whooshes, foley, impacts, ambience",
+      "status": "verified_http_200",
+      "notes": "CC0 confirmed; 10 free web downloads/day, paid API optional"
+    },
+    {
+      "name": "Selekt Audio Sound Lab",
+      "url": "https://selektaudio.com",
+      "license": "CC0",
+      "attribution_required": false,
+      "best_for": "cinematic hits, BPM-tagged loops",
+      "status": "dns_timeout",
+      "notes": "Unreachable during 2026-12-21 verification (DNS timeout)"
+    },
+    {
+      "name": "Big Sound Bank",
+      "url": "https://bigsoundbank.com",
+      "license": "Public Domain / Free",
+      "attribution_required": false,
+      "best_for": "WAV/OGG utility SFX",
+      "status": "verified_http_200",
+      "notes": "CC0 confirmed; 3,500+ royalty-free sounds by Joseph SARDIN"
+    },
+    {
+      "name": "Chosic CC0 Music",
+      "url": "https://www.chosic.com",
+      "license": "CC0 (verify per track)",
+      "attribution_required": false,
+      "best_for": "background tracks"
+    },
+    {
+      "name": "Freesound (CC0 filter)",
+      "url": "https://freesound.org",
+      "license": "CC0 (when filtered)",
+      "attribution_required": false,
+      "best_for": "field recordings & niche foley"
+    },
+    {
+      "name": "Mixkit",
+      "url": "https://mixkit.co",
+      "license": "Mixkit Free License (not Apache-2.0 redistributable)",
+      "attribution_required": false,
+      "best_for": "end-user optional downloads only"
+    }
+  ],
+  "recommended_categories": [
+    "whoosh",
+    "riser",
+    "bass-drop",
+    "click-ui",
+    "camera-shutter",
+    "pop",
+    "film-projector",
+    "room-tone"
+  ]
+}

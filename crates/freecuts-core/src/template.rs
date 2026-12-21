@@ -17,6 +17,57 @@ pub enum TransitionKind {
     LumaWipe,
 }
 
+impl TransitionKind {
+    /// Per-pixel CPU reference of the transition at `progress` in `0..=1`.
+    ///
+    /// `uv` is the normalized pixel position, `from` the outgoing and `to`
+    /// the incoming color. The GPU shaders mirror this math; keeping it here
+    /// makes the transition set testable without a GPU.
+    pub fn sample(self, progress: f32, uv: [f32; 2], from: [u8; 3], to: [u8; 3]) -> [u8; 3] {
+        let p = progress.clamp(0.0, 1.0);
+        let mix = |a: [u8; 3], b: [u8; 3], t: f32| -> [u8; 3] {
+            let t = t.clamp(0.0, 1.0);
+            [0, 1, 2].map(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8)
+        };
+        let luma = |c: [u8; 3]| -> f32 {
+            (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32) / 255.0
+        };
+        match self {
+            TransitionKind::Dissolve => mix(from, to, p),
+            TransitionKind::Wipe => {
+                // Left-to-right wipe with a soft edge.
+                let edge = p * 1.1 - 0.05;
+                mix(from, to, ((edge - uv[0]) / 0.05 + 0.5).clamp(0.0, 1.0))
+            }
+            TransitionKind::Zoom => {
+                // Radial reveal from the center.
+                let radius = ((uv[0] - 0.5).powi(2) + (uv[1] - 0.5).powi(2)).sqrt() / 0.7071;
+                mix(from, to, ((p * 1.1 - radius) / 0.1).clamp(0.0, 1.0))
+            }
+            TransitionKind::Glitch => {
+                // Per-row deterministic flicker between the two clips.
+                let row = (uv[1] * 24.0).floor();
+                let hash = ((row * 12.9898 + p * 78.233).sin() * 43758.5453).fract().abs();
+                mix(from, to, if hash < p { 1.0 } else { 0.0 })
+            }
+            TransitionKind::LightLeak => {
+                // Warm flash that peaks mid-transition, strongest at the right edge.
+                let base = mix(from, to, p);
+                let flash = (1.0 - (2.0 * p - 1.0).abs()) * (0.3 + 0.7 * uv[0]);
+                let warm = [1.0f32, 0.62, 0.3];
+                [0, 1, 2].map(|i| {
+                    (base[i] as f32 + warm[i] * flash * 255.0 * 0.55).clamp(0.0, 255.0).round()
+                        as u8
+                })
+            }
+            TransitionKind::LumaWipe => {
+                // Reveal in luminance order: dark areas of the outgoing clip first.
+                mix(from, to, ((p * 1.1 - luma(from)) / 0.1 + 0.5).clamp(0.0, 1.0))
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transition {
     pub kind: TransitionKind,
@@ -219,5 +270,41 @@ mod tests {
         let back = Template::from_json(&json).unwrap();
         assert_eq!(back, tpl);
         assert_eq!(back.slots[0].media_path.as_deref(), Some("clips/hero.mp4"));
+    }
+
+    #[test]
+    fn transitions_start_at_from_end_at_to_and_are_deterministic() {
+        let from = [200u8, 60, 30];
+        let to = [20u8, 40, 220];
+        let samples = [[0.0f32, 0.0f32], [0.25, 0.75], [0.9, 0.1], [0.5, 0.5]];
+        for kind in [
+            TransitionKind::Dissolve,
+            TransitionKind::Wipe,
+            TransitionKind::Zoom,
+            TransitionKind::Glitch,
+            TransitionKind::LightLeak,
+            TransitionKind::LumaWipe,
+        ] {
+            for uv in samples {
+                // Start state: still the outgoing clip (glitch rows may
+                // already flip at p=0 only if the hash is negative - it is
+                // abs()ed, so hash < 0 is impossible).
+                let start = kind.sample(0.0, uv, from, to);
+                let end = kind.sample(1.0, uv, from, to);
+                // Ends fully on the incoming clip for every kind.
+                assert_eq!(end, to, "{kind:?} at uv {uv:?} must end at 'to'");
+                if kind != TransitionKind::LightLeak {
+                    assert_eq!(start, from, "{kind:?} at uv {uv:?} must start at 'from'");
+                }
+                // Deterministic.
+                assert_eq!(kind.sample(0.5, uv, from, to), kind.sample(0.5, uv, from, to));
+            }
+        }
+        // Dissolve halfway is the average.
+        let mid = TransitionKind::Dissolve.sample(0.5, [0.5, 0.5], from, to);
+        assert_eq!(mid, [110, 50, 125]);
+        // Progress is clamped.
+        assert_eq!(TransitionKind::Dissolve.sample(2.0, [0.5, 0.5], from, to), to);
+        assert_eq!(TransitionKind::Dissolve.sample(-1.0, [0.5, 0.5], from, to), from);
     }
 }

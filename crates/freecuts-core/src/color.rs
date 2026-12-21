@@ -150,11 +150,23 @@ pub enum ColorFilter {
     Summer,
     Cyberpunk,
     Portrait,
+    Film,
+    Moody,
+    Sunset,
+    Arctic,
+    Emerald,
+    Rose,
+    Coffee,
+    Chrome,
+    Dreamcore,
+    Lomo,
+    Matrix,
+    Amber,
 }
 
 impl ColorFilter {
     /// Preset catalog, in menu order.
-    pub const ALL: [ColorFilter; 14] = [
+    pub const ALL: [ColorFilter; 26] = [
         ColorFilter::Vintage,
         ColorFilter::Noir,
         ColorFilter::Warm,
@@ -169,6 +181,18 @@ impl ColorFilter {
         ColorFilter::Summer,
         ColorFilter::Cyberpunk,
         ColorFilter::Portrait,
+        ColorFilter::Film,
+        ColorFilter::Moody,
+        ColorFilter::Sunset,
+        ColorFilter::Arctic,
+        ColorFilter::Emerald,
+        ColorFilter::Rose,
+        ColorFilter::Coffee,
+        ColorFilter::Chrome,
+        ColorFilter::Dreamcore,
+        ColorFilter::Lomo,
+        ColorFilter::Matrix,
+        ColorFilter::Amber,
     ];
 
     pub fn name(self) -> &'static str {
@@ -187,6 +211,18 @@ impl ColorFilter {
             ColorFilter::Summer => "Summer",
             ColorFilter::Cyberpunk => "Cyberpunk",
             ColorFilter::Portrait => "Portrait",
+            ColorFilter::Film => "Film",
+            ColorFilter::Moody => "Moody",
+            ColorFilter::Sunset => "Sunset",
+            ColorFilter::Arctic => "Arctic",
+            ColorFilter::Emerald => "Emerald",
+            ColorFilter::Rose => "Rose",
+            ColorFilter::Coffee => "Coffee",
+            ColorFilter::Chrome => "Chrome",
+            ColorFilter::Dreamcore => "Dreamcore",
+            ColorFilter::Lomo => "Lomo",
+            ColorFilter::Matrix => "Matrix",
+            ColorFilter::Amber => "Amber",
         }
     }
 
@@ -274,6 +310,51 @@ impl ColorFilter {
                 0.5 + (g - 0.5) * 0.98 + 0.01,
                 0.5 + (b - 0.5) * 0.92,
             ),
+            // Soft film S-curve with slightly warm mids.
+            ColorFilter::Film => {
+                let s = |v: f32| v * v * (3.0 - 2.0 * v);
+                (s(r) * 0.95 + 0.03, s(g) * 0.95 + 0.02, s(b) * 0.92 + 0.03)
+            }
+            // Dark, desaturated and cool.
+            ColorFilter::Moody => {
+                (0.4 + (r - 0.5) * 0.8, 0.4 + (g - 0.5) * 0.82, 0.45 + (b - 0.5) * 0.9)
+            }
+            // Orange-pink dusk.
+            ColorFilter::Sunset => (r * 1.1 + 0.06, g * 0.92 + 0.02, b * 0.85 + 0.05),
+            // Icy bright blue.
+            ColorFilter::Arctic => (r * 0.9 + 0.03, g * 1.0 + 0.03, b * 1.12 + 0.06),
+            // Green push.
+            ColorFilter::Emerald => (r * 0.88, g * 1.12 + 0.02, b * 0.95),
+            // Rose lift.
+            ColorFilter::Rose => (r * 1.1 + 0.04, g * 0.95, b * 1.02),
+            // Warm brown.
+            ColorFilter::Coffee => (r * 0.92 + 0.04, g * 0.82 + 0.02, b * 0.7 + 0.01),
+            // High-contrast cool metallic.
+            ColorFilter::Chrome => {
+                let c = (0.5 + (r - 0.5) * 1.3, 0.5 + (g - 0.5) * 1.3, 0.5 + (b - 0.5) * 1.35);
+                (c.0 * 0.95, c.1 * 0.98, c.2 * 1.0)
+            }
+            // Pastel haze.
+            ColorFilter::Dreamcore => (
+                0.5 + (r - 0.5) * 0.7 + 0.14,
+                0.5 + (g - 0.5) * 0.7 + 0.12,
+                0.5 + (b - 0.5) * 0.75 + 0.16,
+            ),
+            // Punchy warm - the lomo look.
+            ColorFilter::Lomo => {
+                let c = (luma + (r - luma) * 1.5, luma + (g - luma) * 1.5, luma + (b - luma) * 1.5);
+                ((c.0 - 0.5) * 1.2 + 0.5 + 0.02, (c.1 - 0.5) * 1.2 + 0.5, (c.2 - 0.5) * 1.2 + 0.5)
+            }
+            // Green monochrome terminal.
+            ColorFilter::Matrix => {
+                let v = luma * 1.1;
+                (v * 0.3, v, v * 0.35)
+            }
+            // Amber monochrome.
+            ColorFilter::Amber => {
+                let v = luma * 1.05;
+                (v, v * 0.7, v * 0.3)
+            }
         };
         let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         [to_u8(r), to_u8(g), to_u8(b)]

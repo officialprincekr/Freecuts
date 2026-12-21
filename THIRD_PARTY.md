@@ -34,8 +34,21 @@ and how it is linked. Update it in the same PR that adds a dependency.
 
 ## Shader sources
 
-WGSL in `shaders/` is original FreeCuts work under the project license, except where
+WGSL in `shaders/` and `assets/catalog/transitions/` is original FreeCuts work under the project license, except where
 a file header says otherwise.
+
+## Bundled catalog fonts (`assets/catalog/fonts/`)
+
+| Component | License | Source |
+|---|---|---|
+| Inter | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/inter |
+| Montserrat | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/montserrat |
+| Poppins | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/poppins |
+| Anton | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/anton |
+| Archivo Black | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/archivoblack |
+| Open Sans | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/opensans |
+| Work Sans | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/worksans |
+| JetBrains Mono | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/jetbrainsmono |
 
 ## Model weights
 
