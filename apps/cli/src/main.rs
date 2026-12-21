@@ -24,6 +24,9 @@ commands:
   presets                    list built-in export presets
   models <manifest.json>     inspect local AI model manifest (offline)
   mcp                        run the MCP server (stdio, for AI agents)
+  probe <media>              inspect a media file (ffprobe)
+  proxy <media> <out_dir>     build a half-resolution editing proxy
+  import <proj.fctsproj> <media>  append a media file as a clip
   version                    print the version
 ";
 
@@ -106,6 +109,31 @@ fn main() -> std::process::ExitCode {
             }
         },
         [cmd] if cmd == "mcp" => mcp::serve_stdio(),
+        [cmd, media] if cmd == "probe" => match probe(Path::new(media)) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+        [cmd, media, out_dir] if cmd == "proxy" => {
+            match proxy(Path::new(media), Path::new(out_dir)) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::ExitCode::FAILURE
+                }
+            }
+        }
+        [cmd, project, media] if cmd == "import" => {
+            match import(Path::new(project), Path::new(media)) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::ExitCode::FAILURE
+                }
+            }
+        }
         [cmd] if cmd == "version" || cmd == "--version" => {
             println!("freecuts {}", env!("CARGO_PKG_VERSION"));
             std::process::ExitCode::SUCCESS
@@ -169,6 +197,75 @@ fn render_frames(project: &Path, dir: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     println!("wrote {} PNG frames to {}", count, dir.display());
+    Ok(())
+}
+
+fn probe(media: &Path) -> Result<(), String> {
+    let dimensions = freecuts_render::probe_dimensions(media).ok();
+    let fps = freecuts_render::probe_fps(media).map_err(|e| e.to_string())?;
+    let duration_secs = freecuts_render::probe_duration_secs(media).map_err(|e| e.to_string())?;
+    let audio = freecuts_render::probe_audio_codec(media).map_err(|e| e.to_string())?;
+    let codec =
+        if dimensions.is_some() { freecuts_render::probe_codec(media).ok() } else { audio.clone() };
+    let summary = serde_json::json!({
+        "path": media.display().to_string(),
+        "kind": if dimensions.is_some() { "video" } else { "audio" },
+        "width": dimensions.map(|d| d.0),
+        "height": dimensions.map(|d| d.1),
+        "fps": format!("{fps}"),
+        "duration_secs": duration_secs,
+        "codec": codec,
+        "audio_codec": audio,
+    });
+    println!("{summary}");
+    Ok(())
+}
+
+fn proxy(media: &Path, out_dir: &Path) -> Result<(), String> {
+    let info = freecuts_render::generate_proxy(media, out_dir, 0.5).map_err(|e| e.to_string())?;
+    println!(
+        "wrote {} ({}x{}, scale {})",
+        info.proxy_path.display(),
+        info.width,
+        info.height,
+        info.scale
+    );
+    Ok(())
+}
+
+fn import(project_path: &Path, media: &Path) -> Result<(), String> {
+    let mut project = Project::load(project_path).map_err(|e| e.to_string())?;
+    let duration_secs = freecuts_render::probe_duration_secs(media).map_err(|e| e.to_string())?;
+    let fps = project.timeline.fps;
+    let rational = fps.rational();
+    let frames =
+        ((duration_secs * rational.num() as f64 / rational.den() as f64).round() as i64).max(1);
+    let kind = if freecuts_render::probe_dimensions(media).is_ok() {
+        TrackKind::Video
+    } else {
+        TrackKind::Audio
+    };
+    let existing = project.timeline.tracks.iter().find(|t| t.kind == kind).map(|t| t.id);
+    let track = existing.unwrap_or_else(|| {
+        project.timeline.add_track(kind, if kind == TrackKind::Video { "V1" } else { "A1" })
+    });
+    let start = project.timeline.duration();
+    let mut history = History::new();
+    history
+        .execute(
+            Box::new(InsertClipCmd::new(track, media.display().to_string(), start, Frame(frames))),
+            &mut project.timeline,
+        )
+        .map_err(|e| e.to_string())?;
+    project.save(project_path).map_err(|e| e.to_string())?;
+    println!(
+        "imported {} into {} ({} frames at {}, starting at {})",
+        media.display(),
+        project_path.display(),
+        frames,
+        fps,
+        start
+    );
     Ok(())
 }
 

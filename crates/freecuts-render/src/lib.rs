@@ -13,11 +13,11 @@ pub mod gpu_bridge;
 pub mod sequence;
 pub mod stabilize;
 
-use freecuts_core::time::Frame;
+use freecuts_core::time::{Fps, Frame};
 use freecuts_core::{Generator, Timeline};
 use std::fmt;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Bundled OFL/Apache font: drawtext needs a real font file, and CI has none.
@@ -771,6 +771,91 @@ pub fn render_timeline_range(
     Ok(RenderReport { encoder, warnings })
 }
 
+/// Frames per second of the first video stream, as an exact rational.
+pub fn probe_fps(path: &Path) -> Result<Fps, RenderError> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate"])
+        .args(["-of", "default=nokey=1:noprint_wrappers=1"])
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let text = text.trim();
+    let (num, den) = text.split_once('/').unwrap_or((text, "1"));
+    match (num.parse::<i64>(), den.parse::<i64>()) {
+        (Ok(num), Ok(den)) if num > 0 && den > 0 => Ok(Fps::new(num, den)),
+        _ => Ok(Fps::FPS_30),
+    }
+}
+
+/// Container duration in seconds, via ffprobe.
+pub fn probe_duration_secs(path: &Path) -> Result<f64, RenderError> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-show_entries", "format=duration"])
+        .args(["-of", "default=nokey=1:noprint_wrappers=1"])
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.trim().parse::<f64>().map_err(|_| RenderError::FfmpegFailed {
+        code: None,
+        stderr: format!("cannot parse duration from '{}'", text.trim()),
+    })
+}
+
+/// An editing proxy generated next to its source.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProxyInfo {
+    pub proxy_path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+}
+
+/// Builds a low-resolution H.264 proxy for smooth scrubbing of heavy media.
+///
+/// `scale` is the fraction of the source size (0.05..=1.0). The proxy keeps
+/// the source frame rate and audio so cuts land on the same frames.
+pub fn generate_proxy(source: &Path, out_dir: &Path, scale: f32) -> Result<ProxyInfo, RenderError> {
+    if !scale.is_finite() || !(0.05..=1.0).contains(&scale) {
+        return Err(RenderError::FfmpegFailed {
+            code: None,
+            stderr: format!("proxy scale must be in 0.05..=1.0, got {scale}"),
+        });
+    }
+    // Fails cleanly for audio-only or unreadable input.
+    probe_dimensions(source)?;
+    std::fs::create_dir_all(out_dir)?;
+    let proxy_path = out_dir.join("proxy.mp4");
+    let out = Command::new("ffmpeg")
+        .args(["-y", "-v", "error", "-i"])
+        .arg(source)
+        .arg("-vf")
+        .arg(format!("scale=trunc(iw*{scale}/2)*2:trunc(ih*{scale}/2)*2"))
+        .args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "30"])
+        .args(["-c:a", "aac", "-b:a", "96k"])
+        .arg(&proxy_path)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let (width, height) = probe_dimensions(&proxy_path)?;
+    Ok(ProxyInfo { proxy_path, width, height, scale })
+}
+
 /// Chapter titles of a rendered file, via ffprobe.
 pub fn probe_chapters(path: &Path) -> Result<Vec<String>, RenderError> {
     let out = Command::new("ffprobe")
@@ -922,6 +1007,39 @@ mod tests {
 
     fn tmp_out(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("{name}-{}.mp4", std::process::id()))
+    }
+
+    #[test]
+    fn proxy_generation_halves_dimensions() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("freecuts_proxy_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.mp4");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=320x240:rate=30:duration=2",
+            ])
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let info = generate_proxy(&src, &dir.join("proxies"), 0.5).unwrap();
+        assert!(info.proxy_path.is_file());
+        assert_eq!((info.width, info.height), (160, 120));
+        assert_eq!(info.scale, 0.5);
+        assert!(probe_duration_secs(&src).unwrap() > 1.5);
+        assert_eq!(probe_fps(&src).unwrap(), Fps::FPS_30);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
