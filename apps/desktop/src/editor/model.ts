@@ -250,6 +250,56 @@ export function addMediaClip(
   return next;
 }
 
+export type AnimationPreset = "fadeIn" | "fadeOut" | "popIn" | "slowZoom";
+
+/** Writes a preset's keyframes into the clip's animations. */
+export function addAnimationPreset(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  preset: AnimationPreset,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  type Keys = { frame: number; value: number; interp: string }[];
+  const animations = (clip.animations ?? {}) as Record<string, { keys: Keys }>;
+  const last = Math.max(1, clip.duration - 1);
+  const span = Math.min(15, last);
+  const set = (property: string, keys: Keys) => {
+    animations[property] = { keys: keys.sort((a, b) => a.frame - b.frame) };
+  };
+  switch (preset) {
+    case "fadeIn":
+      set("opacity", [
+        { frame: 0, value: 0, interp: "Linear" },
+        { frame: span, value: 1, interp: "Linear" },
+      ]);
+      break;
+    case "fadeOut":
+      set("opacity", [
+        { frame: Math.max(0, last - span), value: 1, interp: "Linear" },
+        { frame: last, value: 0, interp: "Linear" },
+      ]);
+      break;
+    case "popIn":
+      set("scale", [
+        { frame: 0, value: 0.5, interp: "Linear" },
+        { frame: span, value: 1, interp: "Linear" },
+      ]);
+      break;
+    case "slowZoom":
+      set("scale", [
+        { frame: 0, value: 1, interp: "Linear" },
+        { frame: last, value: 1.15, interp: "Linear" },
+      ]);
+      break;
+  }
+  clip.animations = animations;
+  return next;
+}
+
 /** Places caption cues as text clips on a Text track. */
 export function addCaptionClips(
   project: Project,

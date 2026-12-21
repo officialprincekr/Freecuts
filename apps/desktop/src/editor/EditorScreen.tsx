@@ -5,6 +5,7 @@ import { mediaKind, pickFile } from "../importMedia";
 import { ExportSheet } from "./ExportSheet";
 import {
   EditHistory,
+  addAnimationPreset,
   addKeyframe,
   addCaptionClips,
   addMediaClip,
@@ -78,6 +79,7 @@ export function EditorScreen({
   const [audioSheet, setAudioSheet] = useState(false);
   const [captionsSheet, setCaptionsSheet] = useState(false);
   const [stickersSheet, setStickersSheet] = useState(false);
+  const [animateSheet, setAnimateSheet] = useState(false);
   const [stickers, setStickers] = useState<{ file: string; asset_url: string }[]>([]);
   const [captionsText, setCaptionsText] = useState(
     "1\n00:00:01,000 --> 00:00:02,500\nHello world\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\n",
@@ -148,6 +150,12 @@ export function EditorScreen({
         setSelection({ trackId: track.id, clipId: track.clips[0].id });
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
+      }
+    } else if (which === "animate") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
+      if (track) {
+        setSelection({ trackId: track.id, clipId: track.clips[0].id });
+        setAnimateSheet(true);
       }
     } else if (which === "stickers") {
       void openStickers();
@@ -473,6 +481,9 @@ export function EditorScreen({
             <button className="tool" onClick={() => setAudioSheet(true)}>
               <Icon name="audio" /> Audio
             </button>
+            <button className="tool" onClick={() => setAnimateSheet(true)}>
+              <Icon name="effects" /> Animate
+            </button>
             {(selected.rich_text || selected.name === "Title") && (
               <button
                 className="tool"
@@ -583,6 +594,43 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {animateSheet && selected && selection && (
+        <div className="sheet-backdrop" onClick={() => setAnimateSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Animate</strong>
+            <p className="hint">Keyframe presets, written into the clip's animation curves.</p>
+            <div className="row" style={{ gap: 6, margin: "10px 0" }}>
+              {(
+                [
+                  ["fadeIn", "Fade In"],
+                  ["fadeOut", "Fade Out"],
+                  ["popIn", "Pop In"],
+                  ["slowZoom", "Slow Zoom"],
+                ] as const
+              ).map(([preset, label]) => (
+                <button
+                  key={preset}
+                  className="chip"
+                  onClick={() =>
+                    onChange(
+                      addAnimationPreset(project, selection.trackId, selection.clipId, preset) ??
+                        project,
+                    )
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn btn-accent" onClick={() => setAnimateSheet(false)}>
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
