@@ -150,6 +150,19 @@ fn caption_export(
     }
 }
 
+/// Filler-word cut ranges for word-timed caption cues JSON.
+#[tauri::command]
+fn find_filler_cuts(cues_json: String) -> Result<String, String> {
+    let cues: Vec<CaptionCue> = serde_json::from_str(&cues_json).map_err(|e| e.to_string())?;
+    let cuts = freecuts_ai::ops::find_filler_cuts(&cues);
+    Ok(serde_json::json!(
+        cuts.iter()
+            .map(|c| serde_json::json!({"start": c.start.0, "end": c.end.0}))
+            .collect::<Vec<_>>()
+    )
+    .to_string())
+}
+
 /// Names of every built-in AI catalog entry, grouped by category.
 #[tauri::command]
 fn ai_catalog() -> String {
@@ -218,7 +231,8 @@ pub fn run() {
             import_media,
             default_project_path,
             export_file,
-            list_projects
+            list_projects,
+            find_filler_cuts
         ])
         .run(tauri::generate_context!())
         .expect("error while running FreeCuts");

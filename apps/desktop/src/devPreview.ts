@@ -80,6 +80,7 @@ export function installDevPreviewMock(): void {
     list_projects: () => JSON.stringify([]),
     default_project_path: () => "/data/app/Untitled.fctsproj",
     export_file: () => "/data/app/exports/export.json",
+    find_filler_cuts: () => JSON.stringify([]),
     sample_text_animation: (args) => {
       const frame = Number(args?.frame ?? 0);
       const duration = Math.max(1, Number(args?.duration ?? 60));

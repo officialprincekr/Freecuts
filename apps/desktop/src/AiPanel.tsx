@@ -19,6 +19,7 @@ export function AiPanel() {
   const [cues, setCues] = useState("");
   const [format, setFormat] = useState("vtt");
   const [exported, setExported] = useState("");
+  const [fillers, setFillers] = useState("");
   const [packDir, setPackDir] = useState("");
   const [packs, setPacks] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +109,24 @@ export function AiPanel() {
           <option value="ass">ass</option>
         </select>
         <button
+          className="btn"
+          disabled={!cues || busy === "fillers"}
+          onClick={() =>
+            void run("fillers", async () => {
+              const json = await invoke<string>("find_filler_cuts", { cuesJson: cues });
+              const cuts = JSON.parse(json) as { start: number; end: number }[];
+              setFillers(
+                cuts.length === 0
+                  ? "No filler words found."
+                  : `${cuts.length} filler cut(s): ` +
+                    cuts.map((c) => `[${c.start}-${c.end}]`).join(", "),
+              );
+            })
+          }
+        >
+          {busy === "fillers" ? "Scanning…" : "Fillers"}
+        </button>
+        <button
           className="btn btn-accent"
           disabled={!cues || busy === "export"}
           onClick={() =>
@@ -126,6 +145,7 @@ export function AiPanel() {
           {busy === "export" ? "Exporting…" : "Export"}
         </button>
       </div>
+      {fillers && <p className="hint">{fillers}</p>}
       {cues && <pre className="pre">{cues}</pre>}
       {exported && <pre className="pre">{exported}</pre>}
 
