@@ -77,7 +77,11 @@ export function installDevPreviewMock(): void {
     caption_import: () => JSON.stringify([]),
     caption_export: () => "WEBVTT\n\n",
     load_preset_packs: () => JSON.stringify([]),
-    list_projects: () => JSON.stringify([]),
+    list_projects: () =>
+      JSON.stringify([
+        { path: "/data/app/projects/summer-reel.fctsproj", name: "summer-reel", modified: 1766280000 },
+        { path: "/data/app/projects/tutorial-cut.fctsproj", name: "tutorial-cut", modified: 1766100000 },
+      ]),
     default_project_path: () => "/data/app/Untitled.fctsproj",
     export_file: () => "/data/app/exports/export.json",
     find_filler_cuts: () => JSON.stringify([]),

@@ -43,6 +43,7 @@ export function CatalogPanel() {
   const [category, setCategory] = useState("luts");
   const [selected, setSelected] = useState<CatalogItem | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -64,10 +65,15 @@ export function CatalogPanel() {
     [manifest],
   );
 
-  const items = useMemo(
-    () => (manifest ? manifest.items.filter((i) => i.category === category) : []),
-    [manifest, category],
-  );
+  const items = useMemo(() => {
+    if (!manifest) return [];
+    const q = query.trim().toLowerCase();
+    return manifest.items.filter(
+      (i) =>
+        i.category === category &&
+        (q === "" || prettyName(i.file).toLowerCase().includes(q) || i.file.toLowerCase().includes(q)),
+    );
+  }, [manifest, category, query]);
 
   // Assets are fetched, verified and cached automatically - the user only picks.
   useEffect(() => {
@@ -103,6 +109,15 @@ export function CatalogPanel() {
         </h2>
         {manifest && <span className="hint">{manifest.total_items} assets</span>}
       </div>
+
+      <input
+        className="input"
+        style={{ marginBottom: 8 }}
+        placeholder="Search assets…"
+        aria-label="Search assets"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
 
       <div className="row chip-row" style={{ gap: 4, marginBottom: 8 }}>
         {categories.map((cat) => (

@@ -21,7 +21,19 @@ function scrollToPanel(id: string) {
 const phoneFrame = () =>
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("frame") === "phone";
 
+const WELCOME_KEY = "freecuts-welcomed";
+
+function needsWelcome(): boolean {
+  if (import.meta.env.DEV && new URLSearchParams(window.location.search).size > 0) return false;
+  try {
+    return localStorage.getItem(WELCOME_KEY) === null;
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
+  const [welcomed, setWelcomed] = useState(!needsWelcome());
   const [path, setPath] = useState("");
   const [project, setProject] = useState<Project | null>(null);
   const [savedJson, setSavedJson] = useState<string>("");
@@ -123,6 +135,40 @@ export function App() {
     );
   }
 
+  if (!welcomed) {
+    return (
+      <main className="shell shell-phone">
+        <section className="welcome">
+          <div className="brand-lg">
+            <span className="brand-dot">●</span> FreeCuts
+          </div>
+          <h1>Welcome to FreeCuts</h1>
+          <p className="hint">
+            A local-first video editor: your footage never leaves the device.
+            Cut, caption, translate and matte without an account.
+          </p>
+          <p className="hint" style={{ fontSize: 11 }}>
+            By continuing you confirm you are 13 or older and accept the terms of use.
+          </p>
+          <button
+            className="btn btn-accent"
+            style={{ width: "100%" }}
+            onClick={() => {
+              try {
+                localStorage.setItem(WELCOME_KEY, "1");
+              } catch {
+                // Storage is optional.
+              }
+              setWelcomed(true);
+            }}
+          >
+            Get started
+          </button>
+        </section>
+      </main>
+    );
+  }
+
   if (project) {
     const screen = (
       <>
@@ -144,7 +190,7 @@ export function App() {
   }
 
   return (
-    <main className={`shell${phoneFrame() ? " shell-phone" : ""}`}>
+    <main className={`shell shell-with-nav${phoneFrame() ? " shell-phone" : ""}`}>
       <header className="header">
         <div className="brand">
           <span className="brand-dot">●</span>
@@ -237,6 +283,28 @@ export function App() {
       <div id="settings">
         <SettingsPanel />
       </div>
+
+      <nav className="bottom-nav" aria-label="Sections">
+        <button type="button" className="nav-item" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+          <Icon name="eye" size={20} />
+          Home
+        </button>
+        <button type="button" className="nav-item" onClick={() => scrollToPanel("catalog")}>
+          <Icon name="filters" size={20} />
+          Catalog
+        </button>
+        <button type="button" className="nav-item" onClick={() => scrollToPanel("ai")}>
+          <Icon name="effects" size={20} />
+          AI
+        </button>
+        <button type="button" className="nav-item" onClick={() => scrollToPanel("settings")}>
+          <Icon name="speed" size={20} />
+          Settings
+        </button>
+      </nav>
+      <button type="button" className="fab" aria-label="New project" onClick={() => void newProject()}>
+        <Icon name="plus" size={22} />
+      </button>
     </main>
   );
 }
