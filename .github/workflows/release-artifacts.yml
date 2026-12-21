@@ -79,11 +79,16 @@ jobs:
       - name: Sign APK
         run: |
           set -euo pipefail
+          UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name "*-unsigned.apk" | head -1)
+          if [ -z "$UNSIGNED" ]; then UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -1); fi
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret; the APK stays unsigned and is not attached to the release."
+            cp "$UNSIGNED" FreeCuts-Android-unsigned.apk
+            exit 0
+          fi
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           echo "using build-tools: $BUILD_TOOLS"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
-          UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name "*-unsigned.apk" | head -1)
-          if [ -z "$UNSIGNED" ]; then UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -1); fi
           echo "signing $UNSIGNED"
           "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
           "$BUILD_TOOLS/apksigner" sign \
@@ -104,7 +109,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: FreeCuts-Android
-          path: apps/desktop/FreeCuts-Android.apk
+          path: apps/desktop/FreeCuts-Android*.apk
           if-no-files-found: error
 
       - name: Attach to release
@@ -112,6 +117,10 @@ jobs:
         working-directory: .
         run: |
           TAG="${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}"
+          if [ ! -f apps/desktop/FreeCuts-Android.apk ]; then
+            echo "No signed APK (missing keystore secret); nothing to attach."
+            exit 0
+          fi
           gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "FreeCuts $TAG"
           gh release upload "$TAG" apps/desktop/FreeCuts-Android.apk --clobber
         env:
