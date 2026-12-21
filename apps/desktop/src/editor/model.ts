@@ -249,6 +249,20 @@ export function addMediaClip(
   return next;
 }
 
+/** Replaces a clip's rich-text document. */
+export function setRichText(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  richText: unknown,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].rich_text = richText as Clip["rich_text"];
+  return next;
+}
+
 /** Adds several media items in order, each right after the previous one. */
 export function addMediaClips(
   project: Project,

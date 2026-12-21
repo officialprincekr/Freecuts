@@ -91,6 +91,10 @@ export function installDevPreviewMock(): void {
     default_project_path: () => "/data/app/Untitled.fctsproj",
     export_file: () => "/data/app/exports/export.json",
     find_filler_cuts: () => JSON.stringify([]),
+    apply_text_style: (args) => {
+      const text = JSON.parse(String(args?.richTextJson ?? "{}"));
+      return JSON.stringify({ ...text, font_size_px: 56, color: "#FFE066" });
+    },
     sample_text_animation: (args) => {
       const frame = Number(args?.frame ?? 0);
       const duration = Math.max(1, Number(args?.duration ?? 60));

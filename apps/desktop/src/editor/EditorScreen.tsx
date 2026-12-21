@@ -14,6 +14,7 @@ import {
   fpsOf,
   setOpacity,
   keyframeCount,
+  setRichText,
   setSpeed,
   splitClip,
   trimClip,
@@ -64,6 +65,8 @@ export function EditorScreen({
   const [mediaOpen, setMediaOpen] = useState(initialSheet === "media");
   const [mediaItems, setMediaItems] = useState<{ path: string; name: string; size: number }[]>([]);
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
+  const [textSheet, setTextSheet] = useState(false);
+  const [textContent, setTextContent] = useState("");
   const [toolPanel, setToolPanel] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
   const [textDraft, setTextDraft] = useState("Title");
@@ -118,6 +121,18 @@ export function EditorScreen({
       scrollRef.current.scrollLeft = playhead * PX_PER_FRAME;
     }
   }, [playhead, playing]);
+
+  // Dev preview: ?sheet=text opens the text sheet on the first text clip.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (new URLSearchParams(window.location.search).get("sheet") !== "text") return;
+    const track = project.timeline.tracks.find((t) => t.kind === "Text" && t.clips.length > 0);
+    if (track) {
+      setSelection({ trackId: track.id, clipId: track.clips[0].id });
+      setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
+      setTextSheet(true);
+    }
+  }, []);
 
   const refreshMedia = async () => {
     try {
@@ -370,6 +385,17 @@ export function EditorScreen({
             >
               <Icon name="diamond" /> Keyframe
             </button>
+            {(selected.rich_text || selected.name === "Title") && (
+              <button
+                className="tool"
+                onClick={() => {
+                  setTextContent(selected.rich_text?.content ?? selected.name);
+                  setTextSheet(true);
+                }}
+              >
+                <Icon name="text" /> Style
+              </button>
+            )}
             <button className="tool" onClick={cycleSpeed}>
               <Icon name="speed" /> Speed {selected.speed_milli / 1000}x
             </button>
@@ -463,6 +489,58 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {textSheet && selected && selection && (
+        <div className="sheet-backdrop" onClick={() => setTextSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Text</strong>
+            <div className="row" style={{ margin: "10px 0" }}>
+              <input
+                className="input grow"
+                value={textContent}
+                aria-label="Text content"
+                onChange={(e) => {
+                  setTextContent(e.target.value);
+                  onChange(
+                    setRichText(
+                      project,
+                      selection.trackId,
+                      selection.clipId,
+                      { ...(selected.rich_text ?? { content: "" }), content: e.target.value },
+                    ) ?? project,
+                  );
+                }}
+              />
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              {(catalog["text_styles"] ?? []).map((style) => (
+                <button
+                  key={style}
+                  className="chip"
+                  onClick={() =>
+                    void invoke<string>("apply_text_style", {
+                      richTextJson: JSON.stringify(
+                        selected.rich_text ?? { content: textContent },
+                      ),
+                      style,
+                    }).then((json) => {
+                      const parsed = JSON.parse(json) as unknown;
+                      onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
+                    })
+                  }
+                >
+                  {style}
+                </button>
+              ))}
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
+              <button className="btn btn-accent" onClick={() => setTextSheet(false)}>
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

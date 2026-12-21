@@ -8,7 +8,7 @@ use tauri::Manager;
 use freecuts_core::audio::VoiceEffect;
 use freecuts_core::color::ColorFilter;
 use freecuts_core::text::{
-    CaptionCue, TextAnimation, TextStylePreset, export_ass, export_srt, export_vtt,
+    CaptionCue, RichText, TextAnimation, TextStylePreset, export_ass, export_srt, export_vtt,
     import_srt_or_vtt,
 };
 use freecuts_core::time::{Fps, Frame};
@@ -196,6 +196,18 @@ fn ai_catalog() -> String {
     .to_string()
 }
 
+/// Applies a named text style preset to a RichText JSON document.
+#[tauri::command]
+fn apply_text_style(rich_text_json: String, style: String) -> Result<String, String> {
+    let mut text: RichText = serde_json::from_str(&rich_text_json).map_err(|e| e.to_string())?;
+    let preset = TextStylePreset::ALL
+        .into_iter()
+        .find(|p| p.name() == style)
+        .ok_or_else(|| format!("unknown text style '{style}'"))?;
+    preset.apply(&mut text);
+    serde_json::to_string(&text).map_err(|e| e.to_string())
+}
+
 /// Samples a text animation at one local frame.
 #[tauri::command]
 fn sample_text_animation(
@@ -254,7 +266,8 @@ pub fn run() {
             export_file,
             list_projects,
             find_filler_cuts,
-            list_media
+            list_media,
+            apply_text_style
         ])
         .run(tauri::generate_context!())
         .expect("error while running FreeCuts");
