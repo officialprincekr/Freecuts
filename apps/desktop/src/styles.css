@@ -910,3 +910,7 @@ input[type="radio"] {
 .fab:active {
   transform: scale(0.94);
 }
+
+.nav-item-active {
+  color: var(--accent);
+}

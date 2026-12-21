@@ -14,10 +14,6 @@ interface ProjectRow {
 }
 import { SettingsPanel } from "./SettingsPanel";
 
-function scrollToPanel(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
 const phoneFrame = () =>
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("frame") === "phone";
 
@@ -41,6 +37,7 @@ export function App() {
   const [opening, setOpening] = useState(false);
 
   const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [tab, setTab] = useState<"home" | "catalog" | "ai" | "settings">("home");
   const dirty = project !== null && JSON.stringify(project) !== savedJson;
 
   // Dev preview convenience: /?screen=editor opens the mock project.
@@ -199,6 +196,8 @@ export function App() {
         </div>
       </header>
 
+      {tab === "home" && (
+        <>
       <button type="button" className="hero-card" onClick={() => void newProject()}>
         <span className="hero-plus">+</span> New project
       </button>
@@ -207,9 +206,9 @@ export function App() {
         {(
           [
             { icon: "plus", label: "New", action: () => void newProject() },
-            { icon: "text", label: "Captions", action: () => scrollToPanel("ai") },
-            { icon: "filters", label: "Catalog", action: () => scrollToPanel("catalog") },
-            { icon: "eye", label: "Themes", action: () => scrollToPanel("settings") },
+            { icon: "text", label: "Captions", action: () => setTab("ai") },
+            { icon: "filters", label: "Catalog", action: () => setTab("catalog") },
+            { icon: "eye", label: "Themes", action: () => setTab("settings") },
           ] as const
         ).map((tool) => (
           <button key={tool.label} type="button" className="quick-tile" onClick={tool.action}>
@@ -239,7 +238,7 @@ export function App() {
 
       {error && <pre className="error" style={{ marginTop: 12 }}>{error}</pre>}
 
-      {projects.length > 0 && (
+      {tab === "home" && projects.length > 0 && (
         <section className="panel">
           <h2 className="panel-title">Projects</h2>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
@@ -274,37 +273,39 @@ export function App() {
         </section>
       )}
 
-      <div id="catalog">
-        <CatalogPanel />
-      </div>
-      <div id="ai">
-        <AiPanel />
-      </div>
-      <div id="settings">
-        <SettingsPanel />
-      </div>
+        </>
+      )}
+
+      {tab === "catalog" && <CatalogPanel />}
+      {tab === "ai" && <AiPanel />}
+      {tab === "settings" && <SettingsPanel />}
 
       <nav className="bottom-nav" aria-label="Sections">
-        <button type="button" className="nav-item" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
-          <Icon name="eye" size={20} />
-          Home
-        </button>
-        <button type="button" className="nav-item" onClick={() => scrollToPanel("catalog")}>
-          <Icon name="filters" size={20} />
-          Catalog
-        </button>
-        <button type="button" className="nav-item" onClick={() => scrollToPanel("ai")}>
-          <Icon name="effects" size={20} />
-          AI
-        </button>
-        <button type="button" className="nav-item" onClick={() => scrollToPanel("settings")}>
-          <Icon name="speed" size={20} />
-          Settings
-        </button>
+        {(
+          [
+            { id: "home", icon: "eye", label: "Home" },
+            { id: "catalog", icon: "filters", label: "Catalog" },
+            { id: "ai", icon: "effects", label: "AI" },
+            { id: "settings", icon: "speed", label: "Settings" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`nav-item${tab === item.id ? " nav-item-active" : ""}`}
+            aria-current={tab === item.id ? "page" : undefined}
+            onClick={() => setTab(item.id)}
+          >
+            <Icon name={item.icon} size={20} />
+            {item.label}
+          </button>
+        ))}
       </nav>
-      <button type="button" className="fab" aria-label="New project" onClick={() => void newProject()}>
-        <Icon name="plus" size={22} />
-      </button>
+      {tab === "home" && (
+        <button type="button" className="fab" aria-label="New project" onClick={() => void newProject()}>
+          <Icon name="plus" size={22} />
+        </button>
+      )}
     </main>
   );
 }
