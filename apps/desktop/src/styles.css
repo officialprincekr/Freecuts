@@ -988,3 +988,18 @@ input[type="radio"] {
   right: 0;
   border-radius: 0 4px 4px 0;
 }
+
+.editor-title-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.editor-title-btn:hover {
+  background: var(--surface-2);
+}

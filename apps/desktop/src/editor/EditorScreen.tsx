@@ -87,6 +87,7 @@ export function EditorScreen({
   const [speedSheet, setSpeedSheet] = useState(false);
   const [filtersSheet, setFiltersSheet] = useState(false);
   const [aspectSheet, setAspectSheet] = useState(false);
+  const [projectSheet, setProjectSheet] = useState(false);
   const [stickers, setStickers] = useState<{ file: string; asset_url: string }[]>([]);
   const [captionsText, setCaptionsText] = useState(
     "1\n00:00:01,000 --> 00:00:02,500\nHello world\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\n",
@@ -164,6 +165,8 @@ export function EditorScreen({
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
       }
+    } else if (which === "project") {
+      setProjectSheet(true);
     } else if (which === "aspect") {
       setAspectSheet(true);
     } else if (which === "select") {
@@ -378,7 +381,9 @@ export function EditorScreen({
         <button className="icon-btn" aria-label="Close editor" onClick={onClose}>
           <Icon name="close" />
         </button>
-        <span className="editor-title">{project.name}</span>
+        <button className="editor-title editor-title-btn" onClick={() => setProjectSheet(true)}>
+          {project.name}
+        </button>
         <button className="pill" onClick={() => setShowExport(true)}>
           1080p ▾
         </button>
@@ -746,6 +751,60 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {projectSheet && (
+        <div className="sheet-backdrop" onClick={() => setProjectSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Project</strong>
+            <div className="row" style={{ margin: "10px 0" }}>
+              <input
+                className="input grow"
+                aria-label="Project name"
+                defaultValue={project.name}
+                onBlur={(e) => {
+                  const name = e.target.value.trim();
+                  if (name && name !== project.name) onChange({ ...project, name });
+                }}
+              />
+            </div>
+            <h3 className="section-title">Canvas</h3>
+            <div className="row" style={{ gap: 6 }}>
+              {(
+                [
+                  ["9:16", [1080, 1920]],
+                  ["16:9", [1920, 1080]],
+                  ["1:1", [1080, 1080]],
+                  ["4:5", [1080, 1350]],
+                ] as [string, [number, number]][]
+              ).map(([label, size]) => {
+                const active = project.aspect?.[0] === size[0] && project.aspect?.[1] === size[1];
+                return (
+                  <button
+                    key={label}
+                    className={`chip${active ? " chip-active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => onChange(setCanvasAspect(project, size))}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <h3 className="section-title">Info</h3>
+            <p className="hint">
+              {project.timeline.tracks.length} tracks ·{" "}
+              {project.timeline.tracks.reduce((n, t) => n + t.clips.length, 0)} clips ·{" "}
+              {(total / Math.max(1, fps)).toFixed(1)}s at {fps.toFixed(2)} fps · schema v
+              {project.schema_version}
+            </p>
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
+              <button className="btn btn-accent" onClick={() => setProjectSheet(false)}>
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
