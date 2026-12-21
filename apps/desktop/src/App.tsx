@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { CatalogPanel } from "./CatalogPanel";
 
 interface Clip {
   id: number;
@@ -99,6 +100,7 @@ export function App() {
           ))}
         </section>
       )}
+      <CatalogPanel />
     </main>
   );
 }

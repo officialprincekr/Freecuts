@@ -20,6 +20,8 @@ interface CatalogManifest {
   items: CatalogItem[];
 }
 
+const CACHE_NAME = "freecuts-catalog-v1";
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -33,12 +35,21 @@ function prettyName(file: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 export function CatalogPanel() {
   const [manifest, setManifest] = useState<CatalogManifest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<string>("luts");
   const [query, setQuery] = useState<string>("");
-  const [applied, setApplied] = useState<CatalogItem | null>(null);
+  const [selected, setSelected] = useState<CatalogItem | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -57,6 +68,30 @@ export function CatalogPanel() {
       active = false;
     };
   }, []);
+
+  const downloadAndVerify = async (item: CatalogItem) => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const cache = "caches" in window ? await caches.open(CACHE_NAME) : null;
+      const cached = cache ? await cache.match(item.asset_url) : undefined;
+      const res = cached ?? (await fetch(item.asset_url));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.clone().arrayBuffer();
+      const got = await sha256Hex(buf);
+      if (got !== item.sha256) {
+        throw new Error(`SHA-256 mismatch (expected ${item.sha256.slice(0, 8)}…, got ${got.slice(0, 8)}…)`);
+      }
+      if (cache && !cached) {
+        await cache.put(item.asset_url, res);
+      }
+      setStatus(cached ? "Cached & SHA-256 verified" : "Downloaded, cached & SHA-256 verified");
+    } catch (e: unknown) {
+      setStatus(`Error: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const categories = useMemo(() => {
     if (!manifest) return [];
@@ -113,19 +148,33 @@ export function CatalogPanel() {
         ))}
       </div>
 
-      {applied && (
-        <div className="flex items-center justify-between rounded border border-emerald-800 bg-emerald-950/60 px-2 py-1 text-xs text-emerald-300">
+      {selected && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-800 bg-emerald-950/60 px-2 py-1.5 text-xs text-emerald-300">
           <span>
-            Selected: <strong>{prettyName(applied.file)}</strong> ({applied.license},{" "}
-            {formatBytes(applied.size_bytes)}, sha256 {applied.sha256.slice(0, 8)}…)
+            Selected: <strong>{prettyName(selected.file)}</strong> ({selected.license},{" "}
+            {formatBytes(selected.size_bytes)}, sha256 {selected.sha256.slice(0, 8)}…)
+            {status && <span className="ml-2 text-cyan-300">· {status}</span>}
           </span>
-          <button
-            type="button"
-            onClick={() => setApplied(null)}
-            className="text-emerald-400 hover:underline"
-          >
-            Dismiss
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void downloadAndVerify(selected)}
+              className="rounded bg-cyan-600 px-2 py-0.5 text-white hover:bg-cyan-500 disabled:opacity-50"
+            >
+              {busy ? "Downloading…" : "Download & Verify"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelected(null);
+                setStatus(null);
+              }}
+              className="text-emerald-400 hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -134,9 +183,12 @@ export function CatalogPanel() {
           <button
             key={item.id}
             type="button"
-            onClick={() => setApplied(item)}
+            onClick={() => {
+              setSelected(item);
+              setStatus(null);
+            }}
             className={`flex flex-col overflow-hidden rounded border text-left transition hover:border-cyan-500 ${
-              applied?.id === item.id
+              selected?.id === item.id
                 ? "border-cyan-400 bg-zinc-800"
                 : "border-zinc-800 bg-zinc-950"
             }`}
