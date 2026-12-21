@@ -3,14 +3,17 @@ import { invoke } from "@tauri-apps/api/core";
 import { ExportSheet } from "./ExportSheet";
 import {
   EditHistory,
+  addKeyframe,
   addTextClip,
   addTrack,
   deleteClip,
   duplicateClip,
   fpsOf,
   setOpacity,
+  keyframeCount,
   setSpeed,
   splitClip,
+  trimClip,
   toggleFreeze,
   toggleReverse,
   totalFrames,
@@ -219,6 +222,7 @@ export function EditorScreen({
                         {clip.reversed && " ⟲"}
                         {clip.freeze_frame !== null && " ❄"}
                         {clip.speed_milli !== 1000 && ` ${clip.speed_milli / 1000}x`}
+                        {keyframeCount(clip) > 0 && ` ◆${keyframeCount(clip)}`}
                       </button>
                     );
                   })}
@@ -242,6 +246,45 @@ export function EditorScreen({
               onClick={() => apply((p) => splitClip(p, selection.trackId, selection.clipId, playhead))}
             >
               Split
+            </button>
+            <button
+              className="tool"
+              title="Trim 5 frames from the start"
+              onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, 5, 0))}
+            >
+              Trim ⟩
+            </button>
+            <button
+              className="tool"
+              title="Extend 5 frames at the start"
+              onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, -5, 0))}
+            >
+              Trim ⟨
+            </button>
+            <button
+              className="tool"
+              title="Trim 5 frames from the end"
+              onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, 0, -5))}
+            >
+              ⟩ Trim
+            </button>
+            <button
+              className="tool"
+              title="Add an opacity keyframe at the playhead"
+              onClick={() =>
+                apply((p) =>
+                  addKeyframe(
+                    p,
+                    selection.trackId,
+                    selection.clipId,
+                    "opacity",
+                    playhead,
+                    Number((selected.composite as { opacity?: number } | undefined)?.opacity ?? 1),
+                  ),
+                )
+              }
+            >
+              ◆ Keyframe
             </button>
             <button className="tool" onClick={cycleSpeed}>
               Speed {selected.speed_milli / 1000}x

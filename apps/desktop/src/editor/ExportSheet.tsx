@@ -3,6 +3,14 @@ import { fpsOf, type Project } from "./model";
 
 const RESOLUTIONS = [480, 720, 1080, 1440, 2160];
 const RATES = [24, 25, 30, 50, 60];
+const ASPECTS: { id: string; name: string; ratio: number }[] = [
+  { id: "9:16", name: "9:16", ratio: 9 / 16 },
+  { id: "16:9", name: "16:9", ratio: 16 / 9 },
+  { id: "1:1", name: "1:1", ratio: 1 },
+  { id: "4:3", name: "4:3", ratio: 4 / 3 },
+  { id: "2.35", name: "2.35:1", ratio: 2.35 },
+  { id: "4:5", name: "4:5", ratio: 4 / 5 },
+];
 
 export function ExportSheet({
   project,
@@ -22,10 +30,13 @@ export function ExportSheet({
   const [rate, setRate] = useState(Math.min(RATES.length - 1, 2));
   const [quality, setQuality] = useState(1); // low, recommended, high
   const [format, setFormat] = useState<"video" | "gif">("video");
+  const [aspect, setAspect] = useState("16:9");
+  const [smartHdr, setSmartHdr] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const height = RESOLUTIONS[resolution];
-  const width = Math.round((height * 16) / 9 / 2) * 2;
+  const ratio = ASPECTS.find((a) => a.id === aspect)?.ratio ?? 16 / 9;
+  const width = Math.round((height * ratio) / 2) * 2;
   const fps = RATES[rate];
   const pixels = width * height;
   const recommendedMbps = Math.max(1, (pixels * fps * 0.1) / 1_000_000);
@@ -49,6 +60,7 @@ export function ExportSheet({
       encoder: "Software",
       prefer_stream_copy: false,
       watermark: false,
+      smart_hdr: smartHdr,
     };
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(job, null, 2)], { type: "application/json" }),
@@ -107,8 +119,20 @@ export function ExportSheet({
           RESOLUTIONS.length - 1,
           setResolution,
         )}
-        <div className="hint" style={{ marginTop: -8, marginBottom: 8 }}>
-          {width}×{height}
+        <div className="row" style={{ marginTop: -4, marginBottom: 8 }}>
+          {ASPECTS.map((a) => (
+            <button
+              key={a.id}
+              className={`chip${aspect === a.id ? " chip-active" : ""}`}
+              aria-pressed={aspect === a.id}
+              onClick={() => setAspect(a.id)}
+            >
+              {a.name}
+            </button>
+          ))}
+          <span className="hint">
+            {width}×{height}
+          </span>
         </div>
 
         {slider("Frame rate", "Matches the source when possible", rate, RATES.length - 1, setRate)}
@@ -120,6 +144,11 @@ export function ExportSheet({
         <div className="hint" style={{ marginTop: -8, marginBottom: 8 }}>
           {bitrateMbps.toFixed(1)} Mbps
         </div>
+
+        <label className="row" style={{ fontSize: 12, margin: "6px 0" }}>
+          <input type="checkbox" checked={smartHdr} onChange={(e) => setSmartHdr(e.target.checked)} />
+          Smart HDR (if the device supports it)
+        </label>
 
         <p className="hint" style={{ textAlign: "center", margin: "10px 0" }}>
           Estimated file size: ~{estimatedMb.toFixed(1)} MB

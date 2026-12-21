@@ -160,6 +160,58 @@ export function setOpacity(project: Project, trackId: number, clipId: number, op
   return next;
 }
 
+/** Trims a clip: `left` moves the in-point, `right` extends the out-point
+ * (negative values trim). Clamps to a 1-frame minimum. */
+export function trimClip(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  left: number,
+  right: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  const newLeft = Math.max(0, Math.min(clip.duration - 1, left));
+  const newDuration = Math.max(1, clip.duration - newLeft + right);
+  if (newLeft === 0 && newDuration === clip.duration) return null;
+  clip.start += newLeft;
+  clip.source_in += newLeft;
+  clip.duration = newDuration;
+  return next;
+}
+
+/** Inserts (or replaces) a keyframe on an animated clip property. */
+export function addKeyframe(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  property: string,
+  frame: number,
+  value: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  const animations = (clip.animations ?? {}) as Record<string, { keys: { frame: number; value: number; interp: string }[] }>;
+  const curve = animations[property] ?? { keys: [] };
+  const local = Math.max(0, frame - clip.start);
+  const keys = curve.keys.filter((k) => k.frame !== local);
+  keys.push({ frame: local, value, interp: "Linear" });
+  keys.sort((a, b) => a.frame - b.frame);
+  animations[property] = { keys };
+  clip.animations = animations;
+  return next;
+}
+
+/** Number of keyframes on a clip (all properties). */
+export function keyframeCount(clip: Clip): number {
+  const animations = (clip.animations ?? {}) as Record<string, { keys: unknown[] }>;
+  return Object.values(animations).reduce((sum, c) => sum + (c?.keys?.length ?? 0), 0);
+}
+
 /** Adds a track of `kind` and returns the new project. */
 export function addTrack(project: Project, kind: string): Project {
   const next = clone(project);
