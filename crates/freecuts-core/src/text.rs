@@ -141,6 +141,113 @@ impl RichText {
     }
 }
 
+/// Enter/loop animation for a text or caption element.
+///
+/// Original preset set in the spirit of short-form editors: every animation
+/// is a pure function of the local frame, so preview and export agree.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextAnimation {
+    #[default]
+    None,
+    FadeIn,
+    SlideUp,
+    SlideLeft,
+    Pop,
+    Typewriter,
+    Bounce,
+}
+
+/// What an animation does at one local frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextAnimationState {
+    /// 0..=1 reveal factor.
+    pub opacity: f32,
+    /// Uniform scale around the element anchor.
+    pub scale: f32,
+    /// Pixel offset (dx, dy) from the resting position.
+    pub offset: [f32; 2],
+    /// Characters visible from the left (typewriter); `None` means all.
+    pub visible_chars: Option<usize>,
+}
+
+impl TextAnimationState {
+    const REST: TextAnimationState =
+        TextAnimationState { opacity: 1.0, scale: 1.0, offset: [0.0, 0.0], visible_chars: None };
+}
+
+impl TextAnimation {
+    /// Preset catalog, in menu order.
+    pub const ALL: [TextAnimation; 7] = [
+        TextAnimation::None,
+        TextAnimation::FadeIn,
+        TextAnimation::SlideUp,
+        TextAnimation::SlideLeft,
+        TextAnimation::Pop,
+        TextAnimation::Typewriter,
+        TextAnimation::Bounce,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TextAnimation::None => "None",
+            TextAnimation::FadeIn => "Fade In",
+            TextAnimation::SlideUp => "Slide Up",
+            TextAnimation::SlideLeft => "Slide Left",
+            TextAnimation::Pop => "Pop",
+            TextAnimation::Typewriter => "Typewriter",
+            TextAnimation::Bounce => "Bounce",
+        }
+    }
+
+    /// Samples the animation at `local_frame` of a `duration`-frame element
+    /// holding `char_count` characters. Deterministic; holds its final value
+    /// after the element ends.
+    pub fn sample(
+        self,
+        local_frame: Frame,
+        duration: Frame,
+        char_count: usize,
+    ) -> TextAnimationState {
+        let t = if duration.0 <= 0 {
+            1.0
+        } else {
+            (local_frame.0.max(0) as f64 / duration.0 as f64).clamp(0.0, 1.0) as f32
+        };
+        let eased = t * t * (3.0 - 2.0 * t);
+        match self {
+            TextAnimation::None => TextAnimationState::REST,
+            TextAnimation::FadeIn => {
+                TextAnimationState { opacity: eased, ..TextAnimationState::REST }
+            }
+            TextAnimation::SlideUp => TextAnimationState {
+                offset: [0.0, (1.0 - eased) * 40.0],
+                opacity: eased,
+                ..TextAnimationState::REST
+            },
+            TextAnimation::SlideLeft => TextAnimationState {
+                offset: [(1.0 - eased) * 40.0, 0.0],
+                opacity: eased,
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Pop => TextAnimationState {
+                // Overshoot: 0.6 -> ~1.05 -> 1.0.
+                scale: 0.6 + 0.45 * (eased * std::f32::consts::PI).sin() + 0.4 * eased,
+                opacity: (t * 4.0).min(1.0),
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Typewriter => TextAnimationState {
+                visible_chars: Some(((t * char_count as f32) as usize).min(char_count)),
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Bounce => TextAnimationState {
+                offset: [0.0, -((1.0 - t) * (t * std::f32::consts::PI * 3.0).sin().abs() * 24.0)],
+                opacity: (t * 3.0).min(1.0),
+                ..TextAnimationState::REST
+            },
+        }
+    }
+}
+
 /// Single word timestamp for karaoke & word-level edits (#84–#86).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptionWord {
@@ -481,5 +588,41 @@ mod tests {
         assert_eq!(cues[0].start, Frame(30));
         assert_eq!(cues[0].end, Frame(90));
         assert_eq!(cues[0].text, "Line one");
+    }
+
+    #[test]
+    fn text_animations_start_hidden_end_at_rest_and_hold() {
+        let start = Frame(0);
+        let mid = Frame(15);
+        let end = Frame(30);
+        let after = Frame(90);
+
+        // FadeIn reveals monotonically and rests fully visible.
+        let a0 = TextAnimation::FadeIn.sample(start, end, 10);
+        let a1 = TextAnimation::FadeIn.sample(mid, end, 10);
+        let a2 = TextAnimation::FadeIn.sample(end, end, 10);
+        assert_eq!(a0.opacity, 0.0);
+        assert!(a0.opacity < a1.opacity && a1.opacity < a2.opacity);
+        assert_eq!(a2.opacity, 1.0);
+        assert_eq!(TextAnimation::FadeIn.sample(after, end, 10).opacity, 1.0);
+
+        // SlideUp moves up into place.
+        assert_eq!(TextAnimation::SlideUp.sample(start, end, 10).offset, [0.0, 40.0]);
+        assert_eq!(TextAnimation::SlideUp.sample(end, end, 10).offset, [0.0, 0.0]);
+
+        // Typewriter reveals characters progressively, never beyond the text.
+        let chars = TextAnimation::Typewriter.sample(mid, end, 10).visible_chars.unwrap();
+        assert!((4..=5).contains(&chars), "half-way through 10 chars: {chars}");
+        assert_eq!(TextAnimation::Typewriter.sample(end, end, 10).visible_chars, Some(10));
+
+        // Every preset is deterministic and finite.
+        for anim in TextAnimation::ALL {
+            let s = anim.sample(mid, end, 8);
+            assert_eq!(s, anim.sample(mid, end, 8));
+            assert!(s.opacity.is_finite() && s.scale.is_finite());
+            assert!(s.offset[0].is_finite() && s.offset[1].is_finite());
+        }
+        // Zero-length elements are treated as finished.
+        assert_eq!(TextAnimation::FadeIn.sample(start, Frame(0), 5).opacity, 1.0);
     }
 }

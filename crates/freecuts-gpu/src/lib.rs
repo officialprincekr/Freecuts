@@ -242,6 +242,10 @@ pub enum Effect {
     Ripple { amount: f32 },
     Bloom { amount: f32 },
     Halation { amount: f32 },
+    Pixelate { amount: f32 },
+    Posterize { amount: f32 },
+    Scanlines { amount: f32 },
+    Duotone { amount: f32 },
 }
 
 impl Effect {
@@ -257,6 +261,10 @@ impl Effect {
             Effect::Ripple { .. } => 7,
             Effect::Bloom { .. } => 8,
             Effect::Halation { .. } => 9,
+            Effect::Pixelate { .. } => 10,
+            Effect::Posterize { .. } => 11,
+            Effect::Scanlines { .. } => 12,
+            Effect::Duotone { .. } => 13,
         }
     }
 
@@ -272,6 +280,10 @@ impl Effect {
             Effect::Ripple { amount } => amount,
             Effect::Bloom { amount } => amount,
             Effect::Halation { amount } => amount,
+            Effect::Pixelate { amount } => amount,
+            Effect::Posterize { amount } => amount,
+            Effect::Scanlines { amount } => amount,
+            Effect::Duotone { amount } => amount,
         }
     }
 
@@ -423,6 +435,29 @@ fn apply_effect(uv: vec2<f32>) -> vec3<f32> {
             // Halation: warm-tinted glow, like light bleeding through film.
             let acc = glow(uv);
             c = c + acc * p.amount * vec3<f32>(1.0, 0.55, 0.25);
+        }
+        case 10u: {
+            // Pixelate: snap the sample to a block grid.
+            let blocks = mix(256.0, 12.0, clamp(p.amount, 0.0, 1.0));
+            let grid = floor(uv * blocks) / blocks + 0.5 / blocks;
+            c = sample_top(grid);
+        }
+        case 11u: {
+            // Posterize: fewer color levels.
+            let levels = mix(16.0, 3.0, clamp(p.amount, 0.0, 1.0));
+            c = floor(c * levels + 0.5) / levels;
+        }
+        case 12u: {
+            // Scanlines: darken alternate CRT lines.
+            let line = 0.5 + 0.5 * sin(uv.y * 900.0);
+            c = c * (1.0 - p.amount * 0.5 * line);
+        }
+        case 13u: {
+            // Duotone: map luma onto a shadow-to-highlight two-color ramp.
+            let y = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+            let shadow = vec3<f32>(0.10, 0.06, 0.25);
+            let light = vec3<f32>(1.0, 0.72, 0.35);
+            c = mix(c, mix(shadow, light, y), p.amount);
         }
         case 7u: {
             // Ripple: radial sinusoidal warp.

@@ -100,6 +100,83 @@ impl Lut3d {
     }
 }
 
+/// One-tap creative looks, applied per pixel.
+///
+/// Original preset set; every look is a deterministic pure function so
+/// preview, thumbnail and export all agree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColorFilter {
+    Vintage,
+    Noir,
+    Warm,
+    Cool,
+    Fade,
+    Punch,
+}
+
+impl ColorFilter {
+    /// Preset catalog, in menu order.
+    pub const ALL: [ColorFilter; 6] = [
+        ColorFilter::Vintage,
+        ColorFilter::Noir,
+        ColorFilter::Warm,
+        ColorFilter::Cool,
+        ColorFilter::Fade,
+        ColorFilter::Punch,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ColorFilter::Vintage => "Vintage",
+            ColorFilter::Noir => "Noir",
+            ColorFilter::Warm => "Warm",
+            ColorFilter::Cool => "Cool",
+            ColorFilter::Fade => "Fade",
+            ColorFilter::Punch => "Punch",
+        }
+    }
+
+    /// Applies the look to one RGB pixel.
+    pub fn apply(self, rgb: [u8; 3]) -> [u8; 3] {
+        let [r, g, b] = rgb.map(|c| c as f32 / 255.0);
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        let (r, g, b) = match self {
+            // Muted warm shadows, lifted blacks, a touch of sepia.
+            ColorFilter::Vintage => {
+                let sepia = (
+                    0.393 * r + 0.769 * g + 0.189 * b,
+                    0.349 * r + 0.686 * g + 0.168 * b,
+                    0.272 * r + 0.534 * g + 0.131 * b,
+                );
+                (sepia.0 * 0.85 + 0.08, sepia.1 * 0.85 + 0.06, sepia.2 * 0.85 + 0.05)
+            }
+            // Monochrome with a mild S-curve.
+            ColorFilter::Noir => {
+                let v = (luma - 0.5) * 1.15 + 0.5;
+                (v, v, v)
+            }
+            // Golden hour: more red, slightly less blue.
+            ColorFilter::Warm => (r * 1.10 + 0.03, g * 1.02, b * 0.88),
+            // Daylight shade: more blue, less red.
+            ColorFilter::Cool => (r * 0.88, g, b * 1.10 + 0.03),
+            // Washed film: pull everything toward mid-gray.
+            ColorFilter::Fade => (
+                0.5 + (r - 0.5) * 0.72 + 0.10,
+                0.5 + (g - 0.5) * 0.72 + 0.10,
+                0.5 + (b - 0.5) * 0.72 + 0.10,
+            ),
+            // Saturated, contrasty: push away from luma.
+            ColorFilter::Punch => {
+                let c =
+                    (luma + (r - luma) * 1.45, luma + (g - luma) * 1.45, luma + (b - luma) * 1.45);
+                ((c.0 - 0.5) * 1.08 + 0.5, (c.1 - 0.5) * 1.08 + 0.5, (c.2 - 0.5) * 1.08 + 0.5)
+            }
+        };
+        let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        [to_u8(r), to_u8(g), to_u8(b)]
+    }
+}
+
 /// Computes a 256-bin RGB + Rec.709 luma histogram (#52).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Histogram256 {
@@ -298,5 +375,27 @@ mod tests {
 
         let g = ColorGrade { camera_lut: Some("   ".into()), ..Default::default() };
         assert!(g.validate().is_err());
+    }
+
+    #[test]
+    fn color_filters_are_bounded_deterministic_and_distinct() {
+        let samples = [[0u8, 0, 0], [128, 128, 128], [255, 255, 255], [200, 40, 90], [15, 200, 60]];
+        for filter in ColorFilter::ALL {
+            for px in samples {
+                assert_eq!(filter.apply(px), filter.apply(px), "{filter:?} must be deterministic");
+            }
+        }
+        // Noir is monochrome; Warm is warmer than Cool on a neutral gray.
+        let noir = ColorFilter::Noir.apply([200, 40, 90]);
+        assert!(noir[0] == noir[1] && noir[1] == noir[2]);
+        let warm = ColorFilter::Warm.apply([128, 128, 128]);
+        let cool = ColorFilter::Cool.apply([128, 128, 128]);
+        assert!(warm[0] > cool[0] && warm[2] < cool[2]);
+        // Fade lifts pure black.
+        assert!(ColorFilter::Fade.apply([0, 0, 0])[0] > 40);
+        // Catalog names are unique.
+        let names: std::collections::BTreeSet<_> =
+            ColorFilter::ALL.iter().map(|f| f.name()).collect();
+        assert_eq!(names.len(), ColorFilter::ALL.len());
     }
 }
