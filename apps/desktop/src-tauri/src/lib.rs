@@ -192,6 +192,7 @@ fn ai_catalog() -> String {
         "text_animations": TextAnimation::ALL.iter().map(|a| a.name()).collect::<Vec<_>>(),
         "text_styles": TextStylePreset::ALL.iter().map(|s| s.name()).collect::<Vec<_>>(),
         "voice_effects": VoiceEffect::ALL.iter().map(|e| e.name()).collect::<Vec<_>>(),
+        "transitions": freecuts_core::template::TransitionKind::ALL.iter().map(|t| t.name()).collect::<Vec<_>>(),
     })
     .to_string()
 }

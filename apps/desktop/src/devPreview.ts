@@ -73,6 +73,7 @@ export function installDevPreviewMock(): void {
         text_animations: ["Fade In", "Pop", "Typewriter"],
         text_styles: ["Clean", "Bold Outline"],
         voice_effects: ["Robot", "Echo"],
+        transitions: ["Dissolve", "Wipe", "Zoom", "Glitch", "Flash", "Burn"],
       }),
     caption_import: () => JSON.stringify([]),
     caption_export: () => "WEBVTT\n\n",

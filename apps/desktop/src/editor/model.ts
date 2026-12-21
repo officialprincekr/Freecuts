@@ -12,6 +12,7 @@ export interface Clip {
   speed_milli: number;
   freeze_frame: number | null;
   animations?: Record<string, unknown>;
+  transition_in?: { kind: string; duration: number } | null;
   rich_text?: { content: string } | null;
   [key: string]: unknown;
 }
@@ -246,6 +247,20 @@ export function addMediaClip(
     media_path: mediaPath,
   });
   track.clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
+/** Sets or clears the transition into a clip. */
+export function setTransition(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  transition: { kind: string; duration: number } | null,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].transition_in = transition;
   return next;
 }
 

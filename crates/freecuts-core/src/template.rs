@@ -40,6 +40,24 @@ impl TransitionKind {
         TransitionKind::Burn,
     ];
 
+    /// Human-readable name for catalogs and menus.
+    pub fn name(self) -> &'static str {
+        match self {
+            TransitionKind::Dissolve => "Dissolve",
+            TransitionKind::Wipe => "Wipe",
+            TransitionKind::Zoom => "Zoom",
+            TransitionKind::Glitch => "Glitch",
+            TransitionKind::LightLeak => "Light Leak",
+            TransitionKind::LumaWipe => "Luma Wipe",
+            TransitionKind::ClockWipe => "Clock Wipe",
+            TransitionKind::Flash => "Flash",
+            TransitionKind::PushUp => "Push Up",
+            TransitionKind::Diamond => "Diamond",
+            TransitionKind::Checker => "Checker",
+            TransitionKind::Burn => "Burn",
+        }
+    }
+
     /// Per-pixel CPU reference of the transition at `progress` in `0..=1`.
     ///
     /// `uv` is the normalized pixel position, `from` the outgoing and `to`

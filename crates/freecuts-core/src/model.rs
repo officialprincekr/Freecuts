@@ -125,6 +125,9 @@ pub struct Clip {
     /// Optional adjustment layer effect stack (#14).
     #[serde(default)]
     pub adjustment_layer: Option<AdjustmentLayer>,
+    /// Optional transition from the previous clip into this one (#93).
+    #[serde(default)]
+    pub transition_in: Option<crate::template::Transition>,
 }
 
 impl Clip {
@@ -159,6 +162,7 @@ impl Clip {
             stabilization: None,
             motion_track: None,
             adjustment_layer: None,
+            transition_in: None,
         }
     }
 

@@ -17,6 +17,7 @@ import {
   setComposite,
   setRichText,
   setSpeed,
+  setTransition,
   splitClip,
   trimClip,
   toggleFreeze,
@@ -68,6 +69,7 @@ export function EditorScreen({
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
   const [textSheet, setTextSheet] = useState(false);
   const [maskSheet, setMaskSheet] = useState(false);
+  const [transitionSheet, setTransitionSheet] = useState(false);
   const [textContent, setTextContent] = useState("");
   const [toolPanel, setToolPanel] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
@@ -134,6 +136,12 @@ export function EditorScreen({
         setSelection({ trackId: track.id, clipId: track.clips[0].id });
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
+      }
+    } else if (which === "transition") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 1);
+      if (track) {
+        setSelection({ trackId: track.id, clipId: track.clips[1].id });
+        setTransitionSheet(true);
       }
     } else if (which === "mask") {
       const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
@@ -331,6 +339,7 @@ export function EditorScreen({
                         {clip.freeze_frame !== null && " frz"}
                         {clip.speed_milli !== 1000 && ` ${clip.speed_milli / 1000}x`}
                         {keyframeCount(clip) > 0 && ` kf${keyframeCount(clip)}`}
+                        {clip.transition_in ? ` t:${clip.transition_in.kind}` : ""}
                       </button>
                     );
                     })}
@@ -397,6 +406,9 @@ export function EditorScreen({
             </button>
             <button className="tool" onClick={() => setMaskSheet(true)}>
               <Icon name="eye" /> Mask
+            </button>
+            <button className="tool" onClick={() => setTransitionSheet(true)}>
+              <Icon name="speed" /> Transition
             </button>
             {(selected.rich_text || selected.name === "Title") && (
               <button
@@ -502,6 +514,66 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {transitionSheet && selected && selection && (
+        <div className="sheet-backdrop" onClick={() => setTransitionSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Transition into this clip</strong>
+            <div className="row" style={{ gap: 6, margin: "10px 0" }}>
+              {(catalog["transitions"] ?? []).map((kind) => (
+                <button
+                  key={kind}
+                  className={`chip${selected.transition_in?.kind === kind ? " chip-active" : ""}`}
+                  aria-pressed={selected.transition_in?.kind === kind}
+                  onClick={() =>
+                    onChange(
+                      setTransition(project, selection.trackId, selection.clipId, {
+                        kind,
+                        duration: selected.transition_in?.duration ?? 15,
+                      }) ?? project,
+                    )
+                  }
+                >
+                  {kind}
+                </button>
+              ))}
+            </div>
+            {selected.transition_in && (
+              <label className="hint" style={{ display: "block" }}>
+                Duration {selected.transition_in.duration}f
+                <input
+                  type="range"
+                  min={1}
+                  max={60}
+                  defaultValue={selected.transition_in.duration}
+                  style={{ width: "100%" }}
+                  onChange={(e) =>
+                    onChange(
+                      setTransition(project, selection.trackId, selection.clipId, {
+                        kind: selected.transition_in!.kind,
+                        duration: Number(e.target.value),
+                      }) ?? project,
+                    )
+                  }
+                />
+              </label>
+            )}
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
+              <button
+                className="btn"
+                onClick={() =>
+                  onChange(setTransition(project, selection.trackId, selection.clipId, null) ?? project)
+                }
+              >
+                Remove
+              </button>
+              <button className="btn btn-accent" onClick={() => setTransitionSheet(false)}>
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
