@@ -639,6 +639,23 @@ export function EditorScreen({
           </>
         ) : (
           <>
+            <button
+              className="tool"
+              title="Select the clip under the playhead"
+              onClick={() => {
+                for (const track of project.timeline.tracks) {
+                  const clip = track.clips.find(
+                    (c) => playhead >= c.start && playhead < c.start + c.duration,
+                  );
+                  if (clip) {
+                    setSelection({ trackId: track.id, clipId: clip.id });
+                    return;
+                  }
+                }
+              }}
+            >
+              <Icon name="split" /> Edit
+            </button>
             <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
               <Icon name="text" /> Text
             </button>
