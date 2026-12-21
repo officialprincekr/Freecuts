@@ -88,7 +88,9 @@ export function EditorScreen({
   const [filtersSheet, setFiltersSheet] = useState(false);
   const [aspectSheet, setAspectSheet] = useState(false);
   const [projectSheet, setProjectSheet] = useState(false);
-  const [stickers, setStickers] = useState<{ file: string; asset_url: string }[]>([]);
+  const [stickers, setStickers] = useState<
+    { file: string; asset_url: string; preview_path: string | null }[]
+  >([]);
   const [captionsText, setCaptionsText] = useState(
     "1\n00:00:01,000 --> 00:00:02,500\nHello world\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\n",
   );
@@ -220,7 +222,7 @@ export function EditorScreen({
     try {
       const res = await fetch("./catalog/manifest.json");
       const manifest = (await res.json()) as {
-        items: { category: string; file: string; asset_url: string }[];
+        items: { category: string; file: string; asset_url: string; preview_path: string | null }[];
       };
       setStickers(manifest.items.filter((i) => i.category === "stickers-shapes"));
     } catch {
@@ -505,7 +507,13 @@ export function EditorScreen({
               style={{ width: (total + 60) * pxPerFrame + 400 }}
               onClick={() => setSelection(null)}
             >
-              <div className="tl-ruler" aria-hidden="true">
+              <div
+                className="tl-ruler"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  seek(Math.round((e.clientX - rect.left) / pxPerFrame));
+                }}
+              >
                 {Array.from({ length: Math.floor(total / Math.max(1, fps)) + 2 }, (_, i) => (
                   <span
                     key={i}
@@ -1019,6 +1027,13 @@ export function EditorScreen({
                   className="chip"
                   onClick={() => void addSticker(sticker)}
                 >
+                  {sticker.preview_path && (
+                    <img
+                      src={`./catalog/${sticker.preview_path}`}
+                      alt=""
+                      style={{ width: 16, height: 16 }}
+                    />
+                  )}
                   {sticker.file.replace(/\.[^.]+$/, "")}
                 </button>
               ))}
@@ -1468,7 +1483,15 @@ export function EditorScreen({
                         })
                       }
                     >
-                      <Icon name={kind === "audio" ? "audio" : kind === "image" ? "eye" : "overlay"} />
+                      {kind === "image" ? (
+                        <img
+                          src={assetSrc(item.path)}
+                          alt=""
+                          style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover" }}
+                        />
+                      ) : (
+                        <Icon name={kind === "audio" ? "audio" : "overlay"} />
+                      )}
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</span>
                     </button>
                   );
