@@ -634,6 +634,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "freecuts-playback"
+version = "0.2.0"
+dependencies = [
+ "freecuts-core",
+]
+
+[[package]]
 name = "freecuts-render"
 version = "0.2.0"
 dependencies = [

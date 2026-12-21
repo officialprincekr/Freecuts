@@ -47,7 +47,7 @@ impl RgbFrame {
 
     pub fn to_luma(&self) -> LumaFrame {
         let mut data = Vec::with_capacity((self.width as usize) * (self.height as usize));
-        for px in self.data.chunks_exact(3) {
+        for px in self.data.as_chunks::<3>().0 {
             let y = (77 * px[0] as u32 + 150 * px[1] as u32 + 29 * px[2] as u32) >> 8;
             data.push(y as u8);
         }
@@ -56,7 +56,7 @@ impl RgbFrame {
 }
 
 /// Bilinearly resamples a single-channel `f32` image from `(sw, sh)` to `(dw, dh)`.
-pub(crate) fn bilinear_resize_f32(
+pub fn bilinear_resize_f32(
     src: &[f32],
     sw: usize,
     sh: usize,
@@ -115,11 +115,11 @@ fn box_filter(src: &[f32], w: usize, h: usize, radius: usize) -> Vec<f32> {
             prefix[x + 1] = prefix[x] + row[x] as f64;
         }
         let out_row = &mut horiz[y * w..(y + 1) * w];
-        for x in 0..w {
+        for (x, out) in out_row.iter_mut().enumerate() {
             let x0 = x.saturating_sub(radius);
             let x1 = (x + radius).min(w - 1);
             let cnt = (x1 - x0 + 1) as f64;
-            out_row[x] = ((prefix[x1 + 1] - prefix[x0]) / cnt) as f32;
+            *out = ((prefix[x1 + 1] - prefix[x0]) / cnt) as f32;
         }
     }
 
@@ -149,14 +149,14 @@ fn morph_box(src: &[f32], w: usize, h: usize, radius: usize, dilate: bool) -> Ve
     for y in 0..h {
         let row = &src[y * w..(y + 1) * w];
         let out_row = &mut horiz[y * w..(y + 1) * w];
-        for x in 0..w {
+        for (x, out) in out_row.iter_mut().enumerate() {
             let x0 = x.saturating_sub(radius);
             let x1 = (x + radius).min(w - 1);
             let mut acc = row[x0];
             for &v in &row[x0 + 1..=x1] {
                 acc = if dilate { acc.max(v) } else { acc.min(v) };
             }
-            out_row[x] = acc;
+            *out = acc;
         }
     }
     let mut out = vec![0.0f32; w * h];
@@ -214,8 +214,9 @@ fn apply_feather(alpha: &[f32], w: usize, h: usize, feather_px: f32) -> Vec<f32>
             let ym = y.saturating_sub(1);
             let yp = (y + 1).min(h - 1);
             for x in 0..w {
-                out[y * w + x] =
-                    horiz[ym * w + x] * weight + horiz[y * w + x] * center + horiz[yp * w + x] * weight;
+                out[y * w + x] = horiz[ym * w + x] * weight
+                    + horiz[y * w + x] * center
+                    + horiz[yp * w + x] * weight;
             }
         }
         return out;
@@ -264,7 +265,7 @@ pub fn refine_hair_matte(
     let mut ir = Vec::with_capacity(n);
     let mut ig = Vec::with_capacity(n);
     let mut ib = Vec::with_capacity(n);
-    for px in guide.data.chunks_exact(3) {
+    for px in guide.data.as_chunks::<3>().0 {
         ir.push(px[0] as f32 / 255.0);
         ig.push(px[1] as f32 / 255.0);
         ib.push(px[2] as f32 / 255.0);
@@ -353,6 +354,18 @@ pub fn refine_hair_matte(
         })
         .collect();
 
+    // Detail recovery: inside a constant-alpha region the guided filter has
+    // zero covariance and cannot sharpen anything (a 1px hair strand stays at
+    // the halo level). Pull alpha toward the guide's local contrast instead;
+    // the q*(1-q) weight keeps solid interior and empty background untouched.
+    let luma: Vec<f32> = (0..n).map(|i| 0.299 * ir[i] + 0.587 * ig[i] + 0.114 * ib[i]).collect();
+    let mean_luma = box_filter(&luma, w, h, r);
+    for i in 0..n {
+        let detail = luma[i] - mean_luma[i];
+        let q_i = q[i];
+        q[i] = (q_i + 3.0 * detail * q_i * (1.0 - q_i)).clamp(0.0, 1.0);
+    }
+
     if cfg.edge_feather_px > 1e-4 {
         q = apply_feather(&q, w, h, cfg.edge_feather_px);
     }
@@ -422,7 +435,8 @@ pub fn decontaminate_foreground(
         let fg_g = sum_g[i] / sw;
         let fg_b = sum_b[i] / sw;
         let base = i * 3;
-        rgb.data[base] = ((rgb.data[base] as f32) * (1.0 - k) + fg_r * k).round().clamp(0.0, 255.0) as u8;
+        rgb.data[base] =
+            ((rgb.data[base] as f32) * (1.0 - k) + fg_r * k).round().clamp(0.0, 255.0) as u8;
         rgb.data[base + 1] =
             ((rgb.data[base + 1] as f32) * (1.0 - k) + fg_g * k).round().clamp(0.0, 255.0) as u8;
         rgb.data[base + 2] =
@@ -527,16 +541,14 @@ pub fn apply_per_frame_mask_edits(
         }
     }
 
-    let data: Vec<u8> = buf.into_iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
+    let data: Vec<u8> =
+        buf.into_iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
     LumaFrame::new(alpha.width, alpha.height, data)
 }
 
 /// Combines an RGB frame and grayscale alpha matte into RGBA pixels suitable
 /// for GPU `MaskShape::Alpha` compositing.
-pub fn compose_rgba_with_matte(
-    rgb: &RgbFrame,
-    alpha: &LumaFrame,
-) -> Result<Vec<[u8; 4]>, AiError> {
+pub fn compose_rgba_with_matte(rgb: &RgbFrame, alpha: &LumaFrame) -> Result<Vec<[u8; 4]>, AiError> {
     if rgb.width != alpha.width || rgb.height != alpha.height {
         return Err(AiError::InvalidInput {
             msg: format!(
@@ -547,7 +559,9 @@ pub fn compose_rgba_with_matte(
     }
     Ok(rgb
         .data
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .zip(alpha.data.iter())
         .map(|(px, &a)| [px[0], px[1], px[2], a])
         .collect())
@@ -571,11 +585,8 @@ mod tests {
                 let idx = (y * w + x) as usize;
                 let is_torso = (8..22).contains(&x) && (10..38).contains(&y);
                 let is_strand = (22..38).contains(&x) && (y == 16 || y == 24);
-                let (r, g, b) = if is_torso || is_strand {
-                    (230u8, 220u8, 200u8)
-                } else {
-                    (20u8, 20u8, 25u8)
-                };
+                let (r, g, b) =
+                    if is_torso || is_strand { (230u8, 220u8, 200u8) } else { (20u8, 20u8, 25u8) };
                 rgb_data[idx * 3] = r;
                 rgb_data[idx * 3 + 1] = g;
                 rgb_data[idx * 3 + 2] = b;

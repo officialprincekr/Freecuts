@@ -130,6 +130,35 @@ impl ModelManifest {
     }
 }
 
+/// Resolves a model install path to an actual `.onnx` file.
+///
+/// Model manifests point at a model directory (`models/<id>`), so when `path`
+/// is a directory the first `*.onnx` file inside (sorted, deterministic) is
+/// used. A direct file path is returned unchanged.
+pub fn resolve_onnx_model(path: &Path) -> Result<std::path::PathBuf, AiError> {
+    if path.is_file() {
+        return Ok(path.to_path_buf());
+    }
+    if path.is_dir() {
+        let mut candidates: Vec<std::path::PathBuf> = std::fs::read_dir(path)
+            .map_err(|e| AiError::InvalidInput {
+                msg: format!("cannot read model directory {}: {e}", path.display()),
+            })?
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|p| p.extension().is_some_and(|ext| ext == "onnx"))
+            .collect();
+        candidates.sort();
+        if let Some(first) = candidates.into_iter().next() {
+            return Ok(first);
+        }
+    }
+    Err(AiError::ModelNotInstalled {
+        model_id: path.display().to_string(),
+        hint: "place the model's .onnx file in the model directory".into(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

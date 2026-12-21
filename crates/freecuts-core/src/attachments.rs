@@ -833,9 +833,10 @@ impl Command for EditClipFrameMaskCmd {
     }
 
     fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
-        let prev = self.prev.take().ok_or(DomainError::InvalidTime {
-            msg: "frame_mask_edit undo without apply".into(),
-        })?;
+        let prev = self
+            .prev
+            .take()
+            .ok_or(DomainError::InvalidTime { msg: "frame_mask_edit undo without apply".into() })?;
         require_unlocked(tl, self.track)?;
         let clip = tl
             .require_track_mut(self.track)?
@@ -1718,7 +1719,15 @@ mod tests {
         )
         .unwrap();
 
-        let bg = tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref().unwrap();
+        let bg = tl
+            .track(track)
+            .unwrap()
+            .clip(clip)
+            .unwrap()
+            .composite
+            .background_removal
+            .as_ref()
+            .unwrap();
         assert!(bg.enabled);
         assert_eq!(bg.frame_edits.len(), 2);
         assert_eq!(bg.frame_edits[0].frame, Frame(2));
@@ -1727,13 +1736,29 @@ mod tests {
         // Replace frame 2 with empty strokes clears frame 2, keeping frame 5.
         h.execute(Box::new(EditClipFrameMaskCmd::new(track, clip, Frame(2), vec![])), &mut tl)
             .unwrap();
-        let bg = tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref().unwrap();
+        let bg = tl
+            .track(track)
+            .unwrap()
+            .clip(clip)
+            .unwrap()
+            .composite
+            .background_removal
+            .as_ref()
+            .unwrap();
         assert_eq!(bg.frame_edits.len(), 1);
         assert_eq!(bg.frame_edits[0].frame, Frame(5));
 
         // Undo restores frame 2.
         h.undo(&mut tl).unwrap().unwrap();
-        let bg = tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref().unwrap();
+        let bg = tl
+            .track(track)
+            .unwrap()
+            .clip(clip)
+            .unwrap()
+            .composite
+            .background_removal
+            .as_ref()
+            .unwrap();
         assert_eq!(bg.frame_edits.len(), 2);
 
         // Undo remaining 2 edits restores None.
@@ -1743,7 +1768,9 @@ mod tests {
 
         // Redo brings them back.
         h.redo(&mut tl).unwrap().unwrap();
-        assert!(tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.is_some());
+        assert!(
+            tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.is_some()
+        );
 
         // SetClipBackgroundRemovalCmd applies & undoes cleanly.
         let custom_bg = BackgroundRemovalState {
@@ -1763,7 +1790,15 @@ mod tests {
         );
         h.undo(&mut tl).unwrap().unwrap();
         assert_eq!(
-            tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref().unwrap().model_id,
+            tl.track(track)
+                .unwrap()
+                .clip(clip)
+                .unwrap()
+                .composite
+                .background_removal
+                .as_ref()
+                .unwrap()
+                .model_id,
             "rvm-mobilenetv3"
         );
 

@@ -32,12 +32,12 @@ pub use arrange::{AlignClipsCmd, AlignTo, DistributeClipsCmd};
 pub use attachments::{
     AudioStretchBackend, AudioStretchConfig, EditClipFrameMaskCmd, MotionTrackAttachment,
     MotionTrackTarget, MotionTrackerKind, OpticalFlowConfig, OpticalFlowMode,
-    SetClipAdjustmentLayerCmd, SetClipAlphaMatteCmd, SetClipAudioStretchCmd,
-    SetClipAudioStripCmd, SetClipBackgroundRemovalCmd, SetClipBlendModeCmd, SetClipChromaKeyCmd,
-    SetClipColorGradeCmd, SetClipCompositeCmd, SetClipMasksCmd, SetClipMediaPathCmd,
-    SetClipMotionTrackCmd, SetClipOpacityCmd, SetClipOpticalFlowCmd, SetClipRichTextCmd,
-    SetClipSpeedRampCmd, SetClipStabilizationCmd, SetTrackAudioStripCmd, SetTrackHiddenCmd,
-    SetTrackMuteCmd, StabilizationConfig, StabilizationCrop, StabilizationMode, TrackedBbox,
+    SetClipAdjustmentLayerCmd, SetClipAlphaMatteCmd, SetClipAudioStretchCmd, SetClipAudioStripCmd,
+    SetClipBackgroundRemovalCmd, SetClipBlendModeCmd, SetClipChromaKeyCmd, SetClipColorGradeCmd,
+    SetClipCompositeCmd, SetClipMasksCmd, SetClipMediaPathCmd, SetClipMotionTrackCmd,
+    SetClipOpacityCmd, SetClipOpticalFlowCmd, SetClipRichTextCmd, SetClipSpeedRampCmd,
+    SetClipStabilizationCmd, SetTrackAudioStripCmd, SetTrackHiddenCmd, SetTrackMuteCmd,
+    StabilizationConfig, StabilizationCrop, StabilizationMode, TrackedBbox,
 };
 pub use audio::{
     AudioChannelStrip, AudioFades, Compressor, DeEsser, DuckingConfig, EqBand, HumRemoval, Limiter,

@@ -8,8 +8,11 @@ pub mod adapters;
 mod cli_bridge;
 pub mod error;
 pub mod job;
+pub mod matting;
 pub mod models;
+#[cfg(feature = "onnx")]
 pub mod nllb;
+#[cfg(feature = "onnx")]
 pub mod onnx;
 pub mod ops;
 pub mod provider;

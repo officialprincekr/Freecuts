@@ -11,9 +11,11 @@ use crate::cli_bridge::{
 };
 use crate::error::AiError;
 use crate::job::{CancelToken, Progress, ProgressFn};
-use crate::models::{ModelManifest, ModelStatus};
+use crate::models::{ModelManifest, ModelStatus, resolve_onnx_model};
+#[cfg(feature = "onnx")]
 use crate::nllb::NllbSession;
-use crate::onnx::{RvmSession, resolve_onnx_model};
+#[cfg(feature = "onnx")]
+use crate::onnx::RvmSession;
 use crate::provider::{ByoKeyConfig, HttpTransport};
 use crate::runtime::{ProbeEnv, RuntimeCapability, RuntimeKind};
 use crate::tracker::LumaFrame;
@@ -470,7 +472,7 @@ impl FasterWhisperAdapter {
                 args.push(lang.clone());
             }
             cancel.check("asr_transcribe")?;
-            let output = run_command(bin, &args, None)?;
+            let output = run_command(bin, &args, None, Some(cancel))?;
             if !output.status.success() {
                 return Err(command_failed(bin, "auto-captions (#84)", &output));
             }
@@ -597,36 +599,54 @@ impl MattingAdapter for OnnxMattingAdapter {
         req: &MattingRequest<'_>,
         ctx: &AdapterContext<'_>,
         cancel: &CancelToken,
-        mut on_progress: Option<ProgressFn<'_>>,
+        on_progress: Option<ProgressFn<'_>>,
     ) -> Result<Vec<LumaFrame>, AiError> {
         cancel.check("onnx_matting")?;
         if req.frames.is_empty() {
             return Err(AiError::InvalidInput { msg: "matting requires at least 1 frame".into() });
         }
-        let (_, model_path_res) = self.evaluate(ctx);
+        let (capability, model_path_res) = self.evaluate(ctx);
         let model_path = model_path_res?;
-        let model_path = resolve_onnx_model(std::path::Path::new(&model_path))?;
 
-        // RVM is fully convolutional: run at the first frame's size, rounded
-        // down to a multiple of 32 (the model's deepest stride).
-        let first = &req.frames[0];
-        let height = (first.height as usize / 32 * 32).max(32);
-        let width = (first.width as usize / 32 * 32).max(32);
-        let mut rvm = RvmSession::from_file(&model_path, height, width)?;
-
-        let total = req.frames.len();
-        let mut alpha_frames = Vec::with_capacity(total);
-        for (i, frame) in req.frames.iter().enumerate() {
-            cancel.check("onnx_matting")?;
-            let alpha = rvm.process(frame)?;
-            // Soft matte: keep the model's continuous alpha as a grayscale frame.
-            let data: Vec<u8> = alpha.iter().map(|&a| (a * 255.0).round() as u8).collect();
-            alpha_frames.push(LumaFrame::new(width as u32, height as u32, data)?);
-            if let Some(progress) = on_progress.as_mut() {
-                progress(&Progress::new("onnx_matting", i + 1, total));
-            }
+        #[cfg(not(feature = "onnx"))]
+        {
+            let _ = (capability, model_path, on_progress);
+            Err(AiError::RuntimeUnavailable {
+                runtime: "ONNX Runtime".into(),
+                feature: "background-removal (#51)".into(),
+                reason: "freecuts-ai was built without the 'onnx' feature".into(),
+                fallback: Some("Use ChromaKey / LumaMask / Rect/Ellipse/Freeform masks".into()),
+                install_hint: "Rebuild with --features onnx (needs ONNX Runtime)".into(),
+            })
         }
-        Ok(alpha_frames)
+
+        #[cfg(feature = "onnx")]
+        {
+            let _ = capability;
+            let mut on_progress = on_progress;
+            let model_path = crate::models::resolve_onnx_model(std::path::Path::new(&model_path))?;
+
+            // RVM is fully convolutional: run at the first frame's size, rounded
+            // down to a multiple of 32 (the model's deepest stride).
+            let first = &req.frames[0];
+            let height = (first.height as usize / 32 * 32).max(32);
+            let width = (first.width as usize / 32 * 32).max(32);
+            let mut rvm = RvmSession::from_file(&model_path, height, width)?;
+
+            let total = req.frames.len();
+            let mut alpha_frames = Vec::with_capacity(total);
+            for (i, frame) in req.frames.iter().enumerate() {
+                cancel.check("onnx_matting")?;
+                let alpha = rvm.process(frame)?;
+                // Soft matte: keep the model's continuous alpha as a grayscale frame.
+                let data: Vec<u8> = alpha.iter().map(|&a| (a * 255.0).round() as u8).collect();
+                alpha_frames.push(LumaFrame::new(width as u32, height as u32, data)?);
+                if let Some(progress) = on_progress.as_mut() {
+                    progress(&Progress::new("onnx_matting", i + 1, total));
+                }
+            }
+            Ok(alpha_frames)
+        }
     }
 }
 
@@ -735,7 +755,7 @@ impl TtsAdapter for PiperTtsAdapter {
                 wav.display().to_string(),
             ];
             cancel.check("piper_tts")?;
-            let output = run_command(&piper_bin, &args, Some(req.text.as_bytes()))?;
+            let output = run_command(&piper_bin, &args, Some(req.text.as_bytes()), Some(cancel))?;
             if !output.status.success() {
                 return Err(command_failed(&piper_bin, "text-to-speech (#90)", &output));
             }
@@ -917,7 +937,7 @@ impl TranslateAdapter for NllbOnnxTranslateAdapter {
         req: &TranslateRequest<'_>,
         ctx: &AdapterContext<'_>,
         cancel: &CancelToken,
-        mut on_progress: Option<ProgressFn<'_>>,
+        on_progress: Option<ProgressFn<'_>>,
     ) -> Result<Vec<CaptionCue>, AiError> {
         cancel.check("nllb_translate")?;
         if req.source_lang.trim().is_empty() || req.target_lang.trim().is_empty() {
@@ -930,36 +950,56 @@ impl TranslateAdapter for NllbOnnxTranslateAdapter {
         if req.cues.is_empty() {
             return Ok(Vec::new());
         }
-        let mut session = NllbSession::from_model_dir(Path::new(&model_path)).map_err(|e| {
-            AiError::RuntimeUnavailable {
-                runtime: "ONNX Runtime (NLLB)".into(),
+
+        #[cfg(not(feature = "onnx"))]
+        {
+            let _ = (capability, model_path, on_progress);
+            Err(AiError::RuntimeUnavailable {
+                runtime: "ONNX Runtime".into(),
                 feature: "caption-translation (#92)".into(),
-                reason: format!("{}: {e}", capability.reason),
+                reason: "freecuts-ai was built without the 'onnx' feature".into(),
                 fallback: Some(
                     "Edit bilingual secondary_text directly or import dual-language captions"
                         .into(),
                 ),
-                install_hint: "Install ONNX Runtime and nllb-200-distilled-600m weights".into(),
-            }
-        })?;
-
-        let total = req.cues.len();
-        let mut out = Vec::with_capacity(total);
-        for (i, cue) in req.cues.iter().enumerate() {
-            cancel.check("nllb_translate")?;
-            let translated =
-                session.translate(&cue.text, &req.source_lang, &req.target_lang, cancel)?;
-            let mut translated_cue = cue.clone();
-            if !translated.is_empty() && translated != cue.text {
-                translated_cue.secondary_text = Some(cue.text.clone());
-                translated_cue.text = translated;
-            }
-            out.push(translated_cue);
-            if let Some(progress) = on_progress.as_mut() {
-                progress(&Progress::new("nllb_translate", i + 1, total));
-            }
+                install_hint: "Rebuild with --features onnx (needs ONNX Runtime)".into(),
+            })
         }
-        Ok(out)
+
+        #[cfg(feature = "onnx")]
+        {
+            let mut on_progress = on_progress;
+            let mut session = NllbSession::from_model_dir(Path::new(&model_path)).map_err(|e| {
+                AiError::RuntimeUnavailable {
+                    runtime: "ONNX Runtime (NLLB)".into(),
+                    feature: "caption-translation (#92)".into(),
+                    reason: format!("{}: {e}", capability.reason),
+                    fallback: Some(
+                        "Edit bilingual secondary_text directly or import dual-language captions"
+                            .into(),
+                    ),
+                    install_hint: "Install ONNX Runtime and nllb-200-distilled-600m weights".into(),
+                }
+            })?;
+
+            let total = req.cues.len();
+            let mut out = Vec::with_capacity(total);
+            for (i, cue) in req.cues.iter().enumerate() {
+                cancel.check("nllb_translate")?;
+                let translated =
+                    session.translate(&cue.text, &req.source_lang, &req.target_lang, cancel)?;
+                let mut translated_cue = cue.clone();
+                if !translated.is_empty() && translated != cue.text {
+                    translated_cue.secondary_text = Some(cue.text.clone());
+                    translated_cue.text = translated;
+                }
+                out.push(translated_cue);
+                if let Some(progress) = on_progress.as_mut() {
+                    progress(&Progress::new("nllb_translate", i + 1, total));
+                }
+            }
+            Ok(out)
+        }
     }
 }
 

@@ -1,0 +1,10 @@
+[package]
+name = "freecuts-playback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Preview playback scaffolding: decode pool, clock and the wgpu surface contract."
+
+[dependencies]
+freecuts-core = { path = "../freecuts-core" }

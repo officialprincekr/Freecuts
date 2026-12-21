@@ -297,11 +297,9 @@ impl MaskStroke {
                 msg: "mask stroke requires at least one point".into(),
             });
         }
-        if self
-            .points
-            .iter()
-            .any(|(x, y)| !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(x) || !(0.0..=1.0).contains(y))
-        {
+        if self.points.iter().any(|(x, y)| {
+            !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(x) || !(0.0..=1.0).contains(y)
+        }) {
             return Err(DomainError::OutOfBounds {
                 msg: "mask stroke points must be finite in 0.0..=1.0".into(),
             });

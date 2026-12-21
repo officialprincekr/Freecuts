@@ -95,8 +95,10 @@ pub(crate) fn run_command(
         {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = stdout_handle.join();
-            let _ = stderr_handle.join();
+            // shortcut: a grandchild (shell wrapper) may hold the pipes open;
+            // the reader threads finish on their own when it exits.
+            drop(stdout_handle);
+            drop(stderr_handle);
             return Err(AiError::Cancelled { stage: "cli_bridge".into() });
         }
         match child.try_wait() {

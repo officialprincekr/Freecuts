@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 exclude = ["apps/desktop/src-tauri"]
-members = ["crates/freecuts-core", "crates/freecuts-ai", "crates/freecuts-render", "crates/freecuts-gpu", "apps/cli"]
+members = ["crates/freecuts-core", "crates/freecuts-ai", "crates/freecuts-render", "crates/freecuts-gpu", "crates/freecuts-playback", "apps/cli"]
 
 [workspace.package]
 version = "0.2.0" # x-release-please-version

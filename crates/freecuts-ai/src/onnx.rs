@@ -5,7 +5,7 @@
 //! actual inference. The MNIST fixture in tests proves the backend runs.
 
 use crate::error::AiError;
-use crate::matting::{RgbFrame, bilinear_resize_f32};
+use crate::matting::bilinear_resize_f32;
 use crate::tracker::LumaFrame;
 use std::path::Path;
 
@@ -150,35 +150,6 @@ impl OnnxSession {
     }
 }
 
-/// Resolves a model install path to an actual `.onnx` file.
-///
-/// Model manifests point at a model directory (`models/<id>`), so when `path`
-/// is a directory the first `*.onnx` file inside (sorted, deterministic) is
-/// used. A direct file path is returned unchanged.
-pub fn resolve_onnx_model(path: &Path) -> Result<std::path::PathBuf, AiError> {
-    if path.is_file() {
-        return Ok(path.to_path_buf());
-    }
-    if path.is_dir() {
-        let mut candidates: Vec<std::path::PathBuf> = std::fs::read_dir(path)
-            .map_err(|e| AiError::InvalidInput {
-                msg: format!("cannot read model directory {}: {e}", path.display()),
-            })?
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.path())
-            .filter(|p| p.extension().is_some_and(|ext| ext == "onnx"))
-            .collect();
-        candidates.sort();
-        if let Some(first) = candidates.into_iter().next() {
-            return Ok(first);
-        }
-    }
-    Err(AiError::ModelNotInstalled {
-        model_id: path.display().to_string(),
-        hint: "place the model's .onnx file in the model directory".into(),
-    })
-}
-
 /// Real-time Video Matting (RVM) session.
 ///
 /// Wraps an `rvm_mobilenetv3` ONNX export: each call feeds the RGB source plus
@@ -300,34 +271,18 @@ impl RvmSession {
     /// Bilinearly resizes the luma frame to the session size and expands it to
     /// an NCHW RGB tensor in `[0, 1]` (gray input, r = g = b).
     fn rgb_source(&self, frame: &LumaFrame) -> Vec<f32> {
-        let (sw, sh) = (frame.width as usize, frame.height as usize);
-        let (dw, dh) = (self.width, self.height);
-        let plane = dw * dh;
-        let mut out = vec![0.0f32; 3 * plane];
-        let x_scale = if dw > 1 { (sw as f32) / (dw as f32) } else { 0.0 };
-        let y_scale = if dh > 1 { (sh as f32) / (dh as f32) } else { 0.0 };
-        for y in 0..dh {
-            let sy = (y as f32) * y_scale;
-            let y0 = (sy as usize).min(sh - 1);
-            let y1 = (y0 + 1).min(sh - 1);
-            let fy = sy - (y0 as f32);
-            for x in 0..dw {
-                let sx = (x as f32) * x_scale;
-                let x0 = (sx as usize).min(sw - 1);
-                let x1 = (x0 + 1).min(sw - 1);
-                let fx = sx - (x0 as f32);
-                let p00 = frame.data[y0 * sw + x0] as f32;
-                let p10 = frame.data[y0 * sw + x1] as f32;
-                let p01 = frame.data[y1 * sw + x0] as f32;
-                let p11 = frame.data[y1 * sw + x1] as f32;
-                let top = p00 + (p10 - p00) * fx;
-                let bottom = p01 + (p11 - p01) * fx;
-                let value = (top + (bottom - top) * fy) / 255.0;
-                let i = y * dw + x;
-                out[i] = value;
-                out[plane + i] = value;
-                out[2 * plane + i] = value;
-            }
+        let luma: Vec<f32> = frame.data.iter().map(|&p| p as f32 / 255.0).collect();
+        let plane = bilinear_resize_f32(
+            &luma,
+            frame.width as usize,
+            frame.height as usize,
+            self.width,
+            self.height,
+        )
+        .expect("non-zero frame and session dimensions");
+        let mut out = Vec::with_capacity(3 * plane.len());
+        for _ in 0..3 {
+            out.extend_from_slice(&plane);
         }
         out
     }
