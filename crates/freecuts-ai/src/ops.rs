@@ -3,6 +3,7 @@
 
 use crate::error::AiError;
 use crate::job::{CancelToken, Progress, ProgressFn};
+use freecuts_core::CaptionCue;
 use freecuts_core::Frame;
 use serde::{Deserialize, Serialize};
 
@@ -240,6 +241,41 @@ pub fn track_subject_crop(
     Ok(out)
 }
 
+/// Filler words worth cutting from word-timed captions. Conservative on
+/// purpose: only hesitation sounds, never real words like "like" or "so".
+pub const FILLER_WORDS: &[&str] = &["um", "uh", "erm", "uhm", "hmm", "mm", "ah", "eh"];
+
+/// A range of the timeline that only contains filler speech.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FillerCut {
+    pub start: Frame,
+    pub end: Frame,
+}
+
+/// Finds the filler-word ranges in word-timed caption cues (#84 follow-up).
+///
+/// Words are matched case-insensitively with surrounding punctuation removed.
+/// Adjacent filler words merge into one cut, and cuts never cross a cue
+/// boundary. Cues without word timing contribute nothing.
+pub fn find_filler_cuts(cues: &[CaptionCue]) -> Vec<FillerCut> {
+    fn normalized(word: &str) -> String {
+        word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
+    }
+    let mut cuts: Vec<FillerCut> = Vec::new();
+    for cue in cues {
+        for word in &cue.words {
+            if !FILLER_WORDS.contains(&normalized(&word.text).as_str()) {
+                continue;
+            }
+            match cuts.last_mut() {
+                Some(last) if last.end == word.start => last.end = word.end,
+                _ => cuts.push(FillerCut { start: word.start, end: word.end }),
+            }
+        }
+    }
+    cuts
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,5 +402,48 @@ mod tests {
         assert!(track_subject_crop(100, 100, 50, 101, &[], &ok).is_err());
         let exact = track_subject_crop(100, 100, 100, 100, &[(50, 50)], &ok).unwrap();
         assert_eq!(exact, vec![CropRect { x: 0, y: 0, width: 100, height: 100 }]);
+    }
+
+    #[test]
+    fn filler_cuts_find_hesitations_merge_adjacent_and_keep_real_words() {
+        use freecuts_core::CaptionWord;
+        let cue = |words: &[(&str, i64, i64)]| CaptionCue {
+            start: Frame(0),
+            end: Frame(100),
+            text: "x".into(),
+            secondary_text: None,
+            words: words
+                .iter()
+                .map(|&(w, s, e)| CaptionWord { text: w.into(), start: Frame(s), end: Frame(e) })
+                .collect(),
+        };
+        let cues = vec![
+            cue(&[
+                ("Um,", 0, 10),
+                ("uh", 10, 18),
+                ("this", 18, 40),
+                ("is", 40, 50),
+                ("great", 50, 70),
+            ]),
+            // "like" and "so" are real words here: never cut.
+            cue(&[("I", 70, 75), ("like", 75, 82), ("so", 82, 90), ("hmm.", 90, 100)]),
+        ];
+        let cuts = find_filler_cuts(&cues);
+        assert_eq!(
+            cuts,
+            vec![
+                FillerCut { start: Frame(0), end: Frame(18) },
+                FillerCut { start: Frame(90), end: Frame(100) },
+            ]
+        );
+        // Cues without word timing contribute nothing.
+        let bare = CaptionCue {
+            start: Frame(0),
+            end: Frame(10),
+            text: "um".into(),
+            secondary_text: None,
+            words: vec![],
+        };
+        assert!(find_filler_cuts(&[bare]).is_empty());
     }
 }
