@@ -77,6 +77,9 @@ export function installDevPreviewMock(): void {
     caption_import: () => JSON.stringify([]),
     caption_export: () => "WEBVTT\n\n",
     load_preset_packs: () => JSON.stringify([]),
+    list_projects: () => JSON.stringify([]),
+    default_project_path: () => "/data/app/Untitled.fctsproj",
+    export_file: () => "/data/app/exports/export.json",
   };
   (window as unknown as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
     invoke: async (cmd: string) => handlers[cmd]?.() ?? null,

@@ -27,7 +27,10 @@ export function App() {
   useEffect(() => {
     if (project) return;
     invoke<string>("list_projects")
-      .then((json) => setProjects(JSON.parse(json) as ProjectRow[]))
+      .then((json) => {
+        const parsed: unknown = JSON.parse(json);
+        setProjects(Array.isArray(parsed) ? (parsed as ProjectRow[]) : []);
+      })
       .catch(() => setProjects([]));
   }, [project]);
 
