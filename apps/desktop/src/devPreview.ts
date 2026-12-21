@@ -64,7 +64,7 @@ const mockProject: MockProject = {
 
 export function installDevPreviewMock(): void {
   if (!import.meta.env.DEV || "__TAURI_INTERNALS__" in window) return;
-  const handlers: Record<string, () => unknown> = {
+  const handlers: Record<string, (args?: Record<string, unknown>) => unknown> = {
     open_project: () => JSON.stringify(mockProject),
     save_project: () => null,
     ai_catalog: () =>
@@ -80,8 +80,20 @@ export function installDevPreviewMock(): void {
     list_projects: () => JSON.stringify([]),
     default_project_path: () => "/data/app/Untitled.fctsproj",
     export_file: () => "/data/app/exports/export.json",
+    sample_text_animation: (args) => {
+      const frame = Number(args?.frame ?? 0);
+      const duration = Math.max(1, Number(args?.duration ?? 60));
+      const t = Math.min(1, frame / duration);
+      return JSON.stringify({
+        opacity: t,
+        scale: 1,
+        offset: [0, (1 - t) * 40],
+        visible_chars: null,
+        rotation_deg: 0,
+      });
+    },
   };
   (window as unknown as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
-    invoke: async (cmd: string) => handlers[cmd]?.() ?? null,
+    invoke: async (cmd: string, args?: Record<string, unknown>) => handlers[cmd]?.(args) ?? null,
   };
 }
