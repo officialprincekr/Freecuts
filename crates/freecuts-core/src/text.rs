@@ -161,6 +161,18 @@ pub enum TextAnimation {
     Pulse,
     Wave,
     Glitch,
+    SlideDown,
+    SlideRight,
+    FadeOut,
+    ZoomOut,
+    Spin,
+    DropIn,
+    Heartbeat,
+    Wiggle,
+    Float,
+    Swing,
+    Jitter,
+    BounceOut,
 }
 
 /// What an animation does at one local frame.
@@ -190,7 +202,7 @@ impl TextAnimationState {
 
 impl TextAnimation {
     /// Preset catalog, in menu order.
-    pub const ALL: [TextAnimation; 13] = [
+    pub const ALL: [TextAnimation; 25] = [
         TextAnimation::None,
         TextAnimation::FadeIn,
         TextAnimation::SlideUp,
@@ -204,6 +216,18 @@ impl TextAnimation {
         TextAnimation::Pulse,
         TextAnimation::Wave,
         TextAnimation::Glitch,
+        TextAnimation::SlideDown,
+        TextAnimation::SlideRight,
+        TextAnimation::FadeOut,
+        TextAnimation::ZoomOut,
+        TextAnimation::Spin,
+        TextAnimation::DropIn,
+        TextAnimation::Heartbeat,
+        TextAnimation::Wiggle,
+        TextAnimation::Float,
+        TextAnimation::Swing,
+        TextAnimation::Jitter,
+        TextAnimation::BounceOut,
     ];
 
     pub fn name(self) -> &'static str {
@@ -221,6 +245,18 @@ impl TextAnimation {
             TextAnimation::Pulse => "Pulse",
             TextAnimation::Wave => "Wave",
             TextAnimation::Glitch => "Glitch",
+            TextAnimation::SlideDown => "Slide Down",
+            TextAnimation::SlideRight => "Slide Right",
+            TextAnimation::FadeOut => "Fade Out",
+            TextAnimation::ZoomOut => "Zoom Out",
+            TextAnimation::Spin => "Spin",
+            TextAnimation::DropIn => "Drop In",
+            TextAnimation::Heartbeat => "Heartbeat",
+            TextAnimation::Wiggle => "Wiggle",
+            TextAnimation::Float => "Float",
+            TextAnimation::Swing => "Swing",
+            TextAnimation::Jitter => "Jitter",
+            TextAnimation::BounceOut => "Bounce Out",
         }
     }
 
@@ -306,6 +342,77 @@ impl TextAnimation {
                 TextAnimationState {
                     offset: [jitter, 0.0],
                     opacity: 1.0 - 0.25 * ((step.wrapping_mul(31) % 3) as f32) * (1.0 - t),
+                    ..TextAnimationState::REST
+                }
+            }
+            TextAnimation::SlideDown => TextAnimationState {
+                offset: [0.0, -(1.0 - eased) * 40.0],
+                opacity: eased,
+                ..TextAnimationState::REST
+            },
+            TextAnimation::SlideRight => TextAnimationState {
+                offset: [-(1.0 - eased) * 40.0, 0.0],
+                opacity: eased,
+                ..TextAnimationState::REST
+            },
+            // Out animations play over the last 30% of the element.
+            TextAnimation::FadeOut => TextAnimationState {
+                opacity: 1.0 - ((t - 0.7) / 0.3).clamp(0.0, 1.0),
+                ..TextAnimationState::REST
+            },
+            TextAnimation::ZoomOut => {
+                let u = ((t - 0.7) / 0.3).clamp(0.0, 1.0);
+                let u = u * u * (3.0 - 2.0 * u);
+                TextAnimationState {
+                    scale: 1.0 + 0.5 * u,
+                    opacity: 1.0 - u,
+                    ..TextAnimationState::REST
+                }
+            }
+            TextAnimation::Spin => TextAnimationState {
+                rotation_deg: eased * 360.0,
+                scale: 0.4 + 0.6 * eased,
+                opacity: eased,
+                ..TextAnimationState::REST
+            },
+            // Drops from above and settles.
+            TextAnimation::DropIn => TextAnimationState {
+                offset: [0.0, -(1.0 - eased) * 50.0],
+                scale: 1.0 + 0.15 * (1.0 - eased),
+                ..TextAnimationState::REST
+            },
+            // Loops: pulse twice per element duration.
+            TextAnimation::Heartbeat => TextAnimationState {
+                scale: 1.0 + 0.12 * (t * std::f32::consts::PI * 4.0).sin().abs(),
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Wiggle => TextAnimationState {
+                rotation_deg: (t * std::f32::consts::PI * 8.0).sin() * 6.0,
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Float => TextAnimationState {
+                offset: [0.0, (t * std::f32::consts::PI * 2.0).sin() * 8.0],
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Swing => TextAnimationState {
+                rotation_deg: (t * std::f32::consts::PI * 4.0).sin() * 10.0 * (1.0 - t),
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Jitter => {
+                let step = local_frame.0.max(0) as u64;
+                TextAnimationState {
+                    offset: [
+                        ((step.wrapping_mul(2654435761) % 7) as f32 - 3.0),
+                        ((step.wrapping_mul(40503) % 5) as f32 - 2.0),
+                    ],
+                    ..TextAnimationState::REST
+                }
+            }
+            TextAnimation::BounceOut => {
+                let u = ((t - 0.7) / 0.3).clamp(0.0, 1.0);
+                TextAnimationState {
+                    offset: [0.0, (u * std::f32::consts::PI).sin().abs() * 24.0 * u],
+                    opacity: 1.0 - u,
                     ..TextAnimationState::REST
                 }
             }

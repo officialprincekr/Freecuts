@@ -245,6 +245,16 @@ pub enum VoiceEffect {
     Echo,
     /// Narrow telephone band.
     Telephone,
+    /// 5-bit bit-crush grit.
+    Crusher,
+    /// Amplitude tremolo.
+    Tremolo,
+    /// Short modulated delay - doubled, wider voice.
+    Chorus,
+    /// Multi-tap cathedral echo.
+    Cathedral,
+    /// Muffled, wobbling underwater voice.
+    Underwater,
 }
 
 impl VoiceEffect {
@@ -257,6 +267,11 @@ impl VoiceEffect {
             VoiceEffect::Robot => "Robot",
             VoiceEffect::Echo => "Echo",
             VoiceEffect::Telephone => "Telephone",
+            VoiceEffect::Crusher => "Crusher",
+            VoiceEffect::Tremolo => "Tremolo",
+            VoiceEffect::Chorus => "Chorus",
+            VoiceEffect::Cathedral => "Cathedral",
+            VoiceEffect::Underwater => "Underwater",
         }
     }
 
@@ -270,6 +285,7 @@ impl VoiceEffect {
             return Err(DomainError::OutOfBounds { msg: "samples must be finite".into() });
         }
         let rate = sample_rate_hz as f32;
+        let dt = 1.0 / rate;
         match self {
             VoiceEffect::Robot => {
                 // 50 Hz ring modulation, half dry so words stay intelligible.
@@ -291,9 +307,62 @@ impl VoiceEffect {
                     samples[i] = (samples[i] + echo).clamp(-1.0, 1.0);
                 }
             }
+            VoiceEffect::Crusher => {
+                // 5-bit quantization: crunchy, retro.
+                let levels = 32.0f32;
+                for s in samples.iter_mut() {
+                    *s = (*s * levels).round() / levels;
+                }
+            }
+            VoiceEffect::Tremolo => {
+                for (i, s) in samples.iter_mut().enumerate() {
+                    let m = 0.5 + 0.5 * (std::f32::consts::TAU * 5.0 * i as f32 / rate).sin();
+                    *s *= 1.0 - 0.6 * m;
+                }
+            }
+            VoiceEffect::Chorus => {
+                let base = (rate * 0.020) as usize;
+                let depth = (rate * 0.003) as usize;
+                if base == 0 || base + depth >= samples.len() {
+                    return Ok(());
+                }
+                let dry = samples.to_vec();
+                let lfo_hz = 0.5f32;
+                for i in base + depth..samples.len() {
+                    let t = i as f32 / rate;
+                    let wobble = (std::f32::consts::TAU * lfo_hz * t).sin();
+                    let delay = base + ((wobble * 0.5 + 0.5) * depth as f32) as usize;
+                    let wet = dry[i - delay];
+                    samples[i] = (dry[i] * 0.7 + wet * 0.5).clamp(-1.0, 1.0);
+                }
+            }
+            VoiceEffect::Cathedral => {
+                let taps: [(f32, f32); 3] = [(0.060, 0.4), (0.095, 0.25), (0.130, 0.15)];
+                let dry = samples.to_vec();
+                for (delay_s, gain) in taps {
+                    let delay = (rate * delay_s) as usize;
+                    if delay == 0 || delay >= dry.len() {
+                        continue;
+                    }
+                    for i in delay..samples.len() {
+                        samples[i] = (samples[i] + dry[i - delay] * gain).clamp(-1.0, 1.0);
+                    }
+                }
+            }
+            VoiceEffect::Underwater => {
+                // Heavy low-pass plus a slow amplitude wobble.
+                let rc = 1.0 / (std::f32::consts::TAU * 600.0);
+                let a = dt / (rc + dt);
+                let mut lp = 0.0f32;
+                for (i, s) in samples.iter_mut().enumerate() {
+                    lp += a * (*s - lp);
+                    let t = i as f32 / rate;
+                    let wobble = 0.85 + 0.15 * (std::f32::consts::TAU * 3.0 * t).sin();
+                    *s = (lp * 1.4 * wobble).clamp(-1.0, 1.0);
+                }
+            }
             VoiceEffect::Telephone => {
                 // One-pole high-pass (~300 Hz) then low-pass (~3.4 kHz).
-                let dt = 1.0 / rate;
                 let rc_hp = 1.0 / (std::f32::consts::TAU * 300.0);
                 let a_hp = rc_hp / (rc_hp + dt);
                 let rc_lp = 1.0 / (std::f32::consts::TAU * 3400.0);

@@ -86,6 +86,36 @@ impl Lut3d {
         Ok(Lut3d { title, size, entries })
     }
 
+    /// Trilinear sample of the LUT at an RGB point, components in `[0, 1]`.
+    ///
+    /// Out-of-range components are clamped; `[0, 0, 0]` maps exactly to the
+    /// first entry and `[1, 1, 1]` to the last.
+    pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let n = self.size;
+        let last = n - 1;
+        let pos = rgb.map(|c| c.clamp(0.0, 1.0) * last as f32);
+        let lo = pos.map(|p| (p.floor() as usize).min(last));
+        let hi = pos.map(|p| (p.ceil() as usize).min(last));
+        let frac = [pos[0] - lo[0] as f32, pos[1] - lo[1] as f32, pos[2] - lo[2] as f32];
+        let at = |r: usize, g: usize, b: usize| self.entries[b * n * n + g * n + r];
+        let mix = |a: [f32; 3], b: [f32; 3], t: f32| {
+            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+        };
+        let c00 = mix(at(lo[0], lo[1], lo[2]), at(hi[0], lo[1], lo[2]), frac[0]);
+        let c10 = mix(at(lo[0], hi[1], lo[2]), at(hi[0], hi[1], lo[2]), frac[0]);
+        let c01 = mix(at(lo[0], lo[1], hi[2]), at(hi[0], lo[1], hi[2]), frac[0]);
+        let c11 = mix(at(lo[0], hi[1], hi[2]), at(hi[0], hi[1], hi[2]), frac[0]);
+        let c0 = mix(c00, c10, frac[1]);
+        let c1 = mix(c01, c11, frac[1]);
+        mix(c0, c1, frac[2])
+    }
+
+    /// Applies the LUT to one 8-bit RGB pixel.
+    pub fn apply_u8(&self, rgb: [u8; 3]) -> [u8; 3] {
+        let out = self.apply(rgb.map(|c| c as f32 / 255.0));
+        out.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }
+
     /// Serializes to `.cube` text (#53).
     pub fn to_cube(&self) -> String {
         let mut out = String::new();
@@ -470,5 +500,44 @@ mod tests {
         let names: std::collections::BTreeSet<_> =
             ColorFilter::ALL.iter().map(|f| f.name()).collect();
         assert_eq!(names.len(), ColorFilter::ALL.len());
+    }
+
+    #[test]
+    fn shipped_lut_pack_loads_roundtrips_and_applies() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/luts");
+        let mut count = 0;
+        let mut entries: Vec<_> = std::fs::read_dir(&dir)
+            .expect("assets/luts must exist")
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "cube"))
+            .collect();
+        entries.sort();
+        assert!(entries.len() >= 10, "expected at least 10 LUTs, got {}", entries.len());
+        for path in &entries {
+            let text = std::fs::read_to_string(path).unwrap();
+            let lut = Lut3d::from_cube(&text)
+                .unwrap_or_else(|e| panic!("{} must parse: {e}", path.display()));
+            assert_eq!(lut.size, 17, "{}", path.display());
+            assert!(lut.title.is_some());
+
+            // Endpoints map exactly to the stored corner entries.
+            assert_eq!(lut.apply([0.0, 0.0, 0.0]), lut.entries[0]);
+            assert_eq!(lut.apply([1.0, 1.0, 1.0]), lut.entries[lut.entries.len() - 1]);
+            // Out-of-range components clamp instead of panicking.
+            assert_eq!(lut.apply([-1.0, 2.0, 0.5]), lut.apply([0.0, 1.0, 0.5]));
+
+            // Deterministic, bounded 8-bit output.
+            for px in [[0u8, 0, 0], [128, 64, 200], [255, 255, 255], [10, 250, 30]] {
+                let out = lut.apply_u8(px);
+                assert_eq!(out, lut.apply_u8(px));
+            }
+
+            // The text form round-trips through the parser.
+            let again = Lut3d::from_cube(&lut.to_cube()).unwrap();
+            assert_eq!(again.size, lut.size);
+            count += 1;
+        }
+        assert_eq!(count, entries.len());
     }
 }
