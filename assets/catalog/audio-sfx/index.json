@@ -128,6 +128,90 @@
       "category": "transition",
       "duration_s": 1.0,
       "license": "CC0-1.0"
+    },
+    {
+      "id": "ambient-rain",
+      "file": "ambient-rain.wav",
+      "category": "ambience",
+      "duration_s": 2.0,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "vinyl-crackle",
+      "file": "vinyl-crackle.wav",
+      "category": "ambience",
+      "duration_s": 2.0,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "typewriter-key",
+      "file": "typewriter-key.wav",
+      "category": "ui",
+      "duration_s": 0.045,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "heartbeat-double",
+      "file": "heartbeat-double.wav",
+      "category": "impact",
+      "duration_s": 0.55,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "countdown-beep",
+      "file": "countdown-beep.wav",
+      "category": "ui",
+      "duration_s": 0.18,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "siren-sweep",
+      "file": "siren-sweep.wav",
+      "category": "riser",
+      "duration_s": 1.2,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "laser-zap",
+      "file": "laser-zap.wav",
+      "category": "glitch",
+      "duration_s": 0.22,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "page-flip",
+      "file": "page-flip.wav",
+      "category": "transition",
+      "duration_s": 0.24,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "bell-ding",
+      "file": "bell-ding.wav",
+      "category": "ui",
+      "duration_s": 0.7,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "error-buzz",
+      "file": "error-buzz.wav",
+      "category": "ui",
+      "duration_s": 0.28,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "warp-swoosh",
+      "file": "warp-swoosh.wav",
+      "category": "whoosh",
+      "duration_s": 0.65,
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "sub-drop-heavy",
+      "file": "sub-drop-heavy.wav",
+      "category": "impact",
+      "duration_s": 1.5,
+      "license": "CC0-1.0"
     }
   ]
 }

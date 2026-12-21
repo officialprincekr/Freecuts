@@ -154,6 +154,98 @@
       "use": "casual flowing script",
       "license": "OFL-1.1",
       "source": "https://fonts.google.com/specimen/Dancing+Script"
+    },
+    {
+      "family": "Plus Jakarta Sans",
+      "weights": [
+        500,
+        700,
+        800
+      ],
+      "use": "modern SaaS & creator captions",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Plus+Jakarta+Sans"
+    },
+    {
+      "family": "DM Sans",
+      "weights": [
+        500,
+        700
+      ],
+      "use": "clean minimal subtitles",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/DM+Sans"
+    },
+    {
+      "family": "Space Grotesk",
+      "weights": [
+        500,
+        700
+      ],
+      "use": "tech & sci-fi titles",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Space+Grotesk"
+    },
+    {
+      "family": "Sora",
+      "weights": [
+        600,
+        700
+      ],
+      "use": "geometric modern headings",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Sora"
+    },
+    {
+      "family": "Rubik",
+      "weights": [
+        500,
+        700,
+        800
+      ],
+      "use": "friendly rounded captions",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Rubik"
+    },
+    {
+      "family": "Manrope",
+      "weights": [
+        500,
+        700,
+        800
+      ],
+      "use": "balanced editorial captions",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Manrope"
+    },
+    {
+      "family": "Outfit",
+      "weights": [
+        600,
+        700,
+        800
+      ],
+      "use": "bold creator branding",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Outfit"
+    },
+    {
+      "family": "Barlow Condensed",
+      "weights": [
+        700
+      ],
+      "use": "compact multi-word captions",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Barlow+Condensed"
+    },
+    {
+      "family": "Bangers",
+      "weights": [
+        400
+      ],
+      "use": "comic & gaming punch text",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Bangers"
     }
   ]
 }

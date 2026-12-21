@@ -56,10 +56,19 @@ a file header says otherwise.
 | Caveat | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/caveat |
 | Dancing Script | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/dancingscript |
 | Roboto | Apache-2.0 / OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/roboto |
+| Plus Jakarta Sans | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/plusjakartasans |
+| DM Sans | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/dmsans |
+| Space Grotesk | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/spacegrotesk |
+| Sora | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/sora |
+| Rubik | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/rubik |
+| Manrope | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/manrope |
+| Outfit | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/outfit |
+| Barlow Condensed | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/barlowcondensed |
+| Bangers | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/bangers |
 
 ## Original synthesized audio (`assets/catalog/audio-sfx/`)
 
-All 18 `.wav` sound effects in `assets/catalog/audio-sfx/` are originally synthesized in pure Python for FreeCuts and released under CC0-1.0. No third-party audio samples are bundled.
+All 30 `.wav` sound effects in `assets/catalog/audio-sfx/` are originally synthesized in pure Python for FreeCuts and released under CC0-1.0. No third-party audio samples are bundled.
 
 ## Model weights
 
