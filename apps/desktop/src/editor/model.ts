@@ -252,6 +252,43 @@ export function addMediaClip(
 
 export type AnimationPreset = "fadeIn" | "fadeOut" | "popIn" | "slowZoom";
 
+export type SpeedCurvePreset = "Montage" | "Hero" | "Bullet" | "JumpCut";
+
+/** Writes a speed-ramp curve preset into the clip. */
+export function setSpeedRamp(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  preset: SpeedCurvePreset | null,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  if (preset === null) {
+    clip.speed_ramp = null;
+    return next;
+  }
+  const end = Math.max(1, clip.duration - 1);
+  const at = (f: number) => Math.round((end * f) / 4);
+  const points: { frame: number; speed_milli: number }[] =
+    preset === "Montage"
+      ? [{ frame: 0, speed_milli: 1500 }, { frame: at(2), speed_milli: 600 }, { frame: end, speed_milli: 1500 }]
+      : preset === "Hero"
+        ? [{ frame: 0, speed_milli: 800 }, { frame: at(2), speed_milli: 300 }, { frame: end, speed_milli: 800 }]
+        : preset === "Bullet"
+          ? [{ frame: 0, speed_milli: 3000 }, { frame: at(2), speed_milli: 1000 }, { frame: end, speed_milli: 1000 }]
+          : [
+              { frame: 0, speed_milli: 2000 },
+              { frame: at(1), speed_milli: 500 },
+              { frame: at(2), speed_milli: 2000 },
+              { frame: at(3), speed_milli: 500 },
+              { frame: end, speed_milli: 2000 },
+            ];
+  clip.speed_ramp = { points, curve: "Smooth" };
+  return next;
+}
+
 /** Writes a preset's keyframes into the clip's animations. */
 export function addAnimationPreset(
   project: Project,

@@ -21,6 +21,7 @@ import {
   setComposite,
   setRichText,
   setSpeed,
+  setSpeedRamp,
   setTransition,
   splitClip,
   trimClip,
@@ -45,8 +46,6 @@ function assetSrc(path: string): string {
   if (internals && typeof internals.convertFileSrc === "function") return convertFileSrc(path);
   return path;
 }
-
-const SPEED_STEPS = [1000, 2000, 500, 1500, 250, 4000];
 
 export function EditorScreen({
   project,
@@ -80,6 +79,7 @@ export function EditorScreen({
   const [captionsSheet, setCaptionsSheet] = useState(false);
   const [stickersSheet, setStickersSheet] = useState(false);
   const [animateSheet, setAnimateSheet] = useState(false);
+  const [speedSheet, setSpeedSheet] = useState(false);
   const [stickers, setStickers] = useState<{ file: string; asset_url: string }[]>([]);
   const [captionsText, setCaptionsText] = useState(
     "1\n00:00:01,000 --> 00:00:02,500\nHello world\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\n",
@@ -150,6 +150,12 @@ export function EditorScreen({
         setSelection({ trackId: track.id, clipId: track.clips[0].id });
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
+      }
+    } else if (which === "speed") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
+      if (track) {
+        setSelection({ trackId: track.id, clipId: track.clips[0].id });
+        setSpeedSheet(true);
       }
     } else if (which === "animate") {
       const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
@@ -280,13 +286,6 @@ export function EditorScreen({
     const el = document.documentElement;
     if (document.fullscreenElement) void document.exitFullscreen();
     else void el.requestFullscreen?.();
-  };
-
-  const cycleSpeed = () => {
-    if (!selected || !selection) return;
-    const idx = SPEED_STEPS.indexOf(selected.speed_milli);
-    const next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
-    apply((p) => setSpeed(p, selection.trackId, selection.clipId, next));
   };
 
   return (
@@ -495,7 +494,7 @@ export function EditorScreen({
                 <Icon name="text" /> Style
               </button>
             )}
-            <button className="tool" onClick={cycleSpeed}>
+            <button className="tool" onClick={() => setSpeedSheet(true)}>
               <Icon name="speed" /> Speed {selected.speed_milli / 1000}x
             </button>
             <button
@@ -594,6 +593,56 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {speedSheet && selected && selection && (
+        <div className="sheet-backdrop" onClick={() => setSpeedSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Speed</strong>
+            <h3 className="section-title">Constant</h3>
+            <div className="row" style={{ gap: 6 }}>
+              {[250, 500, 1000, 1500, 2000, 4000].map((milli) => (
+                <button
+                  key={milli}
+                  className={`chip${selected.speed_milli === milli ? " chip-active" : ""}`}
+                  aria-pressed={selected.speed_milli === milli}
+                  onClick={() =>
+                    onChange(setSpeed(project, selection.trackId, selection.clipId, milli) ?? project)
+                  }
+                >
+                  {milli / 1000}x
+                </button>
+              ))}
+            </div>
+            <h3 className="section-title">Curve</h3>
+            <div className="row" style={{ gap: 6 }}>
+              {(["Montage", "Hero", "Bullet", "JumpCut"] as const).map((preset) => (
+                <button
+                  key={preset}
+                  className="chip"
+                  onClick={() =>
+                    onChange(setSpeedRamp(project, selection.trackId, selection.clipId, preset) ?? project)
+                  }
+                >
+                  {preset}
+                </button>
+              ))}
+              <button
+                className="chip"
+                onClick={() =>
+                  onChange(setSpeedRamp(project, selection.trackId, selection.clipId, null) ?? project)
+                }
+              >
+                Remove curve
+              </button>
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
+              <button className="btn btn-accent" onClick={() => setSpeedSheet(false)}>
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
