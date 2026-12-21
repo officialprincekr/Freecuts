@@ -255,6 +255,18 @@ pub enum VoiceEffect {
     Cathedral,
     /// Muffled, wobbling underwater voice.
     Underwater,
+    /// Envelope-following compressor.
+    Compressor,
+    /// Soft-clip drive.
+    Distortion,
+    /// Modulated short delay with feedback.
+    Flanger,
+    /// LFO-swept band-pass.
+    Wah,
+    /// Tape: saturation, wow and hiss.
+    Tape,
+    /// Pitch wobble via a modulated delay.
+    Vibrato,
 }
 
 impl VoiceEffect {
@@ -272,6 +284,12 @@ impl VoiceEffect {
             VoiceEffect::Chorus => "Chorus",
             VoiceEffect::Cathedral => "Cathedral",
             VoiceEffect::Underwater => "Underwater",
+            VoiceEffect::Compressor => "Compressor",
+            VoiceEffect::Distortion => "Distortion",
+            VoiceEffect::Flanger => "Flanger",
+            VoiceEffect::Wah => "Wah",
+            VoiceEffect::Tape => "Tape",
+            VoiceEffect::Vibrato => "Vibrato",
         }
     }
 
@@ -347,6 +365,102 @@ impl VoiceEffect {
                     for i in delay..samples.len() {
                         samples[i] = (samples[i] + dry[i - delay] * gain).clamp(-1.0, 1.0);
                     }
+                }
+            }
+            VoiceEffect::Compressor => {
+                // Peak-following gain reduction: 4:1 above -18 dBFS.
+                let threshold = 0.125f32;
+                let attack = (-1.0 / (rate * 0.005)).exp();
+                let release = (-1.0 / (rate * 0.100)).exp();
+                let mut env = 0.0f32;
+                for s in samples.iter_mut() {
+                    let level = s.abs();
+                    let coef = if level > env { attack } else { release };
+                    env = coef * env + (1.0 - coef) * level;
+                    if env > threshold {
+                        let target = threshold + (env - threshold) * 0.25;
+                        let gain = target / env;
+                        *s = (*s * gain).clamp(-1.0, 1.0);
+                    }
+                }
+            }
+            VoiceEffect::Distortion => {
+                // tanh soft clip with makeup gain.
+                for s in samples.iter_mut() {
+                    *s = (3.0 * *s).tanh() / 3.0f32.tanh();
+                }
+            }
+            VoiceEffect::Flanger => {
+                let base = (rate * 0.003) as usize;
+                let depth = (rate * 0.002) as usize;
+                if base == 0 || base + depth >= samples.len() {
+                    return Ok(());
+                }
+                let mut buffer: Vec<f32> = samples.to_vec();
+                for i in base + depth..samples.len() {
+                    let t = i as f32 / rate;
+                    let wobble = (std::f32::consts::TAU * 0.3 * t).sin();
+                    let delay = base + ((wobble * 0.5 + 0.5) * depth as f32) as usize;
+                    let wet = buffer[i - delay];
+                    let out = (samples[i] + wet * 0.5).clamp(-1.0, 1.0);
+                    buffer[i] = out;
+                    samples[i] = out;
+                }
+            }
+            VoiceEffect::Wah => {
+                // Band-pass whose center sweeps with a 1.5 Hz LFO.
+                let mut lp = 0.0f32;
+                let mut hp = 0.0f32;
+                let mut prev = 0.0f32;
+                for (i, s) in samples.iter_mut().enumerate() {
+                    let t = i as f32 / rate;
+                    let cutoff =
+                        500.0 + 1500.0 * (0.5 + 0.5 * (std::f32::consts::TAU * 1.5 * t).sin());
+                    let rc = 1.0 / (std::f32::consts::TAU * cutoff);
+                    let a = dt / (rc + dt);
+                    lp += a * (*s - lp);
+                    hp = a * (hp + lp - prev);
+                    prev = lp;
+                    *s = (hp * 2.0).clamp(-1.0, 1.0);
+                }
+            }
+            VoiceEffect::Tape => {
+                // Saturation + slow wow (fractional delay) + gentle hiss.
+                let depth = (rate * 0.0015) as usize;
+                if depth < 1 {
+                    return Ok(());
+                }
+                let mut buffer: Vec<f32> = samples.to_vec();
+                for i in depth..samples.len() {
+                    let t = i as f32 / rate;
+                    let wow = (std::f32::consts::TAU * 0.5 * t).sin();
+                    let pos = i as f32 - (depth as f32 * (0.5 + 0.5 * wow));
+                    let i0 = pos as usize;
+                    let frac = pos - i0 as f32;
+                    let delayed =
+                        buffer[i0] * (1.0 - frac) + buffer[(i0 + 1).min(buffer.len() - 1)] * frac;
+                    let hiss = ((i.wrapping_mul(2654435761) % 1000) as f32 / 1000.0 - 0.5) * 0.004;
+                    let out = ((samples[i] * 0.7 + delayed * 0.3) * 1.4).tanh() * 0.8 + hiss;
+                    buffer[i] = out;
+                    samples[i] = out.clamp(-1.0, 1.0);
+                }
+            }
+            VoiceEffect::Vibrato => {
+                let depth = (rate * 0.004) as usize;
+                if depth < 1 {
+                    return Ok(());
+                }
+                let dry = samples.to_vec();
+                for (offset, s) in samples[depth..].iter_mut().enumerate() {
+                    let i = offset + depth;
+                    let t = i as f32 / rate;
+                    let pos = i as f32
+                        - depth as f32 * (0.5 + 0.5 * (std::f32::consts::TAU * 5.0 * t).sin());
+                    let i0 = pos as usize;
+                    let frac = pos - i0 as f32;
+                    let a = dry[i0];
+                    let b = dry[(i0 + 1).min(dry.len() - 1)];
+                    *s = (a + (b - a) * frac).clamp(-1.0, 1.0);
                 }
             }
             VoiceEffect::Underwater => {
