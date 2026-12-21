@@ -221,6 +221,34 @@ export function addTrack(project: Project, kind: string): Project {
   return next;
 }
 
+/** Adds imported media as a clip on a track of the matching kind. */
+export function addMediaClip(
+  project: Project,
+  kind: "audio" | "image" | "video",
+  name: string,
+  mediaPath: string,
+  at: number,
+): Project {
+  const trackKind = kind === "audio" ? "Audio" : "Video";
+  let next = project.timeline.tracks.some((t) => t.kind === trackKind)
+    ? clone(project)
+    : addTrack(project, trackKind);
+  const track = next.timeline.tracks.find((t) => t.kind === trackKind)!;
+  track.clips.push({
+    id: nextClipId(next),
+    name,
+    start: at,
+    duration: 90,
+    source_in: 0,
+    reversed: false,
+    speed_milli: 1000,
+    freeze_frame: null,
+    media_path: mediaPath,
+  });
+  track.clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
 /** Appends a text clip at the playhead. */
 export function addTextClip(project: Project, at: number, content: string): Project {
   let next = addTrack(project, "Text");

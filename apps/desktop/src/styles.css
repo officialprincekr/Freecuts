@@ -634,3 +634,42 @@ body {
     font-size: 13px;
   }
 }
+
+/* ---------- landing hero ---------- */
+
+.hero-card {
+  width: 100%;
+  margin-top: 14px;
+  padding: 28px 16px;
+  border: none;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent) 55%, var(--surface-2) 160%);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: filter 0.15s ease, transform 0.05s ease;
+}
+
+.hero-card:hover {
+  filter: brightness(1.06);
+}
+
+.hero-card:active {
+  transform: translateY(1px);
+}
+
+.hero-card:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.hero-plus {
+  font-size: 24px;
+  line-height: 1;
+}

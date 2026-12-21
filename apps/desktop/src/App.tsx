@@ -4,6 +4,7 @@ import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { EditorScreen } from "./editor/EditorScreen";
 import type { Project } from "./editor/model";
+import { pickFile } from "./importMedia";
 import { SettingsPanel } from "./SettingsPanel";
 
 export function App() {
@@ -14,6 +15,34 @@ export function App() {
   const [opening, setOpening] = useState(false);
 
   const dirty = project !== null && JSON.stringify(project) !== savedJson;
+
+  const newProject = async () => {
+    const name = `Untitled ${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}`;
+    try {
+      const defaultPath: string = await invoke("default_project_path", { name });
+      setPath(defaultPath);
+      setProject({ schema_version: 1, name, timeline: { fps: { num: 30, den: 1 }, tracks: [] } });
+      setSavedJson("");
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const importProject = async () => {
+    try {
+      const picked = await pickFile(".fctsproj,.zip,application/zip");
+      if (!picked) return;
+      setPath(picked.path);
+      const json: string = await invoke("open_project", { path: picked.path });
+      const parsed = JSON.parse(json) as Project;
+      setProject(parsed);
+      setSavedJson(JSON.stringify(parsed));
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
 
   const open = async () => {
     setOpening(true);
@@ -72,7 +101,11 @@ export function App() {
         </div>
       </header>
 
-      <div className="row">
+      <button type="button" className="hero-card" onClick={() => void newProject()}>
+        <span className="hero-plus">+</span> New project
+      </button>
+
+      <div className="row" style={{ marginTop: 12 }}>
         <input
           className="input grow"
           value={path}
@@ -80,8 +113,11 @@ export function App() {
           aria-label="Project file path"
           onChange={(e) => setPath(e.target.value)}
         />
-        <button className="btn btn-accent" onClick={() => void open()} disabled={opening}>
-          {opening ? "Opening…" : "Open project"}
+        <button className="btn" onClick={() => void open()} disabled={opening || path.trim() === ""}>
+          {opening ? "Opening…" : "Open"}
+        </button>
+        <button className="btn" onClick={() => void importProject()}>
+          Import…
         </button>
       </div>
 

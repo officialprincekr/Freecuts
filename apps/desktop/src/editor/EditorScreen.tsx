@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
+import { mediaKind, pickFile } from "../importMedia";
 import { ExportSheet } from "./ExportSheet";
 import {
   EditHistory,
   addKeyframe,
+  addMediaClip,
   addTextClip,
   addTrack,
   deleteClip,
@@ -335,6 +337,25 @@ export function EditorScreen({
           <>
             <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
               <Icon name="text" /> Text
+            </button>
+            <button
+              className="tool"
+              onClick={() =>
+                void pickFile("video/*,audio/*,image/*").then((picked) => {
+                  if (!picked) return;
+                  onChange(
+                    addMediaClip(
+                      project,
+                      mediaKind(picked.name),
+                      picked.name,
+                      picked.path,
+                      playhead,
+                    ),
+                  );
+                })
+              }
+            >
+              <Icon name="plus" /> Media
             </button>
             <button className="tool" onClick={() => onChange(addTrack(project, "Audio"))}>
               <Icon name="audio" /> Audio

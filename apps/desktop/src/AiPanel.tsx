@@ -1,5 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+
+interface AnimState {
+  opacity: number;
+  scale: number;
+  offset: [number, number];
+  visible_chars: number | null;
+  rotation_deg: number;
+}
+
+const PREVIEW_TEXT = "FreeCuts";
+const PREVIEW_FRAMES = 60;
 
 export function AiPanel() {
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
@@ -11,6 +22,36 @@ export function AiPanel() {
   const [packs, setPacks] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ name: string; states: AnimState[] } | null>(null);
+  const [previewFrame, setPreviewFrame] = useState(0);
+  const rafRef = useRef(0);
+
+  const startPreview = async (name: string) => {
+    const states: AnimState[] = [];
+    for (let frame = 0; frame <= PREVIEW_FRAMES; frame += 2) {
+      const json = await invoke<string>("sample_text_animation", {
+        name,
+        frame,
+        duration: PREVIEW_FRAMES,
+        charCount: PREVIEW_TEXT.length,
+      });
+      states.push(JSON.parse(json) as AnimState);
+    }
+    setPreview({ name, states });
+  };
+
+  // Loop the sampled animation in real time.
+  useEffect(() => {
+    if (!preview) return;
+    const started = performance.now();
+    const loop = (now: number) => {
+      const t = ((now - started) % 2200) / 2200;
+      setPreviewFrame(Math.min(preview.states.length - 1, Math.floor(t * preview.states.length)));
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [preview]);
 
   useEffect(() => {
     invoke<string>("ai_catalog")
@@ -90,9 +131,60 @@ export function AiPanel() {
       <h3 className="section-title">Catalog</h3>
       {Object.entries(catalog).map(([group, names]) => (
         <p key={group} className="catalog-group">
-          <strong>{group.replaceAll("_", " ")}</strong>: {names.join(", ")}
+          <strong>{group.replaceAll("_", " ")}</strong>:{" "}
+          {group === "text_animations"
+            ? names.map((name) => (
+                <button
+                  key={name}
+                  className={`chip${preview?.name === name ? " chip-active" : ""}`}
+                  style={{ margin: "2px 4px 2px 0" }}
+                  aria-pressed={preview?.name === name}
+                  onClick={() => void startPreview(name)}
+                >
+                  {name}
+                </button>
+              ))
+            : names.join(", ")}
         </p>
       ))}
+
+      {preview && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            height: 96,
+            marginTop: 6,
+            borderRadius: 8,
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+            overflow: "hidden",
+          }}
+        >
+          {(() => {
+            const state = preview.states[previewFrame];
+            const text =
+              state.visible_chars === null
+                ? PREVIEW_TEXT
+                : PREVIEW_TEXT.slice(0, state.visible_chars);
+            return (
+              <span
+                style={{
+                  display: "inline-block",
+                  fontSize: 28,
+                  fontWeight: 600,
+                  color: "var(--accent)",
+                  opacity: state.opacity,
+                  transform: `translate(${state.offset[0]}px, ${state.offset[1]}px) scale(${state.scale}) rotate(${state.rotation_deg}deg)`,
+                }}
+              >
+                {text || " "}
+              </span>
+            );
+          })()}
+        </div>
+      )}
 
       <h3 className="section-title">Preset packs</h3>
       <div className="row">

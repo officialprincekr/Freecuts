@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "freecuts-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -815,6 +815,7 @@ dependencies = [
 name = "freecuts-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "freecuts-core",
  "serde",
  "serde_json",
