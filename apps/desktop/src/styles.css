@@ -2,6 +2,13 @@
    Colors come from the theme CSS variables set by theme.ts; this file only
    handles structure, states and typography. */
 
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 *,
 *::before,
 *::after {
@@ -14,6 +21,10 @@ body,
   margin: 0;
   padding: 0;
   min-height: 100vh;
+}
+html,
+body {
+  overflow-x: clip;
 }
 
 body {
@@ -73,11 +84,9 @@ body {
 }
 
 .panel-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  color: var(--text);
   margin: 0 0 10px;
 }
 
@@ -306,7 +315,8 @@ body {
 .editor {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  /* dvh keeps the toolbar visible under mobile browser chrome */
+  height: 100dvh;
   background: var(--bg);
   color: var(--text);
 }
@@ -359,8 +369,9 @@ body {
 /* preview */
 
 .preview {
-  flex: 1 1 45%;
-  min-height: 160px;
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -371,7 +382,8 @@ body {
 .preview-frame {
   position: relative;
   width: 100%;
-  max-width: 640px;
+  max-width: min(640px, 100%);
+  max-height: 100%;
   aspect-ratio: 16 / 9;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -438,8 +450,8 @@ body {
 
 .timeline {
   position: relative;
-  flex: 0 0 26%;
-  min-height: 120px;
+  flex: 0 0 24%;
+  min-height: 110px;
   overflow: hidden;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
@@ -477,9 +489,7 @@ body {
   left: 0;
   z-index: 2;
   min-width: 64px;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 11px;
   color: var(--muted);
   background: var(--bg);
   padding: 2px 6px;
@@ -610,4 +620,14 @@ body {
   color: var(--text);
   max-height: 80vh;
   overflow-y: auto;
+}
+
+
+@media (max-width: 480px) {
+  .brand-sub {
+    display: none;
+  }
+  .editor-title {
+    font-size: 13px;
+  }
 }

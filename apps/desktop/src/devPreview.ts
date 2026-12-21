@@ -1,0 +1,84 @@
+// Browser preview bridge.
+//
+// When the UI is served by vite alone (no Tauri host), stub the IPC layer so
+// every screen is explorable in a normal browser. Only active in dev builds
+// outside the Tauri shell - the production bundle inside the app is untouched.
+
+interface MockProject {
+  schema_version: number;
+  name: string;
+  timeline: {
+    fps: { num: number; den: number };
+    tracks: {
+      id: number;
+      kind: string;
+      name: string;
+      locked: boolean;
+      clips: Record<string, unknown>[];
+    }[];
+  };
+}
+
+const clip = (id: number, name: string, start: number, duration: number, extra: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  start,
+  duration,
+  source_in: 0,
+  reversed: false,
+  speed_milli: 1000,
+  freeze_frame: null,
+  ...extra,
+});
+
+const mockProject: MockProject = {
+  schema_version: 3,
+  name: "Preview project",
+  timeline: {
+    fps: { num: 30, den: 1 },
+    tracks: [
+      {
+        id: 1,
+        kind: "Video",
+        name: "V1",
+        locked: false,
+        clips: [clip(1, "intro", 0, 60), clip(2, "main", 60, 120)],
+      },
+      {
+        id: 2,
+        kind: "Audio",
+        name: "A1",
+        locked: false,
+        clips: [clip(3, "music", 0, 180)],
+      },
+      {
+        id: 3,
+        kind: "Text",
+        name: "T1",
+        locked: false,
+        clips: [clip(4, "Title", 10, 50, { rich_text: { content: "Title" } })],
+      },
+    ],
+  },
+};
+
+export function installDevPreviewMock(): void {
+  if (!import.meta.env.DEV || "__TAURI_INTERNALS__" in window) return;
+  const handlers: Record<string, () => unknown> = {
+    open_project: () => JSON.stringify(mockProject),
+    save_project: () => null,
+    ai_catalog: () =>
+      JSON.stringify({
+        color_filters: ["Vintage", "Noir", "Warm", "Cinematic"],
+        text_animations: ["Fade In", "Pop", "Typewriter"],
+        text_styles: ["Clean", "Bold Outline"],
+        voice_effects: ["Robot", "Echo"],
+      }),
+    caption_import: () => JSON.stringify([]),
+    caption_export: () => "WEBVTT\n\n",
+    load_preset_packs: () => JSON.stringify([]),
+  };
+  (window as unknown as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
+    invoke: async (cmd: string) => handlers[cmd]?.() ?? null,
+  };
+}

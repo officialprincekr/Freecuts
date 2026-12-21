@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon } from "../icons";
 import { ExportSheet } from "./ExportSheet";
 import {
   EditHistory,
@@ -144,7 +145,7 @@ export function EditorScreen({
       {/* ---- top bar ---- */}
       <div className="editor-bar">
         <button className="icon-btn" aria-label="Close editor" onClick={onClose}>
-          ✕
+          <Icon name="close" />
         </button>
         <span className="editor-title">{project.name}</span>
         <button className="pill" onClick={() => setShowExport(true)}>
@@ -161,7 +162,7 @@ export function EditorScreen({
           <span className="preview-time">{timeLabel(playhead)}</span>
           <span className="preview-hint">Preview · {project.timeline.tracks.length} tracks</span>
           <button className="icon-btn preview-fullscreen" aria-label="Fullscreen" onClick={fullscreen}>
-            ⤢
+            <Icon name="expand" />
           </button>
         </div>
       </div>
@@ -169,10 +170,10 @@ export function EditorScreen({
       {/* ---- transport ---- */}
       <div className="transport">
         <button className="icon-btn" aria-label="Undo" disabled={!history.current.canUndo()} onClick={undo}>
-          ↶
+          <Icon name="undo" />
         </button>
         <button className="icon-btn" aria-label="Redo" disabled={!history.current.canRedo()} onClick={redo}>
-          ↷
+          <Icon name="redo" />
         </button>
         <span className="transport-time">
           {timeLabel(playhead)} / {timeLabel(total)}
@@ -182,10 +183,10 @@ export function EditorScreen({
           aria-label={playing ? "Pause" : "Play"}
           onClick={() => setPlaying((v) => !v)}
         >
-          {playing ? "⏸" : "▶"}
+          <Icon name={playing ? "pause" : "play"} />
         </button>
         <button className="icon-btn" aria-label="Fullscreen" onClick={fullscreen}>
-          ⤢
+          <Icon name="expand" />
         </button>
       </div>
 
@@ -219,10 +220,10 @@ export function EditorScreen({
                         }}
                       >
                         {clip.name}
-                        {clip.reversed && " ⟲"}
-                        {clip.freeze_frame !== null && " ❄"}
+                        {clip.reversed && " rev"}
+                        {clip.freeze_frame !== null && " frz"}
                         {clip.speed_milli !== 1000 && ` ${clip.speed_milli / 1000}x`}
-                        {keyframeCount(clip) > 0 && ` ◆${keyframeCount(clip)}`}
+                        {keyframeCount(clip) > 0 && ` kf${keyframeCount(clip)}`}
                       </button>
                     );
                   })}
@@ -239,34 +240,34 @@ export function EditorScreen({
         {selected && selection ? (
           <>
             <button className="tool" onClick={() => setSelection(null)}>
-              ‹ Back
+              <Icon name="back" /> Back
             </button>
             <button
               className="tool"
               onClick={() => apply((p) => splitClip(p, selection.trackId, selection.clipId, playhead))}
             >
-              Split
+              <Icon name="split" /> Split
             </button>
             <button
               className="tool"
               title="Trim 5 frames from the start"
               onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, 5, 0))}
             >
-              Trim ⟩
+              <Icon name="trim_left" /> Trim
             </button>
             <button
               className="tool"
               title="Extend 5 frames at the start"
               onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, -5, 0))}
             >
-              Trim ⟨
+              <Icon name="trim_right" /> Trim
             </button>
             <button
               className="tool"
               title="Trim 5 frames from the end"
               onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, 0, -5))}
             >
-              ⟩ Trim
+              <Icon name="trim_left" /> Trim end
             </button>
             <button
               className="tool"
@@ -284,16 +285,16 @@ export function EditorScreen({
                 )
               }
             >
-              ◆ Keyframe
+              <Icon name="diamond" /> Keyframe
             </button>
             <button className="tool" onClick={cycleSpeed}>
-              Speed {selected.speed_milli / 1000}x
+              <Icon name="speed" /> Speed {selected.speed_milli / 1000}x
             </button>
             <button
               className="tool"
               onClick={() => apply((p) => toggleReverse(p, selection.trackId, selection.clipId))}
             >
-              Reverse
+              <Icon name="reverse" /> Reverse
             </button>
             <button
               className="tool"
@@ -305,7 +306,7 @@ export function EditorScreen({
               className="tool"
               onClick={() => apply((p) => duplicateClip(p, selection.trackId, selection.clipId))}
             >
-              Duplicate
+              <Icon name="duplicate" /> Duplicate
             </button>
             <button
               className="tool tool-danger"
@@ -314,7 +315,7 @@ export function EditorScreen({
                 setSelection(null);
               }}
             >
-              Delete
+              <Icon name="trash" /> Delete
             </button>
             <label className="tool" style={{ cursor: "default" }}>
               Opacity
@@ -333,22 +334,22 @@ export function EditorScreen({
         ) : (
           <>
             <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
-              Text
+              <Icon name="text" /> Text
             </button>
             <button className="tool" onClick={() => onChange(addTrack(project, "Audio"))}>
-              Audio
+              <Icon name="audio" /> Audio
             </button>
             <button className="tool" onClick={() => onChange(addTrack(project, "Video"))}>
-              Overlay
+              <Icon name="overlay" /> Overlay
             </button>
             <button className="tool" onClick={() => setToolPanel(toolPanel === "effects" ? null : "effects")}>
-              Effects
+              <Icon name="effects" /> Effects
             </button>
             <button className="tool" onClick={() => setToolPanel(toolPanel === "filters" ? null : "filters")}>
-              Filters
+              <Icon name="filters" /> Filters
             </button>
             <button className="tool" onClick={onSave} disabled={!canSave}>
-              Save
+              <Icon name="save" /> Save
             </button>
           </>
         )}
