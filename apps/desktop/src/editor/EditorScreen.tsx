@@ -49,7 +49,9 @@ export function EditorScreen({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [showExport, setShowExport] = useState(false);
+  const [showExport, setShowExport] = useState(
+    import.meta.env.DEV && new URLSearchParams(window.location.search).get("sheet") === "export",
+  );
   const [toolPanel, setToolPanel] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
   const [textDraft, setTextDraft] = useState("Title");

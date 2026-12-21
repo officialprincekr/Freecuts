@@ -371,7 +371,7 @@ body {
 /* preview */
 
 .preview {
-  flex: 1 1 auto;
+  flex: 0 0 34%;
   min-height: 120px;
   overflow: hidden;
   display: flex;
@@ -452,7 +452,7 @@ body {
 
 .timeline {
   position: relative;
-  flex: 0 0 24%;
+  flex: 1 1 auto;
   min-height: 110px;
   overflow: hidden;
   border-bottom: 1px solid var(--border);
@@ -516,6 +516,7 @@ body {
 .tl-label em {
   font-style: normal;
   opacity: 0.6;
+  margin-left: 3px;
 }
 
 .tl-strip {
@@ -630,6 +631,8 @@ body {
 }
 
 .sheet {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 520px;
   background: var(--surface);
@@ -645,6 +648,11 @@ body {
 @media (max-width: 480px) {
   .brand-sub {
     display: none;
+  }
+  .chip-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .editor-title {
     font-size: 13px;

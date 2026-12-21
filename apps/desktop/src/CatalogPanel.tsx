@@ -104,7 +104,7 @@ export function CatalogPanel() {
         {manifest && <span className="hint">{manifest.total_items} assets</span>}
       </div>
 
-      <div className="row" style={{ gap: 4, marginBottom: 8 }}>
+      <div className="row chip-row" style={{ gap: 4, marginBottom: 8 }}>
         {categories.map((cat) => (
           <button
             key={cat}
