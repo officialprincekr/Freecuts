@@ -7,6 +7,7 @@ import {
   EditHistory,
   addKeyframe,
   addCaptionClips,
+  addMediaClip,
   addMediaClips,
   addTextClip,
   addTrack,
@@ -76,6 +77,8 @@ export function EditorScreen({
   const [transitionSheet, setTransitionSheet] = useState(false);
   const [audioSheet, setAudioSheet] = useState(false);
   const [captionsSheet, setCaptionsSheet] = useState(false);
+  const [stickersSheet, setStickersSheet] = useState(false);
+  const [stickers, setStickers] = useState<{ file: string; asset_url: string }[]>([]);
   const [captionsText, setCaptionsText] = useState(
     "1\n00:00:01,000 --> 00:00:02,500\nHello world\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\n",
   );
@@ -146,6 +149,8 @@ export function EditorScreen({
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
       }
+    } else if (which === "stickers") {
+      void openStickers();
     } else if (which === "captions") {
       setCaptionsSheet(true);
     } else if (which === "audio") {
@@ -168,6 +173,38 @@ export function EditorScreen({
       }
     }
   }, []);
+
+  const openStickers = async () => {
+    setStickersSheet(true);
+    try {
+      const res = await fetch("./catalog/manifest.json");
+      const manifest = (await res.json()) as {
+        items: { category: string; file: string; asset_url: string }[];
+      };
+      setStickers(manifest.items.filter((i) => i.category === "stickers-shapes"));
+    } catch {
+      setStickers([]);
+    }
+  };
+
+  const addSticker = async (sticker: { file: string; asset_url: string }) => {
+    try {
+      const res = await fetch(sticker.asset_url);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      const path = await invoke<string>("import_media", {
+        name: sticker.file,
+        dataBase64: btoa(binary),
+      });
+      onChange(addMediaClip(project, "image", sticker.file, path, playhead));
+      setStickersSheet(false);
+    } catch {
+      // Keep the sheet open; the button stays usable.
+    }
+  };
 
   const refreshMedia = async () => {
     try {
@@ -263,7 +300,13 @@ export function EditorScreen({
       {/* ---- preview canvas ---- */}
       <div className="preview">
         <div className="preview-frame">
-          {mediaSrc ? (
+          {mediaSrc && mediaKind(mediaPath ?? "") === "image" ? (
+            <img
+              src={mediaSrc}
+              alt="clip preview"
+              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 8 }}
+            />
+          ) : mediaSrc ? (
             <video
               ref={videoRef}
               src={mediaSrc}
@@ -508,6 +551,9 @@ export function EditorScreen({
             <button className="tool" onClick={() => setCaptionsSheet(true)}>
               <Icon name="text" /> Captions
             </button>
+            <button className="tool" onClick={() => void openStickers()}>
+              <Icon name="effects" /> Stickers
+            </button>
             <button className="tool" onClick={onSave} disabled={!canSave}>
               <Icon name="save" /> Save
             </button>
@@ -537,6 +583,31 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {stickersSheet && (
+        <div className="sheet-backdrop" onClick={() => setStickersSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Stickers</strong>
+            <div className="row" style={{ gap: 6, margin: "10px 0", maxHeight: 220, overflowY: "auto" }}>
+              {stickers.length === 0 && <p className="hint">No stickers found in the catalog.</p>}
+              {stickers.map((sticker) => (
+                <button
+                  key={sticker.file}
+                  className="chip"
+                  onClick={() => void addSticker(sticker)}
+                >
+                  {sticker.file.replace(/\.[^.]+$/, "")}
+                </button>
+              ))}
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn" onClick={() => setStickersSheet(false)}>
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
