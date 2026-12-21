@@ -41,13 +41,14 @@ impl TransitionKind {
             }
             TransitionKind::Zoom => {
                 // Radial reveal from the center.
-                let radius = ((uv[0] - 0.5).powi(2) + (uv[1] - 0.5).powi(2)).sqrt() / 0.7071;
+                let radius = ((uv[0] - 0.5).powi(2) + (uv[1] - 0.5).powi(2)).sqrt()
+                    / std::f32::consts::FRAC_1_SQRT_2;
                 mix(from, to, ((p * 1.1 - radius) / 0.1).clamp(0.0, 1.0))
             }
             TransitionKind::Glitch => {
                 // Per-row deterministic flicker between the two clips.
                 let row = (uv[1] * 24.0).floor();
-                let hash = ((row * 12.9898 + p * 78.233).sin() * 43758.5453).fract().abs();
+                let hash = ((row * 12.9898 + p * 78.233).sin() * 43758.545).fract().abs();
                 mix(from, to, if hash < p { 1.0 } else { 0.0 })
             }
             TransitionKind::LightLeak => {
