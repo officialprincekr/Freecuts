@@ -41,7 +41,7 @@ interface Selection {
   clipId: number;
 }
 
-const PX_PER_FRAME = 2;
+const DEFAULT_PX_PER_FRAME = 2;
 
 /** Webview URL for an on-device media path (asset protocol inside Tauri). */
 function assetSrc(path: string): string {
@@ -67,6 +67,7 @@ export function EditorScreen({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [pxPerFrame, setPxPerFrame] = useState(DEFAULT_PX_PER_FRAME);
   const initialSheet = import.meta.env.DEV
     ? new URLSearchParams(window.location.search).get("sheet")
     : null;
@@ -139,10 +140,16 @@ export function EditorScreen({
     return () => window.clearInterval(id);
   }, [playing, fps, total]);
 
+  // Keep the playhead under the center after zooming.
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollLeft = playhead * pxPerFrame;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pxPerFrame]);
+
   // Keep the playhead centered while playing.
   useEffect(() => {
     if (playing && scrollRef.current) {
-      scrollRef.current.scrollLeft = playhead * PX_PER_FRAME;
+      scrollRef.current.scrollLeft = playhead * pxPerFrame;
     }
   }, [playhead, playing]);
 
@@ -290,13 +297,13 @@ export function EditorScreen({
 
   const onScroll = () => {
     const el = scrollRef.current;
-    if (el) setPlayhead(Math.round(el.scrollLeft / PX_PER_FRAME));
+    if (el) setPlayhead(Math.round(el.scrollLeft / pxPerFrame));
   };
 
   const seek = (frame: number) => {
     const clamped = Math.max(0, Math.min(total, frame));
     setPlayhead(clamped);
-    if (scrollRef.current) scrollRef.current.scrollLeft = clamped * PX_PER_FRAME;
+    if (scrollRef.current) scrollRef.current.scrollLeft = clamped * pxPerFrame;
   };
 
   type DragMode = "move" | "left" | "right";
@@ -335,7 +342,7 @@ export function EditorScreen({
   const moveDrag = (e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
-    const delta = Math.round((e.clientX - d.startX) / PX_PER_FRAME);
+    const delta = Math.round((e.clientX - d.startX) / pxPerFrame);
     if (d.mode === "move") {
       setDrag({ clipId: d.clipId, start: Math.max(0, d.start + delta), duration: d.duration, sourceIn: d.sourceIn });
     } else if (d.mode === "left") {
@@ -432,6 +439,22 @@ export function EditorScreen({
         >
           <Icon name={playing ? "pause" : "play"} />
         </button>
+        <span className="zoom-controls">
+          <button
+            className="icon-btn"
+            aria-label="Zoom timeline out"
+            onClick={() => setPxPerFrame((z) => Math.max(0.5, z / 1.5))}
+          >
+            −
+          </button>
+          <button
+            className="icon-btn"
+            aria-label="Zoom timeline in"
+            onClick={() => setPxPerFrame((z) => Math.min(12, z * 1.5))}
+          >
+            +
+          </button>
+        </span>
         <button className="icon-btn" aria-label="Fullscreen" onClick={fullscreen}>
           <Icon name="expand" />
         </button>
@@ -474,7 +497,7 @@ export function EditorScreen({
           <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll}>
             <div
               className="timeline-content"
-              style={{ width: (total + 60) * PX_PER_FRAME + 400 }}
+              style={{ width: (total + 60) * pxPerFrame + 400 }}
               onClick={() => setSelection(null)}
             >
               <div className="tl-ruler" aria-hidden="true">
@@ -482,7 +505,7 @@ export function EditorScreen({
                   <span
                     key={i}
                     className="tl-tick"
-                    style={{ left: i * Math.max(1, fps) * PX_PER_FRAME }}
+                    style={{ left: i * Math.max(1, fps) * pxPerFrame }}
                   >
                     {String(Math.floor(i / 60)).padStart(2, "0")}:
                     {String(i % 60).padStart(2, "0")}
@@ -499,7 +522,7 @@ export function EditorScreen({
                       <button
                         key={clip.id}
                         className={`tl-clip${active ? " tl-clip-active" : ""} tl-clip-${track.kind.toLowerCase()}`}
-                        style={{ left: shown.start * PX_PER_FRAME, width: Math.max(14, shown.duration * PX_PER_FRAME) }}
+                        style={{ left: shown.start * pxPerFrame, width: Math.max(14, shown.duration * pxPerFrame) }}
                         title={`${clip.name} [${clip.start}, ${clip.start + clip.duration})`}
                         onPointerDown={(e) => startDrag(e, track.id, clip, "move")}
                         onPointerMove={moveDrag}
