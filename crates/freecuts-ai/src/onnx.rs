@@ -5,6 +5,7 @@
 //! actual inference. The MNIST fixture in tests proves the backend runs.
 
 use crate::error::AiError;
+use crate::matting::{RgbFrame, bilinear_resize_f32};
 use crate::tracker::LumaFrame;
 use std::path::Path;
 
@@ -19,10 +20,6 @@ pub enum TensorData {
 pub struct OnnxSession {
     session: ort::session::Session,
     env: &'static ort::environment::Environment,
-}
-
-impl OnnxSession {
-    // ... existing methods
 }
 
 fn environment() -> &'static ort::environment::Environment {

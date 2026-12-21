@@ -1,8 +1,9 @@
 //! Pure-Rust compositing specs: 25 blend modes, layer opacity, alpha matte,
 //! masks (rect, ellipse, freeform, luma, color, invert, feather, tracking),
-//! chroma key, and despill (#38–#50).
+//! chroma key, despill, hair refinement, and per-frame mask edits (#38–#51).
 
 use crate::error::DomainError;
+use crate::time::Frame;
 use serde::{Deserialize, Serialize};
 
 /// 25 canonical compositing blend modes (#38).
@@ -208,7 +209,203 @@ impl ChromaKey {
     }
 }
 
-/// Full clip compositing state (#38–#50).
+/// Edge / hair refinement configuration for AI background removal (#51).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HairRefinementConfig {
+    pub enabled: bool,
+    /// Guided filter window radius in pixels (`1..=16`).
+    pub radius_px: u8,
+    /// Soft edge feathering radius in pixels (`0.0..=32.0`).
+    pub edge_feather_px: f32,
+    /// Matte edge contract (`< 0.0`) or expand (`> 0.0`) in pixels (`-16.0..=16.0`).
+    pub edge_choke_px: f32,
+    /// Foreground edge color decontamination strength in `[0.0, 1.0]`.
+    pub decontaminate: f32,
+    /// Guided filter edge-preservation regularization (`> 0.0`).
+    pub detail_eps: f32,
+}
+
+impl Default for HairRefinementConfig {
+    fn default() -> Self {
+        HairRefinementConfig {
+            enabled: true,
+            radius_px: 4,
+            edge_feather_px: 0.5,
+            edge_choke_px: 0.0,
+            decontaminate: 0.5,
+            detail_eps: 0.01,
+        }
+    }
+}
+
+impl HairRefinementConfig {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if !(1..=16).contains(&self.radius_px) {
+            return Err(DomainError::OutOfBounds {
+                msg: "hair refinement radius_px must be in 1..=16".into(),
+            });
+        }
+        if !self.edge_feather_px.is_finite() || !(0.0..=32.0).contains(&self.edge_feather_px) {
+            return Err(DomainError::OutOfBounds {
+                msg: "hair refinement edge_feather_px must be finite in 0.0..=32.0".into(),
+            });
+        }
+        if !self.edge_choke_px.is_finite() || !(-16.0..=16.0).contains(&self.edge_choke_px) {
+            return Err(DomainError::OutOfBounds {
+                msg: "hair refinement edge_choke_px must be finite in -16.0..=16.0".into(),
+            });
+        }
+        if !self.decontaminate.is_finite() || !(0.0..=1.0).contains(&self.decontaminate) {
+            return Err(DomainError::OutOfBounds {
+                msg: "hair refinement decontaminate must be finite in 0.0..=1.0".into(),
+            });
+        }
+        if !self.detail_eps.is_finite() || self.detail_eps <= 0.0 {
+            return Err(DomainError::OutOfBounds {
+                msg: "hair refinement detail_eps must be finite and > 0.0".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Brush mode for per-frame background removal mask editing (#51).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MaskStrokeMode {
+    Add,
+    Erase,
+}
+
+/// Resolution-independent brush stroke for per-frame mask editing (#51).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaskStroke {
+    pub mode: MaskStrokeMode,
+    /// Polyline vertices in normalized `[0.0, 1.0]` frame coordinates.
+    pub points: Vec<(f32, f32)>,
+    /// Brush radius normalized to `min(width, height)` in `(0.0, 1.0]`.
+    pub radius_norm: f32,
+    /// Edge softness in `[0.0, 1.0]`.
+    pub softness: f32,
+    /// Stroke opacity in `[0.0, 1.0]`.
+    pub opacity: f32,
+}
+
+impl MaskStroke {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if self.points.is_empty() {
+            return Err(DomainError::OutOfBounds {
+                msg: "mask stroke requires at least one point".into(),
+            });
+        }
+        if self
+            .points
+            .iter()
+            .any(|(x, y)| !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(x) || !(0.0..=1.0).contains(y))
+        {
+            return Err(DomainError::OutOfBounds {
+                msg: "mask stroke points must be finite in 0.0..=1.0".into(),
+            });
+        }
+        if !self.radius_norm.is_finite() || self.radius_norm <= 0.0 || self.radius_norm > 1.0 {
+            return Err(DomainError::OutOfBounds {
+                msg: "mask stroke radius_norm must be finite in (0.0, 1.0]".into(),
+            });
+        }
+        if !self.softness.is_finite() || !(0.0..=1.0).contains(&self.softness) {
+            return Err(DomainError::OutOfBounds {
+                msg: "mask stroke softness must be finite in 0.0..=1.0".into(),
+            });
+        }
+        if !self.opacity.is_finite() || !(0.0..=1.0).contains(&self.opacity) {
+            return Err(DomainError::OutOfBounds {
+                msg: "mask stroke opacity must be finite in 0.0..=1.0".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Manual brush corrections applied to one specific frame's matte (#51).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PerFrameMaskEdit {
+    pub frame: Frame,
+    pub strokes: Vec<MaskStroke>,
+}
+
+impl PerFrameMaskEdit {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if self.frame.as_i64() < 0 {
+            return Err(DomainError::OutOfBounds {
+                msg: "per-frame mask edit frame must be non-negative".into(),
+            });
+        }
+        if self.strokes.is_empty() {
+            return Err(DomainError::OutOfBounds {
+                msg: "per-frame mask edit requires at least one stroke".into(),
+            });
+        }
+        for stroke in &self.strokes {
+            stroke.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// AI background removal, hair refinement, and per-frame mask editing state (#51).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BackgroundRemovalState {
+    pub enabled: bool,
+    pub model_id: String,
+    #[serde(default)]
+    pub hair_refinement: HairRefinementConfig,
+    /// Sorted strictly ascending by `frame`.
+    #[serde(default)]
+    pub frame_edits: Vec<PerFrameMaskEdit>,
+}
+
+impl Default for BackgroundRemovalState {
+    fn default() -> Self {
+        BackgroundRemovalState {
+            enabled: false,
+            model_id: "rvm-mobilenetv3".into(),
+            hair_refinement: HairRefinementConfig::default(),
+            frame_edits: Vec::new(),
+        }
+    }
+}
+
+impl BackgroundRemovalState {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if self.model_id.trim().is_empty() {
+            return Err(DomainError::OutOfBounds {
+                msg: "background removal model_id cannot be empty".into(),
+            });
+        }
+        self.hair_refinement.validate()?;
+        let mut prev: Option<Frame> = None;
+        for edit in &self.frame_edits {
+            edit.validate()?;
+            if let Some(p) = prev
+                && edit.frame <= p
+            {
+                return Err(DomainError::InvalidTime {
+                    msg: "background removal frame_edits must be strictly ordered by frame".into(),
+                });
+            }
+            prev = Some(edit.frame);
+        }
+        Ok(())
+    }
+
+    pub fn strokes_at(&self, frame: Frame) -> Option<&[MaskStroke]> {
+        self.frame_edits
+            .binary_search_by_key(&frame, |e| e.frame)
+            .ok()
+            .map(|idx| self.frame_edits[idx].strokes.as_slice())
+    }
+}
+
+/// Full clip compositing state (#38–#51).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CompositeState {
     pub blend_mode: BlendMode,
@@ -218,6 +415,9 @@ pub struct CompositeState {
     pub alpha_matte_clip: Option<u64>,
     pub masks: Vec<Mask>,
     pub chroma_key: ChromaKey,
+    /// Optional AI background removal, hair refinement, and per-frame edits (#51).
+    #[serde(default)]
+    pub background_removal: Option<BackgroundRemovalState>,
 }
 
 impl Default for CompositeState {
@@ -228,6 +428,7 @@ impl Default for CompositeState {
             alpha_matte_clip: None,
             masks: Vec::new(),
             chroma_key: ChromaKey::default(),
+            background_removal: None,
         }
     }
 }
@@ -241,6 +442,9 @@ impl CompositeState {
             m.validate()?;
         }
         self.chroma_key.validate()?;
+        if let Some(bg) = &self.background_removal {
+            bg.validate()?;
+        }
         Ok(())
     }
 }
@@ -337,5 +541,78 @@ mod tests {
         st.chroma_key = ChromaKey::default();
         st.chroma_key.edge_px = f32::INFINITY;
         assert!(st.validate().is_err());
+    }
+
+    #[test]
+    fn background_removal_hair_refinement_and_mask_edits_validate_and_serde() {
+        let mut bg = BackgroundRemovalState {
+            enabled: true,
+            model_id: "sam2-tiny".into(),
+            hair_refinement: HairRefinementConfig::default(),
+            frame_edits: vec![
+                PerFrameMaskEdit {
+                    frame: Frame(2),
+                    strokes: vec![MaskStroke {
+                        mode: MaskStrokeMode::Add,
+                        points: vec![(0.2, 0.3), (0.4, 0.5)],
+                        radius_norm: 0.05,
+                        softness: 0.4,
+                        opacity: 0.9,
+                    }],
+                },
+                PerFrameMaskEdit {
+                    frame: Frame(10),
+                    strokes: vec![MaskStroke {
+                        mode: MaskStrokeMode::Erase,
+                        points: vec![(0.8, 0.8)],
+                        radius_norm: 0.1,
+                        softness: 0.0,
+                        opacity: 1.0,
+                    }],
+                },
+            ],
+        };
+        assert_eq!(bg.validate(), Ok(()));
+        assert!(bg.strokes_at(Frame(2)).is_some());
+        assert!(bg.strokes_at(Frame(5)).is_none());
+
+        let state = CompositeState { background_removal: Some(bg.clone()), ..Default::default() };
+        assert_eq!(state.validate(), Ok(()));
+        let json = serde_json::to_string(&state).unwrap();
+        let decoded: CompositeState = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, state);
+
+        // Legacy JSON without background_removal deserializes with None.
+        let legacy = r#"{"blend_mode":"Normal","opacity":1.0,"alpha_matte_clip":null,"masks":[],"chroma_key":{"enabled":false,"key_rgb":[0.0,1.0,0.0],"similarity":0.35,"smoothness":0.1,"despill":0.5,"edge_px":0.0}}"#;
+        let legacy_state: CompositeState = serde_json::from_str(legacy).unwrap();
+        assert_eq!(legacy_state.background_removal, None);
+
+        // Boundary rejections:
+        bg.hair_refinement.radius_px = 0;
+        assert!(bg.validate().is_err());
+        bg.hair_refinement = HairRefinementConfig::default();
+        bg.hair_refinement.detail_eps = 0.0;
+        assert!(bg.validate().is_err());
+        bg.hair_refinement = HairRefinementConfig::default();
+        bg.hair_refinement.edge_choke_px = 20.0;
+        assert!(bg.validate().is_err());
+        bg.hair_refinement = HairRefinementConfig::default();
+
+        // Out-of-order frame_edits rejected.
+        bg.frame_edits.swap(0, 1);
+        assert!(bg.validate().is_err());
+        bg.frame_edits.swap(0, 1);
+
+        // Negative frame rejected.
+        bg.frame_edits[0].frame = Frame(-1);
+        assert!(bg.validate().is_err());
+        bg.frame_edits[0].frame = Frame(2);
+
+        // Invalid stroke bounds rejected.
+        bg.frame_edits[0].strokes[0].radius_norm = 0.0;
+        assert!(bg.validate().is_err());
+        bg.frame_edits[0].strokes[0].radius_norm = 0.05;
+        bg.frame_edits[0].strokes[0].points = vec![(1.2, 0.5)];
+        assert!(bg.validate().is_err());
     }
 }

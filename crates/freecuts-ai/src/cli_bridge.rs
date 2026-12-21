@@ -7,8 +7,10 @@
 //! [`crate::runtime`]); this module only executes once that decision is made.
 
 use crate::error::AiError;
+use crate::job::CancelToken;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
 /// Creates a unique scratch directory under the system temp dir.
 pub(crate) fn unique_temp_dir(prefix: &str) -> Result<PathBuf, AiError> {
@@ -23,13 +25,20 @@ pub(crate) fn unique_temp_dir(prefix: &str) -> Result<PathBuf, AiError> {
     Ok(dir)
 }
 
-/// Runs `bin args...`, optionally feeding `stdin`, and returns the output.
+/// Runs `bin args...`, optionally feeding `stdin` and polling `cancel`, and returns the output.
+///
+/// Stdout and stderr pipes are drained concurrently so large outputs never deadlock
+/// while waiting or cancelling.
 pub(crate) fn run_command(
     bin: &Path,
     args: &[String],
     stdin_bytes: Option<&[u8]>,
+    cancel: Option<&CancelToken>,
 ) -> Result<Output, AiError> {
-    use std::io::Write;
+    use std::io::{Read, Write};
+    if let Some(tok) = cancel {
+        tok.check("cli_bridge")?;
+    }
     let mut cmd = Command::new(bin);
     cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(if stdin_bytes.is_some() {
         Stdio::piped()
@@ -43,24 +52,75 @@ pub(crate) fn run_command(
         fallback: None,
         install_hint: "Check that the tool is executable".into(),
     })?;
+
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let stdout_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
     if let Some(bytes) = stdin_bytes
         && let Some(mut stdin) = child.stdin.take()
     {
-        stdin.write_all(bytes).map_err(|e| AiError::RuntimeUnavailable {
-            runtime: bin.display().to_string(),
-            feature: "local CLI bridge".into(),
-            reason: format!("failed to write stdin: {e}"),
-            fallback: None,
-            install_hint: String::new(),
-        })?;
+        if let Err(e) = stdin.write_all(bytes) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_handle.join();
+            let _ = stderr_handle.join();
+            return Err(AiError::RuntimeUnavailable {
+                runtime: bin.display().to_string(),
+                feature: "local CLI bridge".into(),
+                reason: format!("failed to write stdin: {e}"),
+                fallback: None,
+                install_hint: String::new(),
+            });
+        }
+        drop(stdin);
     }
-    child.wait_with_output().map_err(|e| AiError::RuntimeUnavailable {
-        runtime: bin.display().to_string(),
-        feature: "local CLI bridge".into(),
-        reason: format!("failed to wait for process: {e}"),
-        fallback: None,
-        install_hint: String::new(),
-    })
+
+    let status = loop {
+        if let Some(tok) = cancel
+            && tok.is_cancelled()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_handle.join();
+            let _ = stderr_handle.join();
+            return Err(AiError::Cancelled { stage: "cli_bridge".into() });
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(15)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
+                return Err(AiError::RuntimeUnavailable {
+                    runtime: bin.display().to_string(),
+                    feature: "local CLI bridge".into(),
+                    reason: format!("failed to wait for process: {e}"),
+                    fallback: None,
+                    install_hint: String::new(),
+                });
+            }
+        }
+    };
+
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+    Ok(Output { status, stdout, stderr })
 }
 
 /// Turns a non-success process output into a `RuntimeUnavailable` error that
@@ -219,6 +279,44 @@ mod tests {
         }
         let resampled = resample_linear(&read, 22_050, 16_000);
         assert_eq!(resampled.len(), 72); // 100 * 16000 / 22050
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unique_temp_dir_uses_system_temp_dir() {
+        let a = unique_temp_dir("freecuts_tmp_check").unwrap();
+        let b = unique_temp_dir("freecuts_tmp_check").unwrap();
+        assert_ne!(a, b);
+        assert!(a.starts_with(std::env::temp_dir()));
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_command_cancels_preflight_and_midflight() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = unique_temp_dir("freecuts_cancel_cmd").unwrap();
+        let script = dir.join("slow.sh");
+        std::fs::write(&script, "#!/bin/sh\nsleep 5\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let pre = CancelToken::new();
+        pre.cancel();
+        let err = run_command(&script, &[], None, Some(&pre)).unwrap_err();
+        assert!(matches!(err, AiError::Cancelled { .. }));
+
+        let mid = CancelToken::new();
+        let mid_clone = mid.clone();
+        let killer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            mid_clone.cancel();
+        });
+        let start = std::time::Instant::now();
+        let err = run_command(&script, &[], None, Some(&mid)).unwrap_err();
+        killer.join().unwrap();
+        assert!(matches!(err, AiError::Cancelled { .. }));
+        assert!(start.elapsed() < Duration::from_secs(2), "must abort before sleep finishes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

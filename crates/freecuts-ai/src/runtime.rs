@@ -36,7 +36,13 @@ pub struct ProbeEnv {
     pub bin_dirs: Vec<PathBuf>,
     pub lib_dirs: Vec<PathBuf>,
     pub env_overrides: BTreeMap<String, String>,
+    /// Whether the statically bundled `ort` ONNX Runtime backend is enabled.
+    /// `false` in [`ProbeEnv::empty`]/`Default` (for deterministic offline unit
+    /// tests) and `true` in [`ProbeEnv::from_system`].
+    pub bundled_onnx_runtime: bool,
 }
+
+const ONNXRUNTIME_LIBS: &[&str] = &["libonnxruntime.so", "libonnxruntime.dylib", "onnxruntime.dll"];
 
 const PROBE_ENV_KEYS: &[&str] = &[
     "FREECUTS_OPENCV_BIN",
@@ -49,6 +55,10 @@ const PROBE_ENV_KEYS: &[&str] = &[
 ];
 
 impl ProbeEnv {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
     pub fn from_system() -> Self {
         let bin_dirs = std::env::var_os("PATH")
             .map(|v| std::env::split_paths(&v).collect())
@@ -70,7 +80,12 @@ impl ProbeEnv {
                 env_overrides.insert(k.to_string(), val);
             }
         }
-        ProbeEnv { bin_dirs, lib_dirs, env_overrides }
+        ProbeEnv { bin_dirs, lib_dirs, env_overrides, bundled_onnx_runtime: true }
+    }
+
+    pub fn has_onnx_runtime(&self) -> bool {
+        self.bundled_onnx_runtime
+            || self.has_library("FREECUTS_ONNXRUNTIME_LIB", ONNXRUNTIME_LIBS).is_some()
     }
 
     pub fn has_executable(&self, env_key: &str, names: &[&str]) -> Option<PathBuf> {
@@ -118,4 +133,16 @@ impl ProbeEnv {
 
 fn is_non_empty_file(path: &Path) -> bool {
     path.is_file() && std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_env_reconciles_bundled_onnx_with_empty_test_env() {
+        assert!(!ProbeEnv::empty().has_onnx_runtime());
+        assert!(!ProbeEnv::default().has_onnx_runtime());
+        assert!(ProbeEnv::from_system().has_onnx_runtime());
+    }
 }

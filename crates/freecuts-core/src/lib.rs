@@ -30,14 +30,14 @@ pub mod viewport;
 
 pub use arrange::{AlignClipsCmd, AlignTo, DistributeClipsCmd};
 pub use attachments::{
-    AudioStretchBackend, AudioStretchConfig, MotionTrackAttachment, MotionTrackTarget,
-    MotionTrackerKind, OpticalFlowConfig, OpticalFlowMode, SetClipAdjustmentLayerCmd,
-    SetClipAlphaMatteCmd, SetClipAudioStretchCmd, SetClipAudioStripCmd, SetClipBlendModeCmd,
-    SetClipChromaKeyCmd, SetClipColorGradeCmd, SetClipCompositeCmd, SetClipMasksCmd,
-    SetClipMediaPathCmd, SetClipMotionTrackCmd, SetClipOpacityCmd, SetClipOpticalFlowCmd,
-    SetClipRichTextCmd, SetClipSpeedRampCmd, SetClipStabilizationCmd, SetTrackAudioStripCmd,
-    SetTrackHiddenCmd, SetTrackMuteCmd, StabilizationConfig, StabilizationCrop, StabilizationMode,
-    TrackedBbox,
+    AudioStretchBackend, AudioStretchConfig, EditClipFrameMaskCmd, MotionTrackAttachment,
+    MotionTrackTarget, MotionTrackerKind, OpticalFlowConfig, OpticalFlowMode,
+    SetClipAdjustmentLayerCmd, SetClipAlphaMatteCmd, SetClipAudioStretchCmd,
+    SetClipAudioStripCmd, SetClipBackgroundRemovalCmd, SetClipBlendModeCmd, SetClipChromaKeyCmd,
+    SetClipColorGradeCmd, SetClipCompositeCmd, SetClipMasksCmd, SetClipMediaPathCmd,
+    SetClipMotionTrackCmd, SetClipOpacityCmd, SetClipOpticalFlowCmd, SetClipRichTextCmd,
+    SetClipSpeedRampCmd, SetClipStabilizationCmd, SetTrackAudioStripCmd, SetTrackHiddenCmd,
+    SetTrackMuteCmd, StabilizationConfig, StabilizationCrop, StabilizationMode, TrackedBbox,
 };
 pub use audio::{
     AudioChannelStrip, AudioFades, Compressor, DeEsser, DuckingConfig, EqBand, HumRemoval, Limiter,
@@ -53,7 +53,10 @@ pub use commands::{
     RemoveMarkerCmd, RemoveTrackCmd, RippleDeleteCmd, SetKeyframeCmd, SetTrackLockCmd,
     SplitClipCmd, TrimClipCmd,
 };
-pub use compositing::{BlendMode, ChromaKey, CompositeState, Mask, MaskShape, despill_pixel};
+pub use compositing::{
+    BackgroundRemovalState, BlendMode, ChromaKey, CompositeState, HairRefinementConfig, Mask,
+    MaskShape, MaskStroke, MaskStrokeMode, PerFrameMaskEdit, despill_pixel,
+};
 pub use compound::CompoundClipsCmd;
 pub use editing::{
     GroupClipsCmd, InsertEditCmd, NudgeClipCmd, OverwriteClipCmd, RippleEdge, RippleTrimCmd,

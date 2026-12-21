@@ -8,7 +8,10 @@
 use crate::audio::AudioChannelStrip;
 use crate::color::ColorGrade;
 use crate::command::Command;
-use crate::compositing::{BlendMode, ChromaKey, CompositeState, Mask};
+use crate::compositing::{
+    BackgroundRemovalState, BlendMode, ChromaKey, CompositeState, Mask, MaskStroke,
+    PerFrameMaskEdit,
+};
 use crate::editing::require_unlocked;
 use crate::error::DomainError;
 use crate::model::{ClipId, Timeline, TrackId};
@@ -717,6 +720,133 @@ impl Command for SetClipChromaKeyCmd {
 
     fn name(&self) -> &'static str {
         "Set clip chroma key"
+    }
+}
+
+#[derive(Debug)]
+pub struct SetClipBackgroundRemovalCmd {
+    track: TrackId,
+    clip: ClipId,
+    background_removal: Option<BackgroundRemovalState>,
+    prev: Option<Option<BackgroundRemovalState>>,
+}
+
+impl SetClipBackgroundRemovalCmd {
+    pub fn new(
+        track: TrackId,
+        clip: ClipId,
+        background_removal: Option<BackgroundRemovalState>,
+    ) -> Self {
+        SetClipBackgroundRemovalCmd { track, clip, background_removal, prev: None }
+    }
+}
+
+impl Command for SetClipBackgroundRemovalCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        if let Some(bg) = &self.background_removal {
+            bg.validate()?;
+        }
+        require_unlocked(tl, self.track)?;
+        let clip = tl
+            .require_track_mut(self.track)?
+            .clip_mut(self.clip)
+            .ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        self.prev = Some(clip.composite.background_removal.clone());
+        clip.composite.background_removal = self.background_removal.clone();
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let prev = self.prev.take().ok_or(DomainError::InvalidTime {
+            msg: "background_removal undo without apply".into(),
+        })?;
+        require_unlocked(tl, self.track)?;
+        let clip = tl
+            .require_track_mut(self.track)?
+            .clip_mut(self.clip)
+            .ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        clip.composite.background_removal = prev;
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Set clip background removal"
+    }
+}
+
+#[derive(Debug)]
+pub struct EditClipFrameMaskCmd {
+    track: TrackId,
+    clip: ClipId,
+    frame: Frame,
+    strokes: Vec<MaskStroke>,
+    prev: Option<Option<BackgroundRemovalState>>,
+}
+
+impl EditClipFrameMaskCmd {
+    pub fn new(track: TrackId, clip: ClipId, frame: Frame, strokes: Vec<MaskStroke>) -> Self {
+        EditClipFrameMaskCmd { track, clip, frame, strokes, prev: None }
+    }
+}
+
+impl Command for EditClipFrameMaskCmd {
+    fn apply(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        if self.frame.as_i64() < 0 {
+            return Err(DomainError::OutOfBounds {
+                msg: "frame mask edit frame must be non-negative".into(),
+            });
+        }
+        for s in &self.strokes {
+            s.validate()?;
+        }
+        require_unlocked(tl, self.track)?;
+        let clip = tl
+            .require_track_mut(self.track)?
+            .clip_mut(self.clip)
+            .ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        let prev_bg = clip.composite.background_removal.clone();
+        let mut next_bg = prev_bg.clone().unwrap_or_else(|| BackgroundRemovalState {
+            enabled: true,
+            ..BackgroundRemovalState::default()
+        });
+        match next_bg.frame_edits.binary_search_by_key(&self.frame, |e| e.frame) {
+            Ok(idx) => {
+                if self.strokes.is_empty() {
+                    next_bg.frame_edits.remove(idx);
+                } else {
+                    next_bg.frame_edits[idx].strokes = self.strokes.clone();
+                }
+            }
+            Err(idx) => {
+                if !self.strokes.is_empty() {
+                    next_bg.frame_edits.insert(
+                        idx,
+                        PerFrameMaskEdit { frame: self.frame, strokes: self.strokes.clone() },
+                    );
+                }
+            }
+        }
+        next_bg.validate()?;
+        self.prev = Some(prev_bg);
+        clip.composite.background_removal = Some(next_bg);
+        Ok(())
+    }
+
+    fn undo(&mut self, tl: &mut Timeline) -> Result<(), DomainError> {
+        let prev = self.prev.take().ok_or(DomainError::InvalidTime {
+            msg: "frame_mask_edit undo without apply".into(),
+        })?;
+        require_unlocked(tl, self.track)?;
+        let clip = tl
+            .require_track_mut(self.track)?
+            .clip_mut(self.clip)
+            .ok_or(DomainError::ClipNotFound { clip: self.clip })?;
+        clip.composite.background_removal = prev;
+        Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        "Edit clip frame mask"
     }
 }
 
@@ -1554,5 +1684,101 @@ mod tests {
             attach_rotation: false,
         };
         assert!(att.bbox_at(Frame(0)).is_none());
+    }
+
+    #[test]
+    fn background_removal_and_per_frame_mask_commands_undo_redo_and_sort() {
+        use crate::compositing::{HairRefinementConfig, MaskStrokeMode};
+        let (mut tl, track, clip, mut h) = setup_clip();
+
+        let add_stroke = MaskStroke {
+            mode: MaskStrokeMode::Add,
+            points: vec![(0.25, 0.25), (0.5, 0.5)],
+            radius_norm: 0.08,
+            softness: 0.5,
+            opacity: 1.0,
+        };
+        let erase_stroke = MaskStroke {
+            mode: MaskStrokeMode::Erase,
+            points: vec![(0.75, 0.75)],
+            radius_norm: 0.05,
+            softness: 0.2,
+            opacity: 0.8,
+        };
+
+        // Editing frame 5 then frame 2 keeps frame_edits sorted strictly ascending.
+        h.execute(
+            Box::new(EditClipFrameMaskCmd::new(track, clip, Frame(5), vec![erase_stroke.clone()])),
+            &mut tl,
+        )
+        .unwrap();
+        h.execute(
+            Box::new(EditClipFrameMaskCmd::new(track, clip, Frame(2), vec![add_stroke.clone()])),
+            &mut tl,
+        )
+        .unwrap();
+
+        let bg = tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref().unwrap();
+        assert!(bg.enabled);
+        assert_eq!(bg.frame_edits.len(), 2);
+        assert_eq!(bg.frame_edits[0].frame, Frame(2));
+        assert_eq!(bg.frame_edits[1].frame, Frame(5));
+
+        // Replace frame 2 with empty strokes clears frame 2, keeping frame 5.
+        h.execute(Box::new(EditClipFrameMaskCmd::new(track, clip, Frame(2), vec![])), &mut tl)
+            .unwrap();
+        let bg = tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref().unwrap();
+        assert_eq!(bg.frame_edits.len(), 1);
+        assert_eq!(bg.frame_edits[0].frame, Frame(5));
+
+        // Undo restores frame 2.
+        h.undo(&mut tl).unwrap().unwrap();
+        let bg = tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref().unwrap();
+        assert_eq!(bg.frame_edits.len(), 2);
+
+        // Undo remaining 2 edits restores None.
+        h.undo(&mut tl).unwrap().unwrap();
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal, None);
+
+        // Redo brings them back.
+        h.redo(&mut tl).unwrap().unwrap();
+        assert!(tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.is_some());
+
+        // SetClipBackgroundRemovalCmd applies & undoes cleanly.
+        let custom_bg = BackgroundRemovalState {
+            enabled: true,
+            model_id: "sam2-tiny".into(),
+            hair_refinement: HairRefinementConfig { radius_px: 6, ..Default::default() },
+            frame_edits: vec![PerFrameMaskEdit { frame: Frame(1), strokes: vec![add_stroke] }],
+        };
+        h.execute(
+            Box::new(SetClipBackgroundRemovalCmd::new(track, clip, Some(custom_bg.clone()))),
+            &mut tl,
+        )
+        .unwrap();
+        assert_eq!(
+            tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref(),
+            Some(&custom_bg)
+        );
+        h.undo(&mut tl).unwrap().unwrap();
+        assert_eq!(
+            tl.track(track).unwrap().clip(clip).unwrap().composite.background_removal.as_ref().unwrap().model_id,
+            "rvm-mobilenetv3"
+        );
+
+        // Validation and locked track rejection.
+        assert!(
+            h.execute(
+                Box::new(EditClipFrameMaskCmd::new(track, clip, Frame(-1), vec![erase_stroke])),
+                &mut tl
+            )
+            .is_err()
+        );
+        tl.track_mut(track).unwrap().locked = true;
+        assert!(matches!(
+            h.execute(Box::new(SetClipBackgroundRemovalCmd::new(track, clip, None)), &mut tl),
+            Err(DomainError::TrackLocked { .. })
+        ));
     }
 }
