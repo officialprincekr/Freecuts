@@ -13,6 +13,9 @@ interface ProjectRow {
 }
 import { SettingsPanel } from "./SettingsPanel";
 
+const phoneFrame = () =>
+  import.meta.env.DEV && new URLSearchParams(window.location.search).get("frame") === "phone";
+
 export function App() {
   const [path, setPath] = useState("");
   const [project, setProject] = useState<Project | null>(null);
@@ -22,6 +25,19 @@ export function App() {
 
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const dirty = project !== null && JSON.stringify(project) !== savedJson;
+
+  // Dev preview convenience: /?screen=editor opens the mock project.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (new URLSearchParams(window.location.search).get("screen") !== "editor") return;
+    invoke<string>("open_project", { path: "/preview.fctsproj" })
+      .then((json) => {
+        const parsed = JSON.parse(json) as Project;
+        setProject(parsed);
+        setSavedJson(JSON.stringify(parsed));
+      })
+      .catch(() => {});
+  }, []);
 
   // Reload the saved projects whenever the editor closes.
   useEffect(() => {
@@ -91,7 +107,7 @@ export function App() {
   };
 
   if (project) {
-    return (
+    const screen = (
       <>
         {error && (
           <pre className="error" style={{ margin: 12 }}>
@@ -107,10 +123,11 @@ export function App() {
         />
       </>
     );
+    return phoneFrame() ? <div className="editor-frame">{screen}</div> : screen;
   }
 
   return (
-    <main className="shell">
+    <main className={`shell${phoneFrame() ? " shell-phone" : ""}`}>
       <header className="header">
         <div className="brand">
           <span className="brand-dot">●</span>

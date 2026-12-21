@@ -195,19 +195,24 @@ export function EditorScreen({
       {/* ---- timeline ---- */}
       <div className="timeline">
         <div className="timeline-ruler" />
-        <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll}>
-          <div
-            className="timeline-content"
-            style={{ width: (total + 60) * PX_PER_FRAME + 400 }}
-            onClick={() => setSelection(null)}
-          >
+        <div className="timeline-body">
+          <div className="timeline-rail" aria-hidden="true">
             {project.timeline.tracks.map((track) => (
-              <div key={track.id} className="tl-track">
-                <span className="tl-label">
-                  {track.name} <em>{track.kind}</em>
-                </span>
-                <div className="tl-strip">
-                  {track.clips.map((clip) => {
+              <span key={track.id} className="tl-label">
+                {track.name} <em>{track.kind}</em>
+              </span>
+            ))}
+          </div>
+          <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll}>
+            <div
+              className="timeline-content"
+              style={{ width: (total + 60) * PX_PER_FRAME + 400 }}
+              onClick={() => setSelection(null)}
+            >
+              {project.timeline.tracks.map((track) => (
+                <div key={track.id} className="tl-track">
+                  <div className="tl-strip">
+                    {track.clips.map((clip) => {
                     const active = selection?.trackId === track.id && selection.clipId === clip.id;
                     return (
                       <button
@@ -228,10 +233,11 @@ export function EditorScreen({
                         {keyframeCount(clip) > 0 && ` kf${keyframeCount(clip)}`}
                       </button>
                     );
-                  })}
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
         <div className="playhead" />
