@@ -14,6 +14,7 @@ import {
   fpsOf,
   setOpacity,
   keyframeCount,
+  setComposite,
   setRichText,
   setSpeed,
   splitClip,
@@ -66,6 +67,7 @@ export function EditorScreen({
   const [mediaItems, setMediaItems] = useState<{ path: string; name: string; size: number }[]>([]);
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
   const [textSheet, setTextSheet] = useState(false);
+  const [maskSheet, setMaskSheet] = useState(false);
   const [textContent, setTextContent] = useState("");
   const [toolPanel, setToolPanel] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
@@ -122,15 +124,23 @@ export function EditorScreen({
     }
   }, [playhead, playing]);
 
-  // Dev preview: ?sheet=text opens the text sheet on the first text clip.
+  // Dev preview: ?sheet=text|mask opens that sheet on a suitable clip.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    if (new URLSearchParams(window.location.search).get("sheet") !== "text") return;
-    const track = project.timeline.tracks.find((t) => t.kind === "Text" && t.clips.length > 0);
-    if (track) {
-      setSelection({ trackId: track.id, clipId: track.clips[0].id });
-      setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
-      setTextSheet(true);
+    const which = new URLSearchParams(window.location.search).get("sheet");
+    if (which === "text") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Text" && t.clips.length > 0);
+      if (track) {
+        setSelection({ trackId: track.id, clipId: track.clips[0].id });
+        setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
+        setTextSheet(true);
+      }
+    } else if (which === "mask") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
+      if (track) {
+        setSelection({ trackId: track.id, clipId: track.clips[0].id });
+        setMaskSheet(true);
+      }
     }
   }, []);
 
@@ -385,6 +395,9 @@ export function EditorScreen({
             >
               <Icon name="diamond" /> Keyframe
             </button>
+            <button className="tool" onClick={() => setMaskSheet(true)}>
+              <Icon name="eye" /> Mask
+            </button>
             {(selected.rich_text || selected.name === "Title") && (
               <button
                 className="tool"
@@ -491,6 +504,108 @@ export function EditorScreen({
           </p>
         </div>
       )}
+
+      {maskSheet && selected && selection && (() => {
+        const composite = (selected.composite ?? {}) as Record<string, unknown>;
+        const masks = (composite.masks ?? []) as {
+          shape: Record<string, unknown>;
+          invert: boolean;
+          feather_px: number;
+          tracked_target_id: number | null;
+        }[];
+        const update = (nextMasks: unknown[]) =>
+          onChange(
+            setComposite(project, selection.trackId, selection.clipId, {
+              ...composite,
+              masks: nextMasks,
+            }) ?? project,
+          );
+        const addMask = (shape: Record<string, unknown>) =>
+          update([...masks, { shape, invert: false, feather_px: 0, tracked_target_id: null }]);
+        return (
+          <div className="sheet-backdrop" onClick={() => setMaskSheet(false)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <strong>Mask</strong>
+              <div className="row" style={{ margin: "10px 0" }}>
+                <button
+                  className="chip"
+                  onClick={() => addMask({ Rect: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } })}
+                >
+                  <Icon name="overlay" /> Rectangle
+                </button>
+                <button
+                  className="chip"
+                  onClick={() => addMask({ Ellipse: { cx: 0.5, cy: 0.5, rx: 0.4, ry: 0.4 } })}
+                >
+                  <Icon name="eye" /> Ellipse
+                </button>
+              </div>
+              {masks.length === 0 && <p className="hint">No masks on this clip yet.</p>}
+              {masks.map((mask, index) => (
+                <div
+                  key={index}
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    padding: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  <div className="row" style={{ justifyContent: "space-between" }}>
+                    <span style={{ fontSize: 12 }}>
+                      {Object.keys(mask.shape)[0]} #{index + 1}
+                    </span>
+                    <div className="row" style={{ gap: 6 }}>
+                      <label className="hint">
+                        <input
+                          type="checkbox"
+                          checked={mask.invert}
+                          onChange={(e) =>
+                            update(
+                              masks.map((m, i) =>
+                                i === index ? { ...m, invert: e.target.checked } : m,
+                              ),
+                            )
+                          }
+                        />{" "}
+                        Invert
+                      </label>
+                      <button
+                        className="btn"
+                        onClick={() => update(masks.filter((_, i) => i !== index))}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                  <label className="hint" style={{ display: "block", marginTop: 6 }}>
+                    Feather {mask.feather_px.toFixed(0)}px
+                    <input
+                      type="range"
+                      min={0}
+                      max={50}
+                      defaultValue={mask.feather_px}
+                      style={{ width: "100%" }}
+                      onChange={(e) =>
+                        update(
+                          masks.map((m, i) =>
+                            i === index ? { ...m, feather_px: Number(e.target.value) } : m,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+              ))}
+              <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
+                <button className="btn btn-accent" onClick={() => setMaskSheet(false)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {textSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setTextSheet(false)}>

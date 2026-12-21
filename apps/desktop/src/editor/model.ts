@@ -249,6 +249,20 @@ export function addMediaClip(
   return next;
 }
 
+/** Replaces a clip's compositing state (blend, opacity, masks, key). */
+export function setComposite(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  composite: unknown,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].composite = composite as Clip["composite"];
+  return next;
+}
+
 /** Replaces a clip's rich-text document. */
 export function setRichText(
   project: Project,
