@@ -43,7 +43,6 @@ export function CatalogPanel() {
   const [category, setCategory] = useState("luts");
   const [selected, setSelected] = useState<CatalogItem | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -70,33 +69,42 @@ export function CatalogPanel() {
     [manifest, category],
   );
 
-  const downloadAndVerify = async (item: CatalogItem) => {
-    setBusy(true);
-    setStatus(null);
-    try {
-      const cache = "caches" in window ? await caches.open(CACHE_NAME) : null;
-      const cached = cache ? await cache.match(item.asset_url) : undefined;
-      const res = cached ?? (await fetch(item.asset_url));
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const got = await sha256Hex(await res.clone().arrayBuffer());
-      if (got !== item.sha256) throw new Error("SHA-256 mismatch");
-      if (cache && !cached) await cache.put(item.asset_url, res);
-      setStatus(cached ? "Cached & verified" : "Downloaded & SHA-256 verified");
-    } catch (e) {
-      setStatus(`Error: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Assets are fetched, verified and cached automatically - the user only picks.
+  useEffect(() => {
+    if (!selected) return;
+    let active = true;
+    setStatus("Fetching…");
+    (async () => {
+      try {
+        const cache = "caches" in window ? await caches.open(CACHE_NAME) : null;
+        const cached = cache ? await cache.match(selected.asset_url) : undefined;
+        const res = cached ?? (await fetch(selected.asset_url));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const got = await sha256Hex(await res.clone().arrayBuffer());
+        if (got !== selected.sha256) throw new Error("SHA-256 mismatch");
+        if (cache && !cached) await cache.put(selected.asset_url, res);
+        if (active) setStatus(cached ? "Ready (cached)" : "Ready - verified");
+      } catch (e) {
+        if (active) setStatus(`Error: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selected]);
+
+  const ready = status?.startsWith("Ready") ?? false;
 
   return (
     <section className="panel">
       <div className="row" style={{ marginBottom: 8 }}>
-        <h2 className="panel-title" style={{ margin: 0 }}>Catalog</h2>
+        <h2 className="panel-title" style={{ margin: 0 }}>
+          Catalog
+        </h2>
         {manifest && <span className="hint">{manifest.total_items} assets</span>}
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
+      <div className="row" style={{ gap: 4, marginBottom: 8 }}>
         {categories.map((cat) => (
           <button
             key={cat}
@@ -116,35 +124,33 @@ export function CatalogPanel() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            padding: "6px 8px",
+            gap: 8,
+            padding: "6px 10px",
             marginBottom: 8,
             borderRadius: 8,
-            border: "1px solid var(--border)",
+            border: `1px solid ${ready ? "var(--accent)" : "var(--border)"}`,
             background: "var(--surface-2)",
             fontSize: 12,
           }}
         >
-          <span>
-            <strong>{prettyName(selected.file)}</strong> ({selected.license},{" "}
-            {formatBytes(selected.size_bytes)}) {status ? `· ${status}` : ""}
+          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <strong>{prettyName(selected.file)}</strong>{" "}
+            <span className="hint">
+              {selected.license} · {formatBytes(selected.size_bytes)}
+            </span>
           </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void downloadAndVerify(selected)}
-            className="btn btn-accent"
-          >
-            {busy ? "Downloading…" : "Download & Verify"}
-          </button>
+          <span style={{ color: ready ? "var(--ok-text)" : "var(--muted)", whiteSpace: "nowrap" }}>
+            {status}
+          </span>
         </div>
       )}
 
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
           gap: 8,
-          maxHeight: 240,
+          maxHeight: 260,
           overflowY: "auto",
         }}
       >
@@ -152,10 +158,8 @@ export function CatalogPanel() {
           <button
             key={item.id}
             type="button"
-            onClick={() => {
-              setSelected(item);
-              setStatus(null);
-            }}
+            onClick={() => setSelected(item)}
+            aria-pressed={selected?.id === item.id}
             style={{
               padding: 0,
               overflow: "hidden",
@@ -168,7 +172,7 @@ export function CatalogPanel() {
               transition: "border-color 0.15s ease",
             }}
           >
-            {item.preview_path && item.category === "luts" ? (
+            {item.preview_path ? (
               <img
                 src={`./catalog/${item.preview_path}`}
                 alt={prettyName(item.file)}
@@ -186,19 +190,21 @@ export function CatalogPanel() {
                   background: "var(--surface-2)",
                   fontSize: 10,
                   color: "var(--muted)",
-                  textTransform: "uppercase",
                 }}
               >
                 {item.category}
               </div>
             )}
-            <div style={{ padding: 6 }}>
-              <div style={{ fontSize: 11, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {prettyName(item.file)}
-              </div>
-              <div style={{ fontSize: 10, color: "var(--muted)" }}>
-                {item.license} · {formatBytes(item.size_bytes)}
-              </div>
+            <div
+              style={{
+                padding: "5px 7px",
+                fontSize: 11,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {prettyName(item.file)}
             </div>
           </button>
         ))}
