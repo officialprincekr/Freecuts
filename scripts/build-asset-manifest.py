@@ -15,7 +15,7 @@ CATALOG = os.path.join(ROOT, "assets", "catalog")
 PREVIEWS_DIR = os.path.join(CATALOG, "previews")
 LUT_PREVIEWS = os.path.join(PREVIEWS_DIR, "luts")
 BASE_IMG = os.path.join(PREVIEWS_DIR, "_base.png")
-CDN_BASE = "https://cdn.jsdelivr.net/gh/officialprincekr/freecuts-assets@v1.1/"
+CDN_BASE = "https://cdn.jsdelivr.net/gh/officialprincekr/freecuts-assets@main/"
 
 
 def sha256_file(path: str) -> str:

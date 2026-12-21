@@ -21,6 +21,8 @@ interface CatalogManifest {
 }
 
 const CACHE_NAME = "freecuts-catalog-v1";
+const REMOTE_MANIFEST_URL =
+  "https://raw.githubusercontent.com/officialprincekr/freecuts-assets/main/manifest.json";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -53,21 +55,45 @@ export function CatalogPanel() {
 
   useEffect(() => {
     let active = true;
-    fetch("./catalog/manifest.json")
-      .then((res) => {
+    const loadInitial = async () => {
+      try {
+        const cache = "caches" in window ? await caches.open(CACHE_NAME) : null;
+        const cached = cache ? await cache.match(REMOTE_MANIFEST_URL) : undefined;
+        const res = cached ?? (await fetch("./catalog/manifest.json"));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<CatalogManifest>;
-      })
-      .then((data) => {
+        const data = (await res.json()) as CatalogManifest;
         if (active) setManifest(data);
-      })
-      .catch((e: unknown) => {
+      } catch (e: unknown) {
         if (active) setError(e instanceof Error ? e.message : String(e));
-      });
+      }
+    };
+    void loadInitial();
     return () => {
       active = false;
     };
   }, []);
+
+  const refreshCatalog = async () => {
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const res = await fetch(REMOTE_MANIFEST_URL, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.clone().json()) as CatalogManifest;
+      if (!Array.isArray(data.items)) throw new Error("Invalid manifest schema");
+      if ("caches" in window) {
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(REMOTE_MANIFEST_URL, res);
+      }
+      setManifest(data);
+      setStatus(`Catalog updated (${data.total_items} assets)`);
+    } catch (e: unknown) {
+      setError(`Refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const downloadAndVerify = async (item: CatalogItem) => {
     setBusy(true);
@@ -123,6 +149,14 @@ export function CatalogPanel() {
           placeholder="Search presets…"
           className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-cyan-500 focus:outline-none"
         />
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void refreshCatalog()}
+          className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+        >
+          Refresh Catalog
+        </button>
       </div>
 
       {error && (

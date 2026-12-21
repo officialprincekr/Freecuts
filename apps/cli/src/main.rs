@@ -27,6 +27,7 @@ commands:
   probe <media>              inspect a media file (ffprobe)
   proxy <media> <out_dir>     build a half-resolution editing proxy
   import <proj.fctsproj> <media>  append a media file as a clip
+  looks <preset_dir>         list runtime preset packs (LUTs + color looks)
   version                    print the version
 ";
 
@@ -125,6 +126,13 @@ fn main() -> std::process::ExitCode {
                 }
             }
         }
+        [cmd, dir] if cmd == "looks" => match looks(Path::new(dir)) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::ExitCode::FAILURE
+            }
+        },
         [cmd, project, media] if cmd == "import" => {
             match import(Path::new(project), Path::new(media)) {
                 Ok(()) => std::process::ExitCode::SUCCESS,
@@ -197,6 +205,24 @@ fn render_frames(project: &Path, dir: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     println!("wrote {} PNG frames to {}", count, dir.display());
+    Ok(())
+}
+
+fn looks(dir: &Path) -> Result<(), String> {
+    let packs = freecuts_core::PresetPack::load_dir(dir).map_err(|e| e.to_string())?;
+    if packs.is_empty() {
+        println!("no preset packs in {}", dir.display());
+        return Ok(());
+    }
+    for pack in &packs {
+        println!("{} v{}", pack.name, pack.version);
+        for look in &pack.filters {
+            println!("  look  {}", look.name);
+        }
+        for (name, lut) in &pack.luts {
+            println!("  lut   {name} ({}^3)", lut.size);
+        }
+    }
     Ok(())
 }
 

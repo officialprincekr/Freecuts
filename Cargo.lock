@@ -594,7 +594,7 @@ checksum = "00b0228411908ca8685dba7fc2cdd70ec9990a6e753e89b6ac91a84c40fbaf4b"
 
 [[package]]
 name = "freecuts-ai"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "freecuts-core",
@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "freecuts-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "freecuts-ai",
  "freecuts-core",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "freecuts-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "freecuts-gpu"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "naga",
@@ -636,14 +636,14 @@ dependencies = [
 
 [[package]]
 name = "freecuts-playback"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "freecuts-core",
 ]
 
 [[package]]
 name = "freecuts-render"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "freecuts-core",
  "freecuts-gpu",

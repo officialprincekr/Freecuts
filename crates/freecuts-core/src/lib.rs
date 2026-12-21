@@ -22,6 +22,7 @@ pub mod generator;
 pub mod keyframe;
 pub mod model;
 pub mod paste;
+pub mod presets;
 pub mod project;
 pub mod template;
 pub mod text;
@@ -75,6 +76,7 @@ pub use model::{
     NestedSequence, SequenceId, Timeline, Track, TrackId, TrackKind,
 };
 pub use paste::PasteClipsCmd;
+pub use presets::{ColorLook, PresetPack};
 pub use project::{CURRENT_SCHEMA, Journal, Project};
 pub use template::{
     GeneratorKind, MediaSlot, ProjectPreset, SafeZone, Template, Transition, TransitionKind,
