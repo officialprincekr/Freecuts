@@ -39,6 +39,7 @@ export function ExportSheet({
   const [savedPath, setSavedPath] = useState<string | null>(
     initialResult ? "/data/app/exports/Preview project.export-job.json" : null,
   );
+  const [sharedText, setSharedText] = useState<string>("");
 
   const height = RESOLUTIONS[resolution];
   const ratio = ASPECTS.find((a) => a.id === aspect)?.ratio ?? 16 / 9;
@@ -74,6 +75,7 @@ export function ExportSheet({
         JSON.stringify(job, null, 2),
       );
       setSavedPath(path);
+      setSharedText(JSON.stringify(job, null, 2));
       setMsg(`Export job saved: ${path}`);
     } catch (e) {
       setMsg(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -138,6 +140,31 @@ export function ExportSheet({
               >
                 Copy path
               </button>
+              {typeof navigator.share === "function" && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const file = new File([sharedText], `${project.name}.export-job.json`, {
+                          type: "application/json",
+                        });
+                        const withFile: ShareData = { files: [file], title: project.name };
+                        if (navigator.canShare?.(withFile)) {
+                          await navigator.share(withFile);
+                        } else {
+                          await navigator.share({ title: project.name, text: sharedText });
+                        }
+                        setMsg("Shared");
+                      } catch (e) {
+                        setMsg(`Share cancelled: ${e instanceof Error ? e.message : String(e)}`);
+                      }
+                    })();
+                  }}
+                >
+                  Share…
+                </button>
+              )}
               <button className="btn btn-accent" onClick={onClose}>
                 Done
               </button>
