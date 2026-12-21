@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { CatalogPanel } from "./components/CatalogPanel";
 import { Inspector } from "./components/Inspector";
 import { Timeline } from "./components/Timeline";
 import { Transport } from "./components/Transport";
@@ -89,6 +90,8 @@ export function App() {
         </div>
         <Inspector />
       </div>
+
+      <CatalogPanel />
 
       <footer className="text-xs text-zinc-600">
         Space play · ←/→ frame step (Shift ×10) · Home/End · imported projects stay on this device

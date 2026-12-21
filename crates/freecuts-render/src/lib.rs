@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Bundled OFL/Apache font: drawtext needs a real font file, and CI has none.
-const FONT_TTF: &[u8] = include_bytes!("../../../assets/fonts/Roboto-Regular.ttf");
+const FONT_TTF: &[u8] = include_bytes!("../../../assets/catalog/fonts/Roboto-Regular.ttf");
 
 fn write_font() -> Result<std::path::PathBuf, RenderError> {
     let path = std::env::temp_dir().join(format!("freecuts-font-{}.ttf", std::process::id()));

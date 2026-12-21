@@ -141,6 +141,16 @@
       "ofl_verified": true,
       "source_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dancingscript/DancingScript%5Bwght%5D.ttf",
       "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dancingscript/OFL.txt"
+    },
+    {
+      "family": "Roboto",
+      "file": "Roboto-Regular.ttf",
+      "size_bytes": 515100,
+      "sha256": "56a45233d29f11b4dfb86d248e921939d115778f87325e7ae8cc108383d6664d",
+      "license": "Apache-2.0 / OFL-1.1",
+      "ofl_verified": true,
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/roboto",
+      "license_url": "https://github.com/google/fonts/blob/main/ofl/roboto/OFL.txt"
     }
   ]
 }

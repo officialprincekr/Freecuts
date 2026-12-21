@@ -321,6 +321,334 @@
       "file": "vibe-cool-matte-slate.cube",
       "size": 17,
       "license": "Apache-2.0"
+    },
+    {
+      "id": "arctic-chrome",
+      "category": "curated",
+      "title": "Arctic Chrome",
+      "file": "arctic-chrome.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "blueberry",
+      "category": "curated",
+      "title": "Blueberry",
+      "file": "blueberry.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "bubblegum",
+      "category": "curated",
+      "title": "Bubblegum",
+      "file": "bubblegum.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "cactus",
+      "category": "curated",
+      "title": "Cactus",
+      "file": "cactus.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "candy-floss",
+      "category": "curated",
+      "title": "Candy Floss",
+      "file": "candy-floss.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "champagne",
+      "category": "curated",
+      "title": "Champagne",
+      "file": "champagne.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "cherry-blossom",
+      "category": "curated",
+      "title": "Cherry Blossom",
+      "file": "cherry-blossom.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "cold-night",
+      "category": "curated",
+      "title": "Cold Night",
+      "file": "cold-night.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "copper-dust",
+      "category": "curated",
+      "title": "Copper Dust",
+      "file": "copper-dust.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "deep-teal",
+      "category": "curated",
+      "title": "Deep Teal",
+      "file": "deep-teal.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "dusk-rose",
+      "category": "curated",
+      "title": "Dusk Rose",
+      "file": "dusk-rose.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "electric-lime",
+      "category": "curated",
+      "title": "Electric Lime",
+      "file": "electric-lime.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "ember",
+      "category": "curated",
+      "title": "Ember",
+      "file": "ember.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "forest-floor",
+      "category": "curated",
+      "title": "Forest Floor",
+      "file": "forest-floor.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "frost-byte",
+      "category": "curated",
+      "title": "Frost Byte",
+      "file": "frost-byte.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "golden-wax",
+      "category": "curated",
+      "title": "Golden Wax",
+      "file": "golden-wax.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "graphite",
+      "category": "curated",
+      "title": "Graphite",
+      "file": "graphite.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "honey-glow",
+      "category": "curated",
+      "title": "Honey Glow",
+      "file": "honey-glow.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "iris",
+      "category": "curated",
+      "title": "Iris",
+      "file": "iris.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "lagoon",
+      "category": "curated",
+      "title": "Lagoon",
+      "file": "lagoon.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "midnight-blue",
+      "category": "curated",
+      "title": "Midnight Blue",
+      "file": "midnight-blue.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "midnight-oil",
+      "category": "curated",
+      "title": "Midnight Oil",
+      "file": "midnight-oil.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "mint-fresh",
+      "category": "curated",
+      "title": "Mint Fresh",
+      "file": "mint-fresh.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "neon-pop",
+      "category": "curated",
+      "title": "Neon Pop",
+      "file": "neon-pop.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "ocean-drive",
+      "category": "curated",
+      "title": "Ocean Drive",
+      "file": "ocean-drive.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "olive-grove",
+      "category": "curated",
+      "title": "Olive Grove",
+      "file": "olive-grove.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "papaya",
+      "category": "curated",
+      "title": "Papaya",
+      "file": "papaya.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "peach-soda",
+      "category": "curated",
+      "title": "Peach Soda",
+      "file": "peach-soda.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "plum-night",
+      "category": "curated",
+      "title": "Plum Night",
+      "file": "plum-night.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "polar",
+      "category": "curated",
+      "title": "Polar",
+      "file": "polar.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "rose-gold",
+      "category": "curated",
+      "title": "Rose Gold",
+      "file": "rose-gold.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "sandstone",
+      "category": "curated",
+      "title": "Sandstone",
+      "file": "sandstone.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "seafoam",
+      "category": "curated",
+      "title": "Seafoam",
+      "file": "seafoam.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "slate",
+      "category": "curated",
+      "title": "Slate",
+      "file": "slate.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "solar-flare",
+      "category": "curated",
+      "title": "Solar Flare",
+      "file": "solar-flare.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "steel-blue",
+      "category": "curated",
+      "title": "Steel Blue",
+      "file": "steel-blue.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "sunset-fade",
+      "category": "curated",
+      "title": "Sunset Fade",
+      "file": "sunset-fade.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "terracotta",
+      "category": "curated",
+      "title": "Terracotta",
+      "file": "terracotta.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "vintage-80s",
+      "category": "curated",
+      "title": "Vintage 80S",
+      "file": "vintage-80s.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "violet-hour",
+      "category": "curated",
+      "title": "Violet Hour",
+      "file": "violet-hour.cube",
+      "size": 17,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "walnut",
+      "category": "curated",
+      "title": "Walnut",
+      "file": "walnut.cube",
+      "size": 17,
+      "license": "Apache-2.0"
     }
   ]
 }

@@ -2,12 +2,12 @@
 
 Comprehensive, deduplicated, copyright-free asset library covering every major CapCut-style category — built natively (original math/code/synthesis) or verified OFL-1.1 / CC0.
 
-Master manifest: [index.json](./index.json) (`14` categories, `206` unique IDs, `0` duplicates).
+Master manifest: [index.json](./index.json) (`14` categories, `0` duplicates) · Lazy-load CDN manifest: [manifest.json](./manifest.json) (`153` files, `81` LUT previews, `371.4 KB` total previews).
 
 | Folder | Contents | License |
 |---|---|---|
-| [fonts/](./fonts/) | `14` verified `.ttf` fonts (Sans, Condensed, Serif, Script, Mono) + SHA-256 `downloaded.json` | OFL-1.1 |
-| [luts/](./luts/) | `40` original math-generated `17x17x17` `.cube` LUTs across 8 categories | Apache-2.0 |
+| [fonts/](./fonts/) | `15` verified `.ttf` fonts (Sans, Condensed, Serif, Script, Mono incl. `Roboto`) + SHA-256 `downloaded.json` | OFL-1.1 / Apache-2.0 |
+| [luts/](./luts/) | `81` unique original `.cube` LUTs (`17x17x17`) across 9 categories | Apache-2.0 |
 | [color-grades/](./color-grades/) | `6` parametric `ColorGrade` presets | Apache-2.0 |
 | [transitions/](./transitions/) | `18` original WGSL transition shaders + `presets.json` | Apache-2.0 |
 | [effects/](./effects/) | `24` tuned presets mapped to `shaders/effects/*.wgsl` | Apache-2.0 |

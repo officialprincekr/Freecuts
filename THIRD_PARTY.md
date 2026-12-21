@@ -55,6 +55,11 @@ a file header says otherwise.
 | Pacifico | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/pacifico |
 | Caveat | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/caveat |
 | Dancing Script | OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/dancingscript |
+| Roboto | Apache-2.0 / OFL-1.1 | https://github.com/google/fonts/tree/main/ofl/roboto |
+
+## Original synthesized audio (`assets/catalog/audio-sfx/`)
+
+All 18 `.wav` sound effects in `assets/catalog/audio-sfx/` are originally synthesized in pure Python for FreeCuts and released under CC0-1.0. No third-party audio samples are bundled.
 
 ## Model weights
 

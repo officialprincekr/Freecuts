@@ -94,6 +94,66 @@
       "use": "timecode & editor monospace UI",
       "license": "OFL-1.1",
       "source": "https://fonts.google.com/specimen/JetBrains+Mono"
+    },
+    {
+      "family": "Playfair Display",
+      "weights": [
+        400,
+        600,
+        700
+      ],
+      "use": "editorial serif titles",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Playfair+Display"
+    },
+    {
+      "family": "Bebas Neue",
+      "weights": [
+        400
+      ],
+      "use": "condensed display hooks",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Bebas+Neue"
+    },
+    {
+      "family": "Oswald",
+      "weights": [
+        400,
+        600,
+        700
+      ],
+      "use": "tall condensed titles",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Oswald"
+    },
+    {
+      "family": "Pacifico",
+      "weights": [
+        400
+      ],
+      "use": "retro brush script",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Pacifico"
+    },
+    {
+      "family": "Caveat",
+      "weights": [
+        400,
+        700
+      ],
+      "use": "handwritten vlog notes",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Caveat"
+    },
+    {
+      "family": "Dancing Script",
+      "weights": [
+        400,
+        700
+      ],
+      "use": "casual flowing script",
+      "license": "OFL-1.1",
+      "source": "https://fonts.google.com/specimen/Dancing+Script"
     }
   ]
 }

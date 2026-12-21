@@ -700,11 +700,11 @@ mod tests {
 
     #[test]
     fn shipped_lut_pack_loads_roundtrips_and_applies() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/luts");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/catalog/luts");
         let mut count = 0;
         let mut fingerprints = std::collections::BTreeSet::new();
         let mut entries: Vec<_> = std::fs::read_dir(&dir)
-            .expect("assets/luts must exist")
+            .expect("assets/catalog/luts must exist")
             .filter_map(|e| e.ok())
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e == "cube"))

@@ -40,8 +40,10 @@ The full, itemized matrix lives in [docs/parity.md](docs/parity.md).
 ```sh
 cargo test --workspace     # core unit tests
 cargo clippy --workspace -- -D warnings
-./target/debug/freecuts demo /tmp/demo.fctsproj && ./target/debug/freecuts info /tmp/demo.fctsproj
+./target/debug/freecuts demo "$TMPDIR/demo.fctsproj" && ./target/debug/freecuts info "$TMPDIR/demo.fctsproj"
 ```
+
+Clean-room assets (LUTs, transitions, fonts, VFX, SFX, templates) live in [assets/catalog/README.md](assets/catalog/README.md) with a lazy-preview manifest (`scripts/build-asset-manifest.py`).
 
 See [docs/development.md](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
