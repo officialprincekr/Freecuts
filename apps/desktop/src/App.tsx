@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { ExportDialog } from "./ExportDialog";
 
@@ -106,6 +107,7 @@ export function App() {
         </section>
       )}
       <CatalogPanel />
+      <AiPanel />
       {showExport && (
         <ExportDialog
           projectName={project?.name ?? "freecuts-project"}

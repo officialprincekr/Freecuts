@@ -4,6 +4,13 @@
 //! this crate only exposes IPC commands and the window.
 
 use freecuts_core::Project;
+use freecuts_core::audio::VoiceEffect;
+use freecuts_core::color::ColorFilter;
+use freecuts_core::text::{
+    CaptionCue, TextAnimation, TextStylePreset, export_ass, export_srt, export_vtt,
+    import_srt_or_vtt,
+};
+use freecuts_core::time::{Fps, Frame};
 
 /// Loads a `.fctsproj` and returns it as JSON for the frontend.
 #[tauri::command]
@@ -21,10 +28,101 @@ fn save_project(path: String, project_json: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+fn fps_of(num: i64, den: i64) -> Fps {
+    Fps::new(num.max(1), den.max(1))
+}
+
+/// Parses SRT/VTT text into caption cues JSON at the given frame rate.
+#[tauri::command]
+fn caption_import(text: String, fps_num: i64, fps_den: i64) -> Result<String, String> {
+    let cues = import_srt_or_vtt(&text, fps_of(fps_num, fps_den)).map_err(|e| e.to_string())?;
+    serde_json::to_string(&cues).map_err(|e| e.to_string())
+}
+
+/// Renders caption cues JSON back to srt, vtt or ass.
+#[tauri::command]
+fn caption_export(
+    cues_json: String,
+    format: String,
+    fps_num: i64,
+    fps_den: i64,
+) -> Result<String, String> {
+    let cues: Vec<CaptionCue> = serde_json::from_str(&cues_json).map_err(|e| e.to_string())?;
+    let fps = fps_of(fps_num, fps_den);
+    match format.as_str() {
+        "srt" => Ok(export_srt(&cues, fps)),
+        "vtt" => Ok(export_vtt(&cues, fps)),
+        "ass" => Ok(export_ass(&cues, fps)),
+        other => Err(format!("unknown caption format '{other}'")),
+    }
+}
+
+/// Names of every built-in AI catalog entry, grouped by category.
+#[tauri::command]
+fn ai_catalog() -> String {
+    serde_json::json!({
+        "color_filters": ColorFilter::ALL.iter().map(|f| f.name()).collect::<Vec<_>>(),
+        "text_animations": TextAnimation::ALL.iter().map(|a| a.name()).collect::<Vec<_>>(),
+        "text_styles": TextStylePreset::ALL.iter().map(|s| s.name()).collect::<Vec<_>>(),
+        "voice_effects": VoiceEffect::ALL.iter().map(|e| e.name()).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+/// Samples a text animation at one local frame.
+#[tauri::command]
+fn sample_text_animation(
+    name: String,
+    frame: i64,
+    duration: i64,
+    char_count: usize,
+) -> Result<String, String> {
+    let anim = TextAnimation::ALL
+        .into_iter()
+        .find(|a| a.name() == name)
+        .ok_or_else(|| format!("unknown animation '{name}'"))?;
+    let state = anim.sample(Frame(frame), Frame(duration), char_count);
+    Ok(serde_json::json!({
+        "opacity": state.opacity,
+        "scale": state.scale,
+        "offset": state.offset,
+        "visible_chars": state.visible_chars,
+        "rotation_deg": state.rotation_deg,
+    })
+    .to_string())
+}
+
+/// Loads runtime preset packs (LUTs + color looks) from a directory.
+#[tauri::command]
+fn load_preset_packs(dir: String) -> Result<String, String> {
+    let packs = freecuts_core::PresetPack::load_dir(std::path::Path::new(&dir))
+        .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!(
+        packs
+            .iter()
+            .map(|p| serde_json::json!({
+                "name": p.name,
+                "version": p.version,
+                "filters": p.filters.iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
+                "luts": p.luts.iter().map(|(n, l)| serde_json::json!({"name": n, "size": l.size})).collect::<Vec<_>>(),
+            }))
+            .collect::<Vec<_>>()
+    )
+    .to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_project, save_project])
+        .invoke_handler(tauri::generate_handler![
+            open_project,
+            save_project,
+            caption_import,
+            caption_export,
+            ai_catalog,
+            sample_text_animation,
+            load_preset_packs
+        ])
         .run(tauri::generate_context!())
         .expect("error while running FreeCuts");
 }
