@@ -961,3 +961,30 @@ input[type="radio"] {
   color: var(--accent);
   border-color: var(--accent);
 }
+
+/* ---------- timeline gestures ---------- */
+
+.tl-clip {
+  touch-action: none;
+}
+
+.tl-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  background: var(--accent);
+  opacity: 0.85;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.tl-handle-left {
+  left: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.tl-handle-right {
+  right: 0;
+  border-radius: 0 4px 4px 0;
+}

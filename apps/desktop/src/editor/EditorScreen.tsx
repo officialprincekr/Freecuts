@@ -18,6 +18,7 @@ import {
   setOpacity,
   keyframeCount,
   setAudioStrip,
+  setClipTiming,
   setColorFilter,
   setComposite,
   setRichText,
@@ -154,6 +155,9 @@ export function EditorScreen({
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
       }
+    } else if (which === "select") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
+      if (track) setSelection({ trackId: track.id, clipId: track.clips[0].id });
     } else if (which === "filters") {
       const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
       if (track) {
@@ -291,6 +295,65 @@ export function EditorScreen({
     if (scrollRef.current) scrollRef.current.scrollLeft = clamped * PX_PER_FRAME;
   };
 
+  type DragMode = "move" | "left" | "right";
+  const dragRef = useRef<{
+    trackId: number;
+    clipId: number;
+    startX: number;
+    start: number;
+    duration: number;
+    sourceIn: number;
+    mode: DragMode;
+  } | null>(null);
+  const [drag, setDrag] = useState<{
+    clipId: number;
+    start: number;
+    duration: number;
+    sourceIn: number;
+  } | null>(null);
+
+  const startDrag = (e: React.PointerEvent, trackId: number, clip: Clip, mode: DragMode) => {
+    e.stopPropagation();
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragRef.current = {
+      trackId,
+      clipId: clip.id,
+      startX: e.clientX,
+      start: clip.start,
+      duration: clip.duration,
+      sourceIn: clip.source_in,
+      mode,
+    };
+    setSelection({ trackId, clipId: clip.id });
+  };
+
+  const moveDrag = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const delta = Math.round((e.clientX - d.startX) / PX_PER_FRAME);
+    if (d.mode === "move") {
+      setDrag({ clipId: d.clipId, start: Math.max(0, d.start + delta), duration: d.duration, sourceIn: d.sourceIn });
+    } else if (d.mode === "left") {
+      const left = Math.max(-d.sourceIn, Math.min(d.duration - 1, delta));
+      setDrag({ clipId: d.clipId, start: d.start + left, duration: d.duration - left, sourceIn: d.sourceIn + left });
+    } else {
+      setDrag({ clipId: d.clipId, start: d.start, duration: Math.max(1, d.duration + delta), sourceIn: d.sourceIn });
+    }
+  };
+
+  const endDrag = () => {
+    const d = dragRef.current;
+    const preview = drag;
+    dragRef.current = null;
+    setDrag(null);
+    if (!d || !preview) return;
+    if (preview.start === d.start && preview.duration === d.duration) return;
+    apply((p) =>
+      setClipTiming(p, d.trackId, d.clipId, preview.start, preview.duration, preview.sourceIn),
+    );
+  };
+
   const fullscreen = () => {
     const el = document.documentElement;
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -420,12 +483,17 @@ export function EditorScreen({
                   <div className="tl-strip">
                     {track.clips.map((clip) => {
                     const active = selection?.trackId === track.id && selection.clipId === clip.id;
+                    const shown = drag && drag.clipId === clip.id ? drag : clip;
                     return (
                       <button
                         key={clip.id}
                         className={`tl-clip${active ? " tl-clip-active" : ""} tl-clip-${track.kind.toLowerCase()}`}
-                        style={{ left: clip.start * PX_PER_FRAME, width: Math.max(14, clip.duration * PX_PER_FRAME) }}
+                        style={{ left: shown.start * PX_PER_FRAME, width: Math.max(14, shown.duration * PX_PER_FRAME) }}
                         title={`${clip.name} [${clip.start}, ${clip.start + clip.duration})`}
+                        onPointerDown={(e) => startDrag(e, track.id, clip, "move")}
+                        onPointerMove={moveDrag}
+                        onPointerUp={endDrag}
+                        onPointerCancel={endDrag}
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelection({ trackId: track.id, clipId: clip.id });

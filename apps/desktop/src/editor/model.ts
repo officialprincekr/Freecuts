@@ -256,6 +256,25 @@ export type AnimationPreset = "fadeIn" | "fadeOut" | "popIn" | "slowZoom";
 
 export type SpeedCurvePreset = "Montage" | "Hero" | "Bullet" | "JumpCut";
 
+/** Directly sets a clip's timing (drag-move and trim gestures). */
+export function setClipTiming(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  start: number,
+  duration: number,
+  sourceIn: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const clip = found[1];
+  clip.start = Math.max(0, Math.round(start));
+  clip.duration = Math.max(1, Math.round(duration));
+  clip.source_in = Math.max(0, Math.round(sourceIn));
+  return next;
+}
+
 /** Sets or clears the clip's one-tap color filter with an intensity. */
 export function setColorFilter(
   project: Project,
