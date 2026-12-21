@@ -111,6 +111,18 @@ export function App() {
     }
   };
 
+  // Dev preview: /?only=ai renders a single panel for visual checks.
+  const only = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("only") : null;
+  if (only && !project) {
+    return (
+      <main className="shell shell-phone">
+        {only === "catalog" && <CatalogPanel />}
+        {only === "ai" && <AiPanel />}
+        {only === "settings" && <SettingsPanel />}
+      </main>
+    );
+  }
+
   if (project) {
     const screen = (
       <>

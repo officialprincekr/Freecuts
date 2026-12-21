@@ -151,22 +151,26 @@ export function AiPanel() {
 
       <h3 className="section-title">Catalog</h3>
       {Object.entries(catalog).map(([group, names]) => (
-        <p key={group} className="catalog-group">
-          <strong>{group.replaceAll("_", " ")}</strong>:{" "}
-          {group === "text_animations"
-            ? names.map((name) => (
+        <div key={group} style={{ margin: "4px 0" }}>
+          <span className="catalog-group">
+            <strong>{group.replaceAll("_", " ")}</strong>
+            {group !== "text_animations" && `: ${names.join(", ")}`}
+          </span>
+          {group === "text_animations" && (
+            <div className="row" style={{ gap: 4, marginTop: 4 }}>
+              {names.map((name) => (
                 <button
                   key={name}
                   className={`chip${preview?.name === name ? " chip-active" : ""}`}
-                  style={{ margin: "2px 4px 2px 0" }}
                   aria-pressed={preview?.name === name}
                   onClick={() => void startPreview(name)}
                 >
                   {name}
                 </button>
-              ))
-            : names.join(", ")}
-        </p>
+              ))}
+            </div>
+          )}
+        </div>
       ))}
 
       {preview && (
