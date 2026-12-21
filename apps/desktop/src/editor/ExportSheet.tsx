@@ -34,6 +34,7 @@ export function ExportSheet({
   const [aspect, setAspect] = useState("16:9");
   const [smartHdr, setSmartHdr] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [savedPath, setSavedPath] = useState<string | null>(null);
 
   const height = RESOLUTIONS[resolution];
   const ratio = ASPECTS.find((a) => a.id === aspect)?.ratio ?? 16 / 9;
@@ -68,6 +69,7 @@ export function ExportSheet({
         `${project.name}.export-job.json`,
         JSON.stringify(job, null, 2),
       );
+      setSavedPath(path);
       setMsg(`Export job saved: ${path}`);
     } catch (e) {
       setMsg(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -156,6 +158,19 @@ export function ExportSheet({
         </p>
 
         {msg && <p className="hint" style={{ color: "var(--ok-text)" }}>{msg}</p>}
+        {savedPath && (
+          <div className="row" style={{ justifyContent: "center", marginBottom: 8 }}>
+            <button
+              className="btn"
+              onClick={() => {
+                void navigator.clipboard?.writeText(savedPath);
+                setMsg("Path copied to clipboard");
+              }}
+            >
+              Copy path
+            </button>
+          </div>
+        )}
 
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button className="btn" onClick={onClose}>

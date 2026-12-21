@@ -3,7 +3,7 @@
 // and accent text is picked for contrast so controls always stand out.
 
 export type ThemeMode = "light" | "dark" | "amoled";
-export type Palette = "violet" | "ocean" | "ember" | "emerald" | "sunset";
+export type Palette = "violet" | "ocean" | "ember" | "emerald" | "sunset" | "clay" | "sky" | "sage";
 
 export interface PaletteDef {
   id: Palette;
@@ -20,6 +20,9 @@ export const PALETTES: PaletteDef[] = [
   { id: "ember", name: "Ember", dark: "#fb923c", light: "#ea580c" },
   { id: "emerald", name: "Emerald", dark: "#34d399", light: "#059669" },
   { id: "sunset", name: "Sunset", dark: "#f472b6", light: "#db2777" },
+  { id: "clay", name: "Clay", dark: "#d97757", light: "#b4552f" },
+  { id: "sky", name: "Sky", dark: "#6a9bcc", light: "#3a6ea5" },
+  { id: "sage", name: "Sage", dark: "#8fa36b", light: "#5f7340" },
 ];
 
 export const THEME_MODES: { id: ThemeMode; name: string; hint: string }[] = [
@@ -62,12 +65,12 @@ export function themeVars(mode: ThemeMode, palette: Palette): Record<string, str
   const surfaces =
     mode === "light"
       ? {
-          "--bg": "#f5f5f7",
-          "--surface": "#ffffff",
-          "--surface-2": "#e8e8ee",
-          "--border": "#c9c9d2",
-          "--text": "#15151a",
-          "--muted": "#55555f",
+          "--bg": "#f7f6f2",
+          "--surface": "#fffefb",
+          "--surface-2": "#ecebe4",
+          "--border": "#d6d3c9",
+          "--text": "#1a1917",
+          "--muted": "#5b5850",
           "--danger-bg": "#fee2e2",
           "--danger-text": "#991b1b",
           "--ok-text": "#047857",
@@ -86,12 +89,12 @@ export function themeVars(mode: ThemeMode, palette: Palette): Record<string, str
             "--ok-text": "#6ee7b7",
           }
         : {
-            "--bg": "#09090b",
-            "--surface": "#18181b",
-            "--surface-2": "#27272a",
-            "--border": "#3f3f46",
-            "--text": "#e4e4e7",
-            "--muted": "#a1a1aa",
+            "--bg": "#101010",
+            "--surface": "#1a1918",
+            "--surface-2": "#262523",
+            "--border": "#3a3835",
+            "--text": "#e8e6e1",
+            "--muted": "#a5a29a",
             "--danger-bg": "#450a0a",
             "--danger-text": "#fca5a5",
             "--ok-text": "#67e8f9",
