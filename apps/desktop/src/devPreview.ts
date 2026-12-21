@@ -77,6 +77,12 @@ export function installDevPreviewMock(): void {
     caption_import: () => JSON.stringify([]),
     caption_export: () => "WEBVTT\n\n",
     load_preset_packs: () => JSON.stringify([]),
+    list_media: () =>
+      JSON.stringify([
+        { path: "/data/app/media/beach.mp4", name: "beach.mp4", size: 4200000 },
+        { path: "/data/app/media/voice.wav", name: "voice.wav", size: 880000 },
+        { path: "/data/app/media/logo.png", name: "logo.png", size: 24000 },
+      ]),
     list_projects: () =>
       JSON.stringify([
         { path: "/data/app/projects/summer-reel.fctsproj", name: "summer-reel", modified: 1766280000 },

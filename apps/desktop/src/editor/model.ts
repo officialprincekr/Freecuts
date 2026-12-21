@@ -249,6 +249,21 @@ export function addMediaClip(
   return next;
 }
 
+/** Adds several media items in order, each right after the previous one. */
+export function addMediaClips(
+  project: Project,
+  items: { kind: "audio" | "image" | "video"; name: string; path: string }[],
+  at: number,
+): Project {
+  let next = project;
+  let cursor = at;
+  for (const item of items) {
+    next = addMediaClip(next, item.kind, item.name, item.path, cursor);
+    cursor += 90;
+  }
+  return next;
+}
+
 /** Appends a text clip at the playhead. */
 export function addTextClip(project: Project, at: number, content: string): Project {
   let next = addTrack(project, "Text");

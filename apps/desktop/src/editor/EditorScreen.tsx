@@ -6,7 +6,7 @@ import { ExportSheet } from "./ExportSheet";
 import {
   EditHistory,
   addKeyframe,
-  addMediaClip,
+  addMediaClips,
   addTextClip,
   addTrack,
   deleteClip,
@@ -49,9 +49,13 @@ export function EditorScreen({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [showExport, setShowExport] = useState(
-    import.meta.env.DEV && new URLSearchParams(window.location.search).get("sheet") === "export",
-  );
+  const initialSheet = import.meta.env.DEV
+    ? new URLSearchParams(window.location.search).get("sheet")
+    : null;
+  const [showExport, setShowExport] = useState(initialSheet === "export");
+  const [mediaOpen, setMediaOpen] = useState(initialSheet === "media");
+  const [mediaItems, setMediaItems] = useState<{ path: string; name: string; size: number }[]>([]);
+  const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
   const [toolPanel, setToolPanel] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
   const [textDraft, setTextDraft] = useState("Title");
@@ -82,6 +86,20 @@ export function EditorScreen({
       scrollRef.current.scrollLeft = playhead * PX_PER_FRAME;
     }
   }, [playhead, playing]);
+
+  const refreshMedia = async () => {
+    try {
+      const json = await invoke<string>("list_media");
+      const parsed: unknown = JSON.parse(json);
+      setMediaItems(Array.isArray(parsed) ? (parsed as { path: string; name: string; size: number }[]) : []);
+    } catch {
+      setMediaItems([]);
+    }
+  };
+
+  useEffect(() => {
+    if (mediaOpen) void refreshMedia();
+  }, [mediaOpen]);
 
   useEffect(() => {
     invoke<string>("ai_catalog")
@@ -359,23 +377,7 @@ export function EditorScreen({
             <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
               <Icon name="text" /> Text
             </button>
-            <button
-              className="tool"
-              onClick={() =>
-                void pickFile("video/*,audio/*,image/*").then((picked) => {
-                  if (!picked) return;
-                  onChange(
-                    addMediaClip(
-                      project,
-                      mediaKind(picked.name),
-                      picked.name,
-                      picked.path,
-                      playhead,
-                    ),
-                  );
-                })
-              }
-            >
+            <button className="tool" onClick={() => setMediaOpen(true)}>
               <Icon name="plus" /> Media
             </button>
             <button className="tool" onClick={() => onChange(addTrack(project, "Audio"))}>
@@ -419,6 +421,82 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {mediaOpen && (
+        <div className="sheet-backdrop" onClick={() => setMediaOpen(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+              <strong>Media</strong>
+              <button
+                className="btn"
+                onClick={() => {
+                  void pickFile("video/*,audio/*,image/*").then((picked) => {
+                    if (picked) void refreshMedia();
+                  });
+                }}
+              >
+                Import from device
+              </button>
+            </div>
+            {mediaItems.length === 0 ? (
+              <p className="hint">No media imported yet - use Import from device.</p>
+            ) : (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
+                  gap: 8,
+                  maxHeight: 240,
+                  overflowY: "auto",
+                }}
+              >
+                {mediaItems.map((item) => {
+                  const kind = mediaKind(item.name);
+                  const picked = mediaPicked.has(item.path);
+                  return (
+                    <button
+                      key={item.path}
+                      className={`chip${picked ? " chip-active" : ""}`}
+                      style={{ justifyContent: "flex-start", minHeight: 40, maxWidth: "100%" }}
+                      aria-pressed={picked}
+                      onClick={() =>
+                        setMediaPicked((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(item.path)) next.delete(item.path);
+                          else next.add(item.path);
+                          return next;
+                        })
+                      }
+                    >
+                      <Icon name={kind === "audio" ? "audio" : kind === "image" ? "eye" : "overlay"} />
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
+              <button className="btn" onClick={() => setMediaOpen(false)}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-accent"
+                disabled={mediaPicked.size === 0}
+                onClick={() => {
+                  const items = mediaItems
+                    .filter((m) => mediaPicked.has(m.path))
+                    .map((m) => ({ kind: mediaKind(m.name), name: m.name, path: m.path }));
+                  onChange(addMediaClips(project, items, playhead));
+                  setMediaPicked(new Set());
+                  setMediaOpen(false);
+                }}
+              >
+                Add ({mediaPicked.size})
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

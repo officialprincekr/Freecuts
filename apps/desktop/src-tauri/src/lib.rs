@@ -77,6 +77,27 @@ fn export_file(app: tauri::AppHandle, name: String, data_base64: String) -> Resu
     Ok(path.display().to_string())
 }
 
+/// Lists media imported into app storage.
+#[tauri::command]
+fn list_media(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("media");
+    let mut rows = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                rows.push(serde_json::json!({
+                    "path": path.display().to_string(),
+                    "name": path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                    "size": entry.metadata().map(|m| m.len()).unwrap_or(0),
+                }));
+            }
+        }
+    }
+    rows.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(serde_json::json!(rows).to_string())
+}
+
 /// Lists saved projects in app storage, newest first.
 #[tauri::command]
 fn list_projects(app: tauri::AppHandle) -> Result<String, String> {
@@ -232,7 +253,8 @@ pub fn run() {
             default_project_path,
             export_file,
             list_projects,
-            find_filler_cuts
+            find_filler_cuts,
+            list_media
         ])
         .run(tauri::generate_context!())
         .expect("error while running FreeCuts");
