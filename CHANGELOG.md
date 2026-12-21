@@ -4,6 +4,15 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [Semantic Versioning](https://semver.org/). Releases are cut by release-please
 from Conventional Commits.
 
+## [0.4.0](https://github.com/officialprincekr/Freecuts/compare/v0.3.0...v0.4.0) (2026-12-21)
+
+
+### Features
+
+* **catalog:** add 9 OFL-1.1 fonts and 12 CC0 SFX (174 assets, v1.1 manifest) ([88154c7](https://github.com/officialprincekr/Freecuts/commit/88154c792b7aa9301f826ac3a8fc35cf3d37b4c1))
+* **core:** runtime preset packs for LUTs and color looks ([23cdfdc](https://github.com/officialprincekr/Freecuts/commit/23cdfdcac4ced3e3ff384438f9f1e5c427ddd7a9))
+* on-demand asset packs from a remote catalog ([3efff9e](https://github.com/officialprincekr/Freecuts/commit/3efff9e0a3f8fbe36750a8b25c86de035983258e))
+
 ## [0.3.0](https://github.com/officialprincekr/Freecuts/compare/v0.2.0...v0.3.0) (2026-12-21)
 
 
