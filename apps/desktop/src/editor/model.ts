@@ -36,6 +36,7 @@ export interface Project {
   schema_version: number;
   name: string;
   timeline: Timeline;
+  aspect?: [number, number] | null;
   [key: string]: unknown;
 }
 
@@ -255,6 +256,14 @@ export function addMediaClip(
 export type AnimationPreset = "fadeIn" | "fadeOut" | "popIn" | "slowZoom";
 
 export type SpeedCurvePreset = "Montage" | "Hero" | "Bullet" | "JumpCut";
+
+/** Sets or clears the canvas size (width, height). */
+export function setCanvasAspect(
+  project: Project,
+  aspect: [number, number] | null,
+): Project {
+  return { ...project, aspect };
+}
 
 /** Directly sets a clip's timing (drag-move and trim gestures). */
 export function setClipTiming(

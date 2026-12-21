@@ -18,6 +18,7 @@ import {
   setOpacity,
   keyframeCount,
   setAudioStrip,
+  setCanvasAspect,
   setClipTiming,
   setColorFilter,
   setComposite,
@@ -84,6 +85,7 @@ export function EditorScreen({
   const [animateSheet, setAnimateSheet] = useState(false);
   const [speedSheet, setSpeedSheet] = useState(false);
   const [filtersSheet, setFiltersSheet] = useState(false);
+  const [aspectSheet, setAspectSheet] = useState(false);
   const [stickers, setStickers] = useState<{ file: string; asset_url: string }[]>([]);
   const [captionsText, setCaptionsText] = useState(
     "1\n00:00:01,000 --> 00:00:02,500\nHello world\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\n",
@@ -155,6 +157,8 @@ export function EditorScreen({
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
       }
+    } else if (which === "aspect") {
+      setAspectSheet(true);
     } else if (which === "select") {
       const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
       if (track) setSelection({ trackId: track.id, clipId: track.clips[0].id });
@@ -378,7 +382,14 @@ export function EditorScreen({
 
       {/* ---- preview canvas ---- */}
       <div className="preview">
-        <div className="preview-frame">
+        <div
+          className="preview-frame"
+          style={
+            project.aspect
+              ? { aspectRatio: `${project.aspect[0]} / ${project.aspect[1]}` }
+              : undefined
+          }
+        >
           {mediaSrc && mediaKind(mediaPath ?? "") === "image" ? (
             <img
               src={mediaSrc}
@@ -668,6 +679,9 @@ export function EditorScreen({
             <button className="tool" onClick={() => onChange(addTrack(project, "Video"))}>
               <Icon name="overlay" /> Overlay
             </button>
+            <button className="tool" onClick={() => setAspectSheet(true)}>
+              <Icon name="expand" /> Aspect
+            </button>
             <button className="tool" onClick={() => setToolPanel(toolPanel === "effects" ? null : "effects")}>
               <Icon name="effects" /> Effects
             </button>
@@ -709,6 +723,49 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {aspectSheet && (
+        <div className="sheet-backdrop" onClick={() => setAspectSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Aspect ratio</strong>
+            <div className="row" style={{ gap: 6, margin: "10px 0" }}>
+              {(
+                [
+                  ["9:16", [1080, 1920]],
+                  ["16:9", [1920, 1080]],
+                  ["1:1", [1080, 1080]],
+                  ["4:3", [1440, 1080]],
+                  ["4:5", [1080, 1350]],
+                  ["2.35:1", [2048, 872]],
+                ] as [string, [number, number]][]
+              ).map(([label, size]) => {
+                const active = project.aspect?.[0] === size[0] && project.aspect?.[1] === size[1];
+                return (
+                  <button
+                    key={label}
+                    className={`chip${active ? " chip-active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => onChange(setCanvasAspect(project, size))}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+              <button className="chip" onClick={() => onChange(setCanvasAspect(project, null))}>
+                Fit
+              </button>
+            </div>
+            <p className="hint">
+              {project.aspect ? `${project.aspect[0]}×${project.aspect[1]} canvas` : "Follows the source"}
+            </p>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn btn-accent" onClick={() => setAspectSheet(false)}>
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
