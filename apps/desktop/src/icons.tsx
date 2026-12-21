@@ -25,6 +25,8 @@ const PATHS: Record<string, string> = {
   speed: "M12 3a9 9 0 1 0 9 9M12 12l6-5",
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   plus: "M12 5v14M5 12h14",
+  mute: "M11 5 6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6",
+  lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
 };
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {

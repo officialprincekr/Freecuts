@@ -590,7 +590,7 @@ body {
   top: 0;
   bottom: 0;
   /* Center of the scroll area, right of the 56px label rail. */
-  left: calc(56px + (100% - 56px) / 2);
+  left: calc(96px + (100% - 96px) / 2);
   width: 2px;
   background: var(--accent);
   pointer-events: none;
@@ -913,4 +913,51 @@ input[type="radio"] {
 
 .nav-item-active {
   color: var(--accent);
+}
+
+/* ---------- track rail controls ---------- */
+
+.timeline-rail {
+  flex-basis: 96px !important;
+  flex-grow: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+.tl-rail-row {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+
+.tl-rail-row .tl-label {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+}
+
+.tl-track-controls {
+  display: flex;
+  gap: 2px;
+}
+
+.tl-mini {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.tl-mini-on {
+  color: var(--accent);
+  border-color: var(--accent);
 }

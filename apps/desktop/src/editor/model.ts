@@ -22,6 +22,8 @@ export interface Track {
   kind: string;
   name: string;
   locked: boolean;
+  muted?: boolean;
+  hidden?: boolean;
   clips: Clip[];
 }
 
@@ -253,6 +255,19 @@ export function addMediaClip(
 export type AnimationPreset = "fadeIn" | "fadeOut" | "popIn" | "slowZoom";
 
 export type SpeedCurvePreset = "Montage" | "Hero" | "Bullet" | "JumpCut";
+
+/** Flips a track flag (mute / lock / hide). */
+export function toggleTrackFlag(
+  project: Project,
+  trackId: number,
+  flag: "muted" | "locked" | "hidden",
+): Project | null {
+  const next = clone(project);
+  const track = next.timeline.tracks.find((t) => t.id === trackId);
+  if (!track) return null;
+  track[flag] = !(track[flag] ?? false);
+  return next;
+}
 
 /** Writes a speed-ramp curve preset into the clip. */
 export function setSpeedRamp(

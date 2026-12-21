@@ -22,6 +22,7 @@ import {
   setRichText,
   setSpeed,
   setSpeedRamp,
+  toggleTrackFlag,
   setTransition,
   splitClip,
   trimClip,
@@ -361,9 +362,31 @@ export function EditorScreen({
           <div className="timeline-rail" aria-hidden="true">
             <span className="tl-ruler-spacer" />
             {project.timeline.tracks.map((track) => (
-              <span key={track.id} className="tl-label">
-                {track.name} <em>{track.kind}</em>
-              </span>
+              <div key={track.id} className="tl-rail-row">
+                <span className="tl-label" title={track.kind}>
+                  {track.name}
+                </span>
+                <div className="tl-track-controls">
+                  <button
+                    type="button"
+                    className={`tl-mini${track.muted ? " tl-mini-on" : ""}`}
+                    aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
+                    aria-pressed={track.muted ?? false}
+                    onClick={() => onChange(toggleTrackFlag(project, track.id, "muted") ?? project)}
+                  >
+                    <Icon name="mute" size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`tl-mini${track.locked ? " tl-mini-on" : ""}`}
+                    aria-label={track.locked ? `Unlock ${track.name}` : `Lock ${track.name}`}
+                    aria-pressed={track.locked}
+                    onClick={() => onChange(toggleTrackFlag(project, track.id, "locked") ?? project)}
+                  >
+                    <Icon name="lock" size={12} />
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
           <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll}>
