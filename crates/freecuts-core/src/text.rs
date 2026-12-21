@@ -155,6 +155,12 @@ pub enum TextAnimation {
     Pop,
     Typewriter,
     Bounce,
+    ZoomIn,
+    RotateIn,
+    Shake,
+    Pulse,
+    Wave,
+    Glitch,
 }
 
 /// What an animation does at one local frame.
@@ -168,16 +174,23 @@ pub struct TextAnimationState {
     pub offset: [f32; 2],
     /// Characters visible from the left (typewriter); `None` means all.
     pub visible_chars: Option<usize>,
+    /// Rotation in degrees around the element anchor.
+    pub rotation_deg: f32,
 }
 
 impl TextAnimationState {
-    const REST: TextAnimationState =
-        TextAnimationState { opacity: 1.0, scale: 1.0, offset: [0.0, 0.0], visible_chars: None };
+    const REST: TextAnimationState = TextAnimationState {
+        opacity: 1.0,
+        scale: 1.0,
+        offset: [0.0, 0.0],
+        visible_chars: None,
+        rotation_deg: 0.0,
+    };
 }
 
 impl TextAnimation {
     /// Preset catalog, in menu order.
-    pub const ALL: [TextAnimation; 7] = [
+    pub const ALL: [TextAnimation; 13] = [
         TextAnimation::None,
         TextAnimation::FadeIn,
         TextAnimation::SlideUp,
@@ -185,6 +198,12 @@ impl TextAnimation {
         TextAnimation::Pop,
         TextAnimation::Typewriter,
         TextAnimation::Bounce,
+        TextAnimation::ZoomIn,
+        TextAnimation::RotateIn,
+        TextAnimation::Shake,
+        TextAnimation::Pulse,
+        TextAnimation::Wave,
+        TextAnimation::Glitch,
     ];
 
     pub fn name(self) -> &'static str {
@@ -196,6 +215,12 @@ impl TextAnimation {
             TextAnimation::Pop => "Pop",
             TextAnimation::Typewriter => "Typewriter",
             TextAnimation::Bounce => "Bounce",
+            TextAnimation::ZoomIn => "Zoom In",
+            TextAnimation::RotateIn => "Rotate In",
+            TextAnimation::Shake => "Shake",
+            TextAnimation::Pulse => "Pulse",
+            TextAnimation::Wave => "Wave",
+            TextAnimation::Glitch => "Glitch",
         }
     }
 
@@ -244,6 +269,46 @@ impl TextAnimation {
                 opacity: (t * 3.0).min(1.0),
                 ..TextAnimationState::REST
             },
+            TextAnimation::ZoomIn => TextAnimationState {
+                scale: 0.2 + 0.8 * eased,
+                opacity: eased,
+                ..TextAnimationState::REST
+            },
+            TextAnimation::RotateIn => TextAnimationState {
+                rotation_deg: (1.0 - eased) * -90.0,
+                scale: 0.6 + 0.4 * eased,
+                opacity: eased,
+                ..TextAnimationState::REST
+            },
+            // Decaying deterministic jitter - no randomness needed.
+            TextAnimation::Shake => {
+                let decay = 1.0 - t;
+                TextAnimationState {
+                    offset: [
+                        (local_frame.0 as f32 * 2.1).sin() * 6.0 * decay,
+                        (local_frame.0 as f32 * 3.7).cos() * 4.0 * decay,
+                    ],
+                    ..TextAnimationState::REST
+                }
+            }
+            // Loop animations keep breathing for the whole element duration.
+            TextAnimation::Pulse => TextAnimationState {
+                scale: 1.0 + 0.08 * (t * std::f32::consts::PI * 6.0).sin(),
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Wave => TextAnimationState {
+                offset: [0.0, (t * std::f32::consts::PI * 4.0).sin() * 6.0],
+                ..TextAnimationState::REST
+            },
+            TextAnimation::Glitch => {
+                let step = local_frame.0.max(0) as u64;
+                let jitter = ((step.wrapping_mul(7919) % 13) as f32 - 6.0) * (1.0 - t);
+                TextAnimationState {
+                    offset: [jitter, 0.0],
+                    opacity: 1.0 - 0.25 * ((step.wrapping_mul(31) % 3) as f32) * (1.0 - t),
+                    ..TextAnimationState::REST
+                }
+            }
         }
     }
 }
@@ -621,6 +686,7 @@ mod tests {
             assert_eq!(s, anim.sample(mid, end, 8));
             assert!(s.opacity.is_finite() && s.scale.is_finite());
             assert!(s.offset[0].is_finite() && s.offset[1].is_finite());
+            assert!(s.rotation_deg.is_finite());
         }
         // Zero-length elements are treated as finished.
         assert_eq!(TextAnimation::FadeIn.sample(start, Frame(0), 5).opacity, 1.0);

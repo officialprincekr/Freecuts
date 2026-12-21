@@ -112,17 +112,33 @@ pub enum ColorFilter {
     Cool,
     Fade,
     Punch,
+    Cinematic,
+    Dreamy,
+    Retro,
+    Neon,
+    Mono,
+    Summer,
+    Cyberpunk,
+    Portrait,
 }
 
 impl ColorFilter {
     /// Preset catalog, in menu order.
-    pub const ALL: [ColorFilter; 6] = [
+    pub const ALL: [ColorFilter; 14] = [
         ColorFilter::Vintage,
         ColorFilter::Noir,
         ColorFilter::Warm,
         ColorFilter::Cool,
         ColorFilter::Fade,
         ColorFilter::Punch,
+        ColorFilter::Cinematic,
+        ColorFilter::Dreamy,
+        ColorFilter::Retro,
+        ColorFilter::Neon,
+        ColorFilter::Mono,
+        ColorFilter::Summer,
+        ColorFilter::Cyberpunk,
+        ColorFilter::Portrait,
     ];
 
     pub fn name(self) -> &'static str {
@@ -133,6 +149,14 @@ impl ColorFilter {
             ColorFilter::Cool => "Cool",
             ColorFilter::Fade => "Fade",
             ColorFilter::Punch => "Punch",
+            ColorFilter::Cinematic => "Cinematic",
+            ColorFilter::Dreamy => "Dreamy",
+            ColorFilter::Retro => "Retro",
+            ColorFilter::Neon => "Neon",
+            ColorFilter::Mono => "Mono",
+            ColorFilter::Summer => "Summer",
+            ColorFilter::Cyberpunk => "Cyberpunk",
+            ColorFilter::Portrait => "Portrait",
         }
     }
 
@@ -171,6 +195,55 @@ impl ColorFilter {
                     (luma + (r - luma) * 1.45, luma + (g - luma) * 1.45, luma + (b - luma) * 1.45);
                 ((c.0 - 0.5) * 1.08 + 0.5, (c.1 - 0.5) * 1.08 + 0.5, (c.2 - 0.5) * 1.08 + 0.5)
             }
+            // Teal shadows, orange highlights.
+            ColorFilter::Cinematic => {
+                let shadow = 1.0 - luma;
+                (r + 0.10 * shadow + 0.05 * luma, g + 0.02 * luma, b + 0.12 * shadow - 0.05 * luma)
+            }
+            // Soft haze: lifted blacks and a slight desaturation.
+            ColorFilter::Dreamy => {
+                let soft =
+                    (luma + (r - luma) * 0.85, luma + (g - luma) * 0.85, luma + (b - luma) * 0.85);
+                (soft.0 * 0.88 + 0.12, soft.1 * 0.88 + 0.12, soft.2 * 0.90 + 0.14)
+            }
+            // Faded warm film with a green cast.
+            ColorFilter::Retro => (
+                0.5 + (r - 0.5) * 0.8 + 0.08,
+                0.5 + (g - 0.5) * 0.82 + 0.10,
+                0.5 + (b - 0.5) * 0.7 + 0.02,
+            ),
+            // Electric saturation with a magenta kick.
+            ColorFilter::Neon => {
+                let c = (
+                    luma + (r - luma) * 1.6 + 0.04,
+                    luma + (g - luma) * 1.2,
+                    luma + (b - luma) * 1.7 + 0.06,
+                );
+                (c.0, c.1, c.2)
+            }
+            // Hard monochrome.
+            ColorFilter::Mono => {
+                let v = (luma - 0.5) * 1.5 + 0.5;
+                (v, v, v)
+            }
+            // Bright, sunny warmth.
+            ColorFilter::Summer => (r * 1.12 + 0.05, g * 1.06 + 0.03, b * 0.9),
+            // Magenta shadows, cyan highlights.
+            ColorFilter::Cyberpunk => {
+                let shadow = 1.0 - luma;
+                let c = (
+                    r + 0.18 * shadow - 0.06 * luma,
+                    g - 0.04 * shadow,
+                    b + 0.18 * luma + 0.10 * shadow,
+                );
+                (luma + (c.0 - luma) * 1.3, luma + (c.1 - luma) * 1.3, luma + (c.2 - luma) * 1.3)
+            }
+            // Gentle warm skin tones with soft contrast.
+            ColorFilter::Portrait => (
+                0.5 + (r - 0.5) * 1.05 + 0.03,
+                0.5 + (g - 0.5) * 0.98 + 0.01,
+                0.5 + (b - 0.5) * 0.92,
+            ),
         };
         let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         [to_u8(r), to_u8(g), to_u8(b)]

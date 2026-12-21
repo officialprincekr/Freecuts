@@ -233,6 +233,85 @@ impl AudioChannelStrip {
     }
 }
 
+/// Fun voice treatments applied to a whole buffer in place.
+///
+/// Original preset set; every effect is deterministic and keeps the buffer
+/// length, so it can run on any decoded clip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VoiceEffect {
+    /// Ring modulation - metallic robot voice.
+    Robot,
+    /// Slap-back echo with feedback.
+    Echo,
+    /// Narrow telephone band.
+    Telephone,
+}
+
+impl VoiceEffect {
+    /// Preset catalog, in menu order.
+    pub const ALL: [VoiceEffect; 3] =
+        [VoiceEffect::Robot, VoiceEffect::Echo, VoiceEffect::Telephone];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            VoiceEffect::Robot => "Robot",
+            VoiceEffect::Echo => "Echo",
+            VoiceEffect::Telephone => "Telephone",
+        }
+    }
+
+    /// Applies the effect in place. Samples must be finite and
+    /// `sample_rate_hz` must be positive.
+    pub fn apply(self, samples: &mut [f32], sample_rate_hz: u32) -> Result<(), DomainError> {
+        if sample_rate_hz == 0 {
+            return Err(DomainError::OutOfBounds { msg: "sample_rate_hz must be > 0".into() });
+        }
+        if samples.iter().any(|s| !s.is_finite()) {
+            return Err(DomainError::OutOfBounds { msg: "samples must be finite".into() });
+        }
+        let rate = sample_rate_hz as f32;
+        match self {
+            VoiceEffect::Robot => {
+                // 50 Hz ring modulation, half dry so words stay intelligible.
+                let carrier = 50.0;
+                for (i, s) in samples.iter_mut().enumerate() {
+                    let t = i as f32 / rate;
+                    let m = (std::f32::consts::TAU * carrier * t).sin();
+                    *s = (*s * 0.5 + *s * m * 0.7).clamp(-1.0, 1.0);
+                }
+            }
+            VoiceEffect::Echo => {
+                let delay = (rate * 0.25) as usize;
+                if delay == 0 || delay >= samples.len() {
+                    return Ok(());
+                }
+                let feedback = 0.35;
+                for i in delay..samples.len() {
+                    let echo = samples[i - delay] * feedback;
+                    samples[i] = (samples[i] + echo).clamp(-1.0, 1.0);
+                }
+            }
+            VoiceEffect::Telephone => {
+                // One-pole high-pass (~300 Hz) then low-pass (~3.4 kHz).
+                let dt = 1.0 / rate;
+                let rc_hp = 1.0 / (std::f32::consts::TAU * 300.0);
+                let a_hp = rc_hp / (rc_hp + dt);
+                let rc_lp = 1.0 / (std::f32::consts::TAU * 3400.0);
+                let a_lp = dt / (rc_lp + dt);
+                let (mut prev_in, mut hp, mut lp) = (0.0f32, 0.0f32, 0.0f32);
+                for s in samples.iter_mut() {
+                    let x = *s;
+                    hp = a_hp * (hp + x - prev_in);
+                    prev_in = x;
+                    lp += a_lp * (hp - lp);
+                    *s = (lp * 1.6).clamp(-1.0, 1.0);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Computes downsampled absolute peak envelope for waveform rendering (#76).
 pub fn waveform_peaks(samples: &[f32], bucket_size: usize) -> Result<Vec<f32>, DomainError> {
     if bucket_size == 0 {
@@ -293,5 +372,47 @@ mod tests {
             ..Default::default()
         };
         assert!(bad_lufs.validate().is_err());
+    }
+
+    #[test]
+    fn voice_effects_keep_length_bound_output_and_reject_bad_input() {
+        let rate = 16_000u32;
+        let tone: Vec<f32> = (0..rate as usize / 2)
+            .map(|i| (std::f32::consts::TAU * 220.0 * i as f32 / rate as f32).sin() * 0.5)
+            .collect();
+        for effect in VoiceEffect::ALL {
+            let mut out = tone.clone();
+            effect.apply(&mut out, rate).unwrap();
+            assert_eq!(out.len(), tone.len(), "{effect:?} must keep the length");
+            assert!(
+                out.iter().all(|s| s.is_finite() && s.abs() <= 1.0),
+                "{effect:?} must stay bounded"
+            );
+            // Deterministic.
+            let mut again = tone.clone();
+            effect.apply(&mut again, rate).unwrap();
+            assert_eq!(out, again);
+        }
+        // Telephone kills DC and the echo decays after the source stops.
+        let mut dc = vec![0.5f32; rate as usize];
+        VoiceEffect::Telephone.apply(&mut dc, rate).unwrap();
+        assert!(dc[dc.len() - 1].abs() < 0.05, "telephone must high-pass DC");
+        let mut click = vec![0.0f32; rate as usize];
+        click[0] = 0.8;
+        VoiceEffect::Echo.apply(&mut click, rate).unwrap();
+        let first = click[(rate as f32 * 0.25) as usize];
+        let second = click[(rate as f32 * 0.5) as usize];
+        assert!(
+            first > 0.0 && second > 0.0 && second < first,
+            "echo must decay: {first} vs {second}"
+        );
+
+        // Invalid input is rejected.
+        assert!(VoiceEffect::Robot.apply(&mut [0.0], 0).is_err());
+        assert!(VoiceEffect::Robot.apply(&mut [f32::NAN], rate).is_err());
+        // Catalog names are unique.
+        let names: std::collections::BTreeSet<_> =
+            VoiceEffect::ALL.iter().map(|e| e.name()).collect();
+        assert_eq!(names.len(), VoiceEffect::ALL.len());
     }
 }
