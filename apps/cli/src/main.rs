@@ -28,6 +28,7 @@ commands:
   proxy <media> <out_dir>     build a half-resolution editing proxy
   import <proj.fctsproj> <media>  append a media file as a clip
   looks <preset_dir>         list runtime preset packs (LUTs + color looks)
+  packs <catalog.json> <dir> fetch/update asset packs listed in a catalog
   version                    print the version
 ";
 
@@ -126,6 +127,13 @@ fn main() -> std::process::ExitCode {
                 }
             }
         }
+        [cmd, catalog, dir] if cmd == "packs" => match packs(Path::new(catalog), Path::new(dir)) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::ExitCode::FAILURE
+            }
+        },
         [cmd, dir] if cmd == "looks" => match looks(Path::new(dir)) {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(e) => {
@@ -205,6 +213,29 @@ fn render_frames(project: &Path, dir: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     println!("wrote {} PNG frames to {}", count, dir.display());
+    Ok(())
+}
+
+fn packs(catalog_path: &Path, dir: &Path) -> Result<(), String> {
+    let json = std::fs::read_to_string(catalog_path).map_err(|e| e.to_string())?;
+    let catalog = freecuts_core::RemoteCatalog::from_json(&json).map_err(|e| e.to_string())?;
+    let installed = catalog
+        .sync(dir, |url| {
+            let out = std::process::Command::new("curl")
+                .args(["-fsSL", url])
+                .output()
+                .map_err(|e| format!("cannot run curl: {e}"))?;
+            if !out.status.success() {
+                return Err(format!("curl exited with {}", out.status));
+            }
+            Ok(out.stdout)
+        })
+        .map_err(|e| e.to_string())?;
+    if installed.is_empty() {
+        println!("everything in {} is up to date", dir.display());
+    } else {
+        println!("installed/updated: {}", installed.join(", "));
+    }
     Ok(())
 }
 

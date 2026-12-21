@@ -76,7 +76,7 @@ pub use model::{
     NestedSequence, SequenceId, Timeline, Track, TrackId, TrackKind,
 };
 pub use paste::PasteClipsCmd;
-pub use presets::{ColorLook, PresetPack};
+pub use presets::{ColorLook, PresetPack, RemoteCatalog, RemotePack};
 pub use project::{CURRENT_SCHEMA, Journal, Project};
 pub use template::{
     GeneratorKind, MediaSlot, ProjectPreset, SafeZone, Template, Transition, TransitionKind,

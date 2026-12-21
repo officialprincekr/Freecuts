@@ -173,6 +173,108 @@ impl PresetPack {
     }
 }
 
+/// One pack available from a remote catalog.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemotePack {
+    pub name: String,
+    pub version: u32,
+    /// Files relative to the catalog base URL: the pack JSON first, then any
+    /// assets it references (`.cube` LUTs, `.wav` SFX, fonts...).
+    pub files: Vec<String>,
+}
+
+/// A catalog of packs the app can fetch on demand instead of shipping them
+/// in the binary.
+///
+/// The catalog is a small JSON file (kept in the app's assets repo, so
+/// hosting costs nothing extra); the app fetches only what the user asks for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteCatalog {
+    /// Where `files` live, e.g. `https://raw.githubusercontent.com/.../assets`.
+    pub base_url: String,
+    pub packs: Vec<RemotePack>,
+}
+
+impl RemoteCatalog {
+    /// Parses a catalog document.
+    pub fn from_json(json: &str) -> Result<Self, DomainError> {
+        let catalog: RemoteCatalog = serde_json::from_str(json)
+            .map_err(|e| DomainError::OutOfBounds { msg: format!("bad asset catalog: {e}") })?;
+        if catalog.base_url.trim().is_empty() {
+            return Err(DomainError::OutOfBounds {
+                msg: "catalog base_url cannot be empty".into(),
+            });
+        }
+        for pack in &catalog.packs {
+            if pack.name.trim().is_empty() || pack.files.is_empty() {
+                return Err(DomainError::OutOfBounds {
+                    msg: "every catalog pack needs a name and at least one file".into(),
+                });
+            }
+            if pack.files.iter().any(|f| f.contains("..") || f.starts_with('/')) {
+                return Err(DomainError::OutOfBounds {
+                    msg: format!("pack '{}' has an unsafe file path", pack.name),
+                });
+            }
+        }
+        Ok(catalog)
+    }
+
+    /// Fetches every pack whose version is newer than what `dir` already has.
+    ///
+    /// Packs install into `dir/<slug>/`. `fetch` gets the absolute URL and
+    /// returns the raw bytes (works for text and binary assets alike). Returns
+    /// the names of the packs that were installed or updated.
+    pub fn sync(
+        &self,
+        dir: &std::path::Path,
+        mut fetch: impl FnMut(&str) -> Result<Vec<u8>, String>,
+    ) -> Result<Vec<String>, DomainError> {
+        let mut installed = Vec::new();
+        for pack in &self.packs {
+            let target = dir.join(slug(&pack.name));
+            let local_version = read_pack_version(&target, &pack.files[0]);
+            if local_version >= Some(pack.version) {
+                continue;
+            }
+            std::fs::create_dir_all(&target).map_err(|e| DomainError::OutOfBounds {
+                msg: format!("cannot create {}: {e}", target.display()),
+            })?;
+            for file in &pack.files {
+                let url = format!("{}/{}", self.base_url.trim_end_matches('/'), file);
+                let bytes = fetch(&url).map_err(|e| DomainError::OutOfBounds {
+                    msg: format!("pack '{}': cannot fetch {url}: {e}", pack.name),
+                })?;
+                let path = target.join(file);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| DomainError::OutOfBounds {
+                        msg: format!("cannot create {}: {e}", parent.display()),
+                    })?;
+                }
+                std::fs::write(&path, bytes).map_err(|e| DomainError::OutOfBounds {
+                    msg: format!("cannot write {}: {e}", path.display()),
+                })?;
+            }
+            installed.push(pack.name.clone());
+        }
+        Ok(installed)
+    }
+}
+
+fn slug(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string()
+}
+
+/// Version recorded in the pack JSON file, if the pack is already installed.
+fn read_pack_version(dir: &std::path::Path, pack_file: &str) -> Option<u32> {
+    let text = std::fs::read_to_string(dir.join(pack_file)).ok()?;
+    serde_json::from_str::<PackFile>(&text).ok().map(|f| f.version)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +353,76 @@ mod tests {
         );
         // A missing directory is simply an empty catalog.
         assert_eq!(PresetPack::load_dir(&dir.join("does-not-exist")).unwrap(), Vec::new());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remote_catalog_fetches_only_new_versions() {
+        let dir = temp_pack_dir("remote");
+        let catalog = RemoteCatalog::from_json(
+            r#"{"base_url":"https://assets.test/presets","packs":[
+                {"name":"Community Pack","version":2,"files":["pack.json","warm.cube"]},
+                {"name":"SFX Pack","version":1,"files":["sfx.json","boom.wav"]}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(catalog.packs.len(), 2);
+
+        let mut fetched: Vec<String> = Vec::new();
+        let installed = catalog
+            .sync(&dir, |url| {
+                fetched.push(url.to_string());
+                Ok(match url {
+                    "https://assets.test/presets/pack.json" => {
+                        br#"{"name":"Community Pack","version":2,"luts":["warm.cube"]}"#.to_vec()
+                    }
+                    "https://assets.test/presets/warm.cube" => {
+                        Lut3d::identity(2).unwrap().to_cube().into_bytes()
+                    }
+                    "https://assets.test/presets/sfx.json" => {
+                        br#"{"name":"SFX Pack","version":1}"#.to_vec()
+                    }
+                    "https://assets.test/presets/boom.wav" => vec![0u8, 1, 2, 3],
+                    other => panic!("unexpected fetch {other}"),
+                })
+            })
+            .unwrap();
+        assert_eq!(installed, ["Community Pack", "SFX Pack"]);
+        assert_eq!(fetched.len(), 4);
+        assert!(dir.join("community-pack").join("warm.cube").is_file());
+        assert_eq!(std::fs::read(dir.join("sfx-pack").join("boom.wav")).unwrap(), vec![0, 1, 2, 3]);
+
+        // Installed packs load with the normal pack loader.
+        let packs = PresetPack::load_dir(&dir.join("community-pack")).unwrap();
+        assert_eq!(packs[0].version, 2);
+        assert_eq!(packs[0].luts.len(), 1);
+
+        // A second sync fetches nothing: versions are current.
+        let installed = catalog.sync(&dir, |url| panic!("must not fetch {url}")).unwrap();
+        assert!(installed.is_empty());
+
+        // A newer remote version re-fetches just that pack.
+        let newer = RemoteCatalog::from_json(
+            r#"{"base_url":"https://assets.test/presets","packs":[
+                {"name":"Community Pack","version":3,"files":["pack.json"]}
+            ]}"#,
+        )
+        .unwrap();
+        let installed = newer
+            .sync(&dir, |url| {
+                assert_eq!(url, "https://assets.test/presets/pack.json");
+                Ok(br#"{"name":"Community Pack","version":3}"#.to_vec())
+            })
+            .unwrap();
+        assert_eq!(installed, ["Community Pack"]);
+
+        // Unsafe paths are rejected up front.
+        assert!(
+            RemoteCatalog::from_json(
+                r#"{"base_url":"https://x","packs":[{"name":"Evil","version":1,"files":["../../etc/passwd"]}]}"#
+            )
+            .is_err()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

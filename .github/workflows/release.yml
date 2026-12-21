@@ -13,6 +13,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   release-please:
@@ -26,6 +27,15 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      # Tags pushed with GITHUB_TOKEN do not trigger new workflows, so the
+      # artifact build (APK/EXE) is dispatched explicitly.
+      - name: Build release artifacts
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run release-artifacts.yml -f release_tag="$TAG"
 
   cli-artifacts:
     needs: release-please
