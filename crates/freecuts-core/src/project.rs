@@ -2,6 +2,7 @@
 
 use crate::error::DomainError;
 use crate::model::Timeline;
+use crate::time::Frame;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -21,11 +22,20 @@ pub struct Project {
     /// Optional canvas size (width, height) for the preview and exports.
     #[serde(default)]
     pub aspect: Option<(u32, u32)>,
+    /// Optional cover frame shown as the project thumbnail.
+    #[serde(default)]
+    pub cover: Option<Frame>,
 }
 
 impl Project {
     pub fn new(name: impl Into<String>, timeline: Timeline) -> Self {
-        Project { schema_version: CURRENT_SCHEMA, name: name.into(), timeline, aspect: None }
+        Project {
+            schema_version: CURRENT_SCHEMA,
+            name: name.into(),
+            timeline,
+            aspect: None,
+            cover: None,
+        }
     }
 
     pub fn to_json(&self) -> Result<String, DomainError> {

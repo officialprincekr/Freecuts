@@ -37,6 +37,7 @@ export interface Project {
   name: string;
   timeline: Timeline;
   aspect?: [number, number] | null;
+  cover?: number | null;
   [key: string]: unknown;
 }
 

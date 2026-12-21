@@ -792,6 +792,18 @@ export function EditorScreen({
                 );
               })}
             </div>
+            <h3 className="section-title">Cover</h3>
+            <label className="hint" style={{ display: "block" }}>
+              Cover at frame {project.cover ?? 0}
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, total)}
+                defaultValue={project.cover ?? 0}
+                style={{ width: "100%" }}
+                onChange={(e) => onChange({ ...project, cover: Number(e.target.value) })}
+              />
+            </label>
             <h3 className="section-title">Info</h3>
             <p className="hint">
               {project.timeline.tracks.length} tracks ·{" "}
