@@ -626,11 +626,15 @@ impl MattingAdapter for OnnxMattingAdapter {
             let mut on_progress = on_progress;
             let model_path = crate::models::resolve_onnx_model(std::path::Path::new(&model_path))?;
 
-            // RVM is fully convolutional: run at the first frame's size, rounded
-            // down to a multiple of 32 (the model's deepest stride).
+            // RVM is fully convolutional. Like upstream inference, cap the
+            // long edge (CPU matting at 1080p is ~1.3 s/frame) and upscale the
+            // soft matte back to the source size.
+            const MATTE_LONG_EDGE: usize = 512;
             let first = &req.frames[0];
-            let height = (first.height as usize / 32 * 32).max(32);
-            let width = (first.width as usize / 32 * 32).max(32);
+            let (source_w, source_h) = (first.width as usize, first.height as usize);
+            let scale = (MATTE_LONG_EDGE as f32 / source_w.max(source_h) as f32).min(1.0);
+            let height = (((source_h as f32 * scale) as usize) / 32 * 32).max(32);
+            let width = (((source_w as f32 * scale) as usize) / 32 * 32).max(32);
             let mut rvm = RvmSession::from_file(&model_path, height, width)?;
 
             let total = req.frames.len();
@@ -638,9 +642,11 @@ impl MattingAdapter for OnnxMattingAdapter {
             for (i, frame) in req.frames.iter().enumerate() {
                 cancel.check("onnx_matting")?;
                 let alpha = rvm.process(frame)?;
-                // Soft matte: keep the model's continuous alpha as a grayscale frame.
+                // Soft matte upscaled to the source size, as a grayscale frame.
+                let alpha =
+                    crate::matting::bilinear_resize_f32(&alpha, width, height, source_w, source_h)?;
                 let data: Vec<u8> = alpha.iter().map(|&a| (a * 255.0).round() as u8).collect();
-                alpha_frames.push(LumaFrame::new(width as u32, height as u32, data)?);
+                alpha_frames.push(LumaFrame::new(source_w as u32, source_h as u32, data)?);
                 if let Some(progress) = on_progress.as_mut() {
                     progress(&Progress::new("onnx_matting", i + 1, total));
                 }

@@ -231,19 +231,30 @@ impl RvmSession {
         let src = self.rgb_source(frame);
         let (h, w) = (self.height, self.width);
 
+        // Move the states into the input tensors instead of cloning them every
+        // frame; they are restored from the model outputs below (or on error).
+        let taken: [Vec<f32>; 4] = std::array::from_fn(|i| std::mem::take(&mut self.states[i]));
         let mut inputs: Vec<(&str, Vec<usize>, TensorData)> = Vec::with_capacity(6);
         inputs.push(("src", vec![1, 3, h, w], TensorData::F32(src)));
-        for (i, name) in ["r1i", "r2i", "r3i", "r4i"].iter().enumerate() {
+        for (i, (name, state)) in ["r1i", "r2i", "r3i", "r4i"].iter().zip(taken).enumerate() {
             let div = RVM_STATE_DIVISORS[i];
             inputs.push((
                 name,
                 vec![1, RVM_STATE_CHANNELS[i], h / div, w / div],
-                TensorData::F32(self.states[i].clone()),
+                TensorData::F32(state),
             ));
         }
         inputs.push(("downsample_ratio", vec![1], TensorData::F32(vec![self.downsample_ratio])));
 
-        let outputs = self.session.run(&inputs, &["pha", "r1o", "r2o", "r3o", "r4o"])?;
+        let outputs = match self.session.run(&inputs, &["pha", "r1o", "r2o", "r3o", "r4o"]) {
+            Ok(outputs) => outputs,
+            Err(e) => {
+                // The states were moved into the failed run: zero them so the
+                // next frame starts a fresh sequence instead of using garbage.
+                self.reset();
+                return Err(e);
+            }
+        };
 
         let mut alpha = Vec::new();
         for (name, values) in outputs {
