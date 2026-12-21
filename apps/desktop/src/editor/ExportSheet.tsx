@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { exportText } from "../exportFile";
 import { fpsOf, type Project } from "./model";
 
 const RESOLUTIONS = [480, 720, 1080, 1440, 2160];
@@ -44,7 +45,7 @@ export function ExportSheet({
   const durationSecs = durationFrames / Math.max(1, sourceFps);
   const estimatedMb = (bitrateMbps * durationSecs) / 8;
 
-  const saveJob = () => {
+  const saveJob = async () => {
     const job = {
       schema_version: 1,
       project: project.name,
@@ -62,15 +63,15 @@ export function ExportSheet({
       watermark: false,
       smart_hdr: smartHdr,
     };
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(job, null, 2)], { type: "application/json" }),
-    );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${project.name}.export-job.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setMsg("Export job spec saved (no watermark, no resolution cap).");
+    try {
+      const path = await exportText(
+        `${project.name}.export-job.json`,
+        JSON.stringify(job, null, 2),
+      );
+      setMsg(`Export job saved: ${path}`);
+    } catch (e) {
+      setMsg(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   const slider = (label: string, hint: string, value: number, max: number, onChange: (v: number) => void) => (
@@ -163,7 +164,7 @@ export function ExportSheet({
           <button className="btn" disabled={!canSave} onClick={onSaveProject}>
             Save project
           </button>
-          <button className="btn btn-accent" onClick={saveJob}>
+          <button className="btn btn-accent" onClick={() => void saveJob()}>
             Export
           </button>
         </div>

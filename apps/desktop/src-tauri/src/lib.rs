@@ -53,6 +53,30 @@ fn import_media(app: tauri::AppHandle, name: String, data_base64: String) -> Res
     Ok(path.display().to_string())
 }
 
+/// Writes an exported file (project, captions, job spec) into app storage
+/// and returns its path. Blob downloads are unreliable inside the webview,
+/// so every export goes through here.
+#[tauri::command]
+fn export_file(app: tauri::AppHandle, name: String, data_base64: String) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64)
+        .map_err(|e| format!("bad export data: {e}"))?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("exports");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
+        .collect();
+    let path = dir.join(if safe.is_empty() { "export.txt".into() } else { safe });
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
 /// Default on-device location for a project that has not been saved yet.
 #[tauri::command]
 fn default_project_path(app: tauri::AppHandle, name: String) -> Result<String, String> {
@@ -160,7 +184,8 @@ pub fn run() {
             sample_text_animation,
             load_preset_packs,
             import_media,
-            default_project_path
+            default_project_path,
+            export_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running FreeCuts");

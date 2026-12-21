@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { exportText } from "./exportFile";
 
 interface AnimState {
   opacity: number;
@@ -111,14 +112,14 @@ export function AiPanel() {
           disabled={!cues || busy === "export"}
           onClick={() =>
             void run("export", async () => {
-              setExported(
-                await invoke<string>("caption_export", {
-                  cuesJson: cues,
-                  format,
-                  fpsNum: 30,
-                  fpsDen: 1,
-                }),
-              );
+              const text = await invoke<string>("caption_export", {
+                cuesJson: cues,
+                format,
+                fpsNum: 30,
+                fpsDen: 1,
+              });
+              const path = await exportText(`captions.${format}`, text);
+              setExported(`${text}\n\n--- saved: ${path}`);
             })
           }
         >
