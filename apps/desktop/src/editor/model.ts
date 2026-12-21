@@ -256,6 +256,26 @@ export type AnimationPreset = "fadeIn" | "fadeOut" | "popIn" | "slowZoom";
 
 export type SpeedCurvePreset = "Montage" | "Hero" | "Bullet" | "JumpCut";
 
+/** Sets or clears the clip's one-tap color filter with an intensity. */
+export function setColorFilter(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  filter: string | null,
+  strength = 1,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const grade = ((found[1].color_grade ?? {}) as Record<string, unknown>) ?? {};
+  found[1].color_grade = {
+    ...grade,
+    filter,
+    filter_strength: filter === null ? 1 : Math.min(1, Math.max(0, strength)),
+  };
+  return next;
+}
+
 /** Flips a track flag (mute / lock / hide). */
 export function toggleTrackFlag(
   project: Project,

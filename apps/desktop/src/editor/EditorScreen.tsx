@@ -18,6 +18,7 @@ import {
   setOpacity,
   keyframeCount,
   setAudioStrip,
+  setColorFilter,
   setComposite,
   setRichText,
   setSpeed,
@@ -81,6 +82,7 @@ export function EditorScreen({
   const [stickersSheet, setStickersSheet] = useState(false);
   const [animateSheet, setAnimateSheet] = useState(false);
   const [speedSheet, setSpeedSheet] = useState(false);
+  const [filtersSheet, setFiltersSheet] = useState(false);
   const [stickers, setStickers] = useState<{ file: string; asset_url: string }[]>([]);
   const [captionsText, setCaptionsText] = useState(
     "1\n00:00:01,000 --> 00:00:02,500\nHello world\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\n",
@@ -151,6 +153,12 @@ export function EditorScreen({
         setSelection({ trackId: track.id, clipId: track.clips[0].id });
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
+      }
+    } else if (which === "filters") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
+      if (track) {
+        setSelection({ trackId: track.id, clipId: track.clips[0].id });
+        setFiltersSheet(true);
       }
     } else if (which === "speed") {
       const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
@@ -578,7 +586,7 @@ export function EditorScreen({
             <button className="tool" onClick={() => setToolPanel(toolPanel === "effects" ? null : "effects")}>
               <Icon name="effects" /> Effects
             </button>
-            <button className="tool" onClick={() => setToolPanel(toolPanel === "filters" ? null : "filters")}>
+            <button className="tool" onClick={() => setFiltersSheet(true)}>
               <Icon name="filters" /> Filters
             </button>
             <button className="tool" onClick={() => setCaptionsSheet(true)}>
@@ -618,6 +626,63 @@ export function EditorScreen({
           </p>
         </div>
       )}
+
+      {filtersSheet && selected && selection && (() => {
+        const grade = (selected.color_grade ?? {}) as Record<string, unknown>;
+        const current = typeof grade.filter === "string" ? (grade.filter as string) : null;
+        const strength = typeof grade.filter_strength === "number" ? (grade.filter_strength as number) : 1;
+        return (
+          <div className="sheet-backdrop" onClick={() => setFiltersSheet(false)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <strong>Filters</strong>
+              <div className="row" style={{ gap: 6, margin: "10px 0", maxHeight: 200, overflowY: "auto" }}>
+                {(catalog["color_filters"] ?? []).map((name) => (
+                  <button
+                    key={name}
+                    className={`chip${current === name ? " chip-active" : ""}`}
+                    aria-pressed={current === name}
+                    onClick={() =>
+                      onChange(setColorFilter(project, selection.trackId, selection.clipId, name, strength) ?? project)
+                    }
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              {current && (
+                <label className="hint" style={{ display: "block" }}>
+                  Intensity {(strength * 100).toFixed(0)}%
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    defaultValue={strength * 100}
+                    style={{ width: "100%" }}
+                    onChange={(e) =>
+                      onChange(
+                        setColorFilter(project, selection.trackId, selection.clipId, current, Number(e.target.value) / 100) ?? project,
+                      )
+                    }
+                  />
+                </label>
+              )}
+              <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
+                <button
+                  className="btn"
+                  onClick={() =>
+                    onChange(setColorFilter(project, selection.trackId, selection.clipId, null) ?? project)
+                  }
+                >
+                  Clear
+                </button>
+                <button className="btn btn-accent" onClick={() => setFiltersSheet(false)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {speedSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setSpeedSheet(false)}>

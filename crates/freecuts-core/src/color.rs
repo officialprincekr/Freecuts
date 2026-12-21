@@ -4,6 +4,10 @@
 use crate::error::DomainError;
 use serde::{Deserialize, Serialize};
 
+fn default_filter_strength() -> f32 {
+    1.0
+}
+
 /// 3D `.cube` LUT (#53).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lut3d {
@@ -565,6 +569,12 @@ pub struct ColorGrade {
     pub log_to_rec709: bool,
     pub camera_lut: Option<String>,
     pub hdr10: Option<Hdr10Metadata>,
+    /// Optional one-tap look applied at render time.
+    #[serde(default)]
+    pub filter: Option<ColorFilter>,
+    /// Look intensity in `0..=1`.
+    #[serde(default = "default_filter_strength")]
+    pub filter_strength: f32,
 }
 
 impl ColorGrade {
