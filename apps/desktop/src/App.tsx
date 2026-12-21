@@ -4,6 +4,7 @@ import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { EditorScreen } from "./editor/EditorScreen";
 import type { Project } from "./editor/model";
+import { Icon } from "./icons";
 import { pickFile } from "./importMedia";
 
 interface ProjectRow {
@@ -12,6 +13,10 @@ interface ProjectRow {
   modified: number;
 }
 import { SettingsPanel } from "./SettingsPanel";
+
+function scrollToPanel(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 const phoneFrame = () =>
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("frame") === "phone";
@@ -140,6 +145,24 @@ export function App() {
         <span className="hero-plus">+</span> New project
       </button>
 
+      <nav className="quick-grid" aria-label="Quick tools">
+        {(
+          [
+            { icon: "plus", label: "New", action: () => void newProject() },
+            { icon: "text", label: "Captions", action: () => scrollToPanel("ai") },
+            { icon: "filters", label: "Catalog", action: () => scrollToPanel("catalog") },
+            { icon: "eye", label: "Themes", action: () => scrollToPanel("settings") },
+          ] as const
+        ).map((tool) => (
+          <button key={tool.label} type="button" className="quick-tile" onClick={tool.action}>
+            <span className="quick-icon">
+              <Icon name={tool.icon} size={22} />
+            </span>
+            {tool.label}
+          </button>
+        ))}
+      </nav>
+
       <div className="row" style={{ marginTop: 12 }}>
         <input
           className="input grow"
@@ -193,9 +216,15 @@ export function App() {
         </section>
       )}
 
-      <CatalogPanel />
-      <AiPanel />
-      <SettingsPanel />
+      <div id="catalog">
+        <CatalogPanel />
+      </div>
+      <div id="ai">
+        <AiPanel />
+      </div>
+      <div id="settings">
+        <SettingsPanel />
+      </div>
     </main>
   );
 }
