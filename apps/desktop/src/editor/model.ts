@@ -250,6 +250,34 @@ export function addMediaClip(
   return next;
 }
 
+/** Places caption cues as text clips on a Text track. */
+export function addCaptionClips(
+  project: Project,
+  cues: { start: number; end: number; text: string }[],
+  at: number,
+): Project {
+  let next = project.timeline.tracks.some((t) => t.kind === "Text")
+    ? clone(project)
+    : addTrack(project, "Text");
+  const track = next.timeline.tracks.find((t) => t.kind === "Text")!;
+  for (const cue of cues) {
+    if (!cue.text.trim()) continue;
+    track.clips.push({
+      id: nextClipId(next),
+      name: cue.text.slice(0, 24),
+      start: at + cue.start,
+      duration: Math.max(1, cue.end - cue.start),
+      source_in: 0,
+      reversed: false,
+      speed_milli: 1000,
+      freeze_frame: null,
+      rich_text: { content: cue.text },
+    });
+  }
+  track.clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
 /** Replaces a clip's audio channel strip. */
 export function setAudioStrip(
   project: Project,

@@ -6,6 +6,7 @@ import { ExportSheet } from "./ExportSheet";
 import {
   EditHistory,
   addKeyframe,
+  addCaptionClips,
   addMediaClips,
   addTextClip,
   addTrack,
@@ -74,6 +75,10 @@ export function EditorScreen({
   const [maskSheet, setMaskSheet] = useState(false);
   const [transitionSheet, setTransitionSheet] = useState(false);
   const [audioSheet, setAudioSheet] = useState(false);
+  const [captionsSheet, setCaptionsSheet] = useState(false);
+  const [captionsText, setCaptionsText] = useState(
+    "1\n00:00:01,000 --> 00:00:02,500\nHello world\n\n2\n00:00:03,000 --> 00:00:04,000\nSecond line\n",
+  );
   const [textContent, setTextContent] = useState("");
   const [toolPanel, setToolPanel] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
@@ -141,6 +146,8 @@ export function EditorScreen({
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
       }
+    } else if (which === "captions") {
+      setCaptionsSheet(true);
     } else if (which === "audio") {
       const track = project.timeline.tracks.find((t) => t.kind === "Audio" && t.clips.length > 0);
       if (track) {
@@ -498,6 +505,9 @@ export function EditorScreen({
             <button className="tool" onClick={() => setToolPanel(toolPanel === "filters" ? null : "filters")}>
               <Icon name="filters" /> Filters
             </button>
+            <button className="tool" onClick={() => setCaptionsSheet(true)}>
+              <Icon name="text" /> Captions
+            </button>
             <button className="tool" onClick={onSave} disabled={!canSave}>
               <Icon name="save" /> Save
             </button>
@@ -527,6 +537,48 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {captionsSheet && (
+        <div className="sheet-backdrop" onClick={() => setCaptionsSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Captions</strong>
+            <textarea
+              className="textarea"
+              rows={5}
+              style={{ margin: "10px 0" }}
+              aria-label="SRT or VTT captions"
+              value={captionsText}
+              onChange={(e) => setCaptionsText(e.target.value)}
+            />
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn" onClick={() => setCaptionsSheet(false)}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-accent"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const json = await invoke<string>("caption_import", {
+                        text: captionsText,
+                        fpsNum: 30,
+                        fpsDen: 1,
+                      });
+                      const cues = JSON.parse(json) as { start: number; end: number; text: string }[];
+                      onChange(addCaptionClips(project, cues, playhead));
+                      setCaptionsSheet(false);
+                    } catch {
+                      // Bad caption text: keep the sheet open with the input.
+                    }
+                  })();
+                }}
+              >
+                Add to timeline
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
