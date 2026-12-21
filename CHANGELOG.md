@@ -4,6 +4,21 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [Semantic Versioning](https://semver.org/). Releases are cut by release-please
 from Conventional Commits.
 
+## [0.5.0](https://github.com/officialprincekr/Freecuts/compare/v0.4.0...v0.5.0) (2026-12-21)
+
+
+### Features
+
+* **desktop:** cohesive UI pass over every element ([9b29e67](https://github.com/officialprincekr/Freecuts/commit/9b29e673aa285de6aebb2f878047ae6727640122))
+* **desktop:** theme system with light, dark and AMOLED modes ([2174020](https://github.com/officialprincekr/Freecuts/commit/2174020df2c921301b3598f992439ccfd727b4be))
+* **desktop:** wire the AI catalog and caption tools into the app ([0da128d](https://github.com/officialprincekr/Freecuts/commit/0da128d1eb291546202731e10cce5c1faf54cc57))
+* **playback:** real ffmpeg decode pool ([4e672a6](https://github.com/officialprincekr/Freecuts/commit/4e672a644276fb1a70af7a79693dbd3e87994dda))
+
+
+### Performance Improvements
+
+* **ai:** cap RVM matting at 512px and stop cloning states per frame ([e3d9894](https://github.com/officialprincekr/Freecuts/commit/e3d9894efa1864fc44b0271ebd9d7c2f89889d04))
+
 ## [0.4.0](https://github.com/officialprincekr/Freecuts/compare/v0.3.0...v0.4.0) (2026-12-21)
 
 
