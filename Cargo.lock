@@ -611,6 +611,7 @@ dependencies = [
  "freecuts-ai",
  "freecuts-core",
  "freecuts-render",
+ "serde_json",
 ]
 
 [[package]]

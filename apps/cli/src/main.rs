@@ -4,6 +4,8 @@
 //! FFmpeg build; it is gated until that lands. This binary always builds with
 //! just the shared core.
 
+mod mcp;
+
 use freecuts_ai::ModelManifest;
 use freecuts_core::command::History;
 use freecuts_core::commands::InsertClipCmd;
@@ -21,6 +23,7 @@ commands:
   demo <out.fctsproj>        build a small demo project and save it
   presets                    list built-in export presets
   models <manifest.json>     inspect local AI model manifest (offline)
+  mcp                        run the MCP server (stdio, for AI agents)
   version                    print the version
 ";
 
@@ -102,6 +105,7 @@ fn main() -> std::process::ExitCode {
                 std::process::ExitCode::FAILURE
             }
         },
+        [cmd] if cmd == "mcp" => mcp::serve_stdio(),
         [cmd] if cmd == "version" || cmd == "--version" => {
             println!("freecuts {}", env!("CARGO_PKG_VERSION"));
             std::process::ExitCode::SUCCESS

@@ -13,3 +13,4 @@ path = "src/main.rs"
 freecuts-ai = { path = "../../crates/freecuts-ai" }
 freecuts-core = { path = "../../crates/freecuts-core" }
 freecuts-render = { path = "../../crates/freecuts-render" }
+serde_json = "1.0.157"
