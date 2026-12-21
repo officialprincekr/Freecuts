@@ -14,6 +14,7 @@ import {
   fpsOf,
   setOpacity,
   keyframeCount,
+  setAudioStrip,
   setComposite,
   setRichText,
   setSpeed,
@@ -70,6 +71,7 @@ export function EditorScreen({
   const [textSheet, setTextSheet] = useState(false);
   const [maskSheet, setMaskSheet] = useState(false);
   const [transitionSheet, setTransitionSheet] = useState(false);
+  const [audioSheet, setAudioSheet] = useState(false);
   const [textContent, setTextContent] = useState("");
   const [toolPanel, setToolPanel] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
@@ -136,6 +138,12 @@ export function EditorScreen({
         setSelection({ trackId: track.id, clipId: track.clips[0].id });
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
+      }
+    } else if (which === "audio") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Audio" && t.clips.length > 0);
+      if (track) {
+        setSelection({ trackId: track.id, clipId: track.clips[0].id });
+        setAudioSheet(true);
       }
     } else if (which === "transition") {
       const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 1);
@@ -410,6 +418,9 @@ export function EditorScreen({
             <button className="tool" onClick={() => setTransitionSheet(true)}>
               <Icon name="speed" /> Transition
             </button>
+            <button className="tool" onClick={() => setAudioSheet(true)}>
+              <Icon name="audio" /> Audio
+            </button>
             {(selected.rich_text || selected.name === "Title") && (
               <button
                 className="tool"
@@ -516,6 +527,78 @@ export function EditorScreen({
           </p>
         </div>
       )}
+
+      {audioSheet && selected && selection && (() => {
+        const strip = (selected.audio_strip ?? {}) as Record<string, unknown>;
+        const number = (key: string, fallback: number) =>
+          typeof strip[key] === "number" ? (strip[key] as number) : fallback;
+        const flag = (key: string) => strip[key] === true;
+        const update = (patch: Record<string, unknown>) =>
+          onChange(
+            setAudioStrip(project, selection.trackId, selection.clipId, { ...strip, ...patch }) ??
+              project,
+          );
+        return (
+          <div className="sheet-backdrop" onClick={() => setAudioSheet(false)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <strong>Audio</strong>
+
+              <label className="hint" style={{ display: "block", marginTop: 10 }}>
+                Volume {number("gain_db", 0).toFixed(0)} dB
+                <input
+                  type="range"
+                  min={-30}
+                  max={12}
+                  defaultValue={number("gain_db", 0)}
+                  style={{ width: "100%" }}
+                  onChange={(e) => update({ gain_db: Number(e.target.value) })}
+                />
+              </label>
+
+              <label className="hint" style={{ display: "block", marginTop: 10 }}>
+                Pan {number("pan", 0).toFixed(2)}
+                <input
+                  type="range"
+                  min={-100}
+                  max={100}
+                  defaultValue={number("pan", 0) * 100}
+                  style={{ width: "100%" }}
+                  onChange={(e) => update({ pan: Number(e.target.value) / 100 })}
+                />
+              </label>
+
+              {(
+                [
+                  ["noise_reduction_enabled", "Noise reduction"],
+                  ["voice_isolation_enabled", "Voice isolation"],
+                  ["room_tone_match", "Room tone match"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="hint" style={{ display: "block", marginTop: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={flag(key)}
+                    onChange={(e) => update({ [key]: e.target.checked })}
+                  />{" "}
+                  {label}
+                </label>
+              ))}
+
+              <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
+                <button
+                  className="btn"
+                  onClick={() => update({ gain_db: 0, pan: 0, noise_reduction_enabled: false, voice_isolation_enabled: false, room_tone_match: false })}
+                >
+                  Reset
+                </button>
+                <button className="btn btn-accent" onClick={() => setAudioSheet(false)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {transitionSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setTransitionSheet(false)}>

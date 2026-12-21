@@ -250,6 +250,20 @@ export function addMediaClip(
   return next;
 }
 
+/** Replaces a clip's audio channel strip. */
+export function setAudioStrip(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  strip: unknown,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].audio_strip = strip;
+  return next;
+}
+
 /** Sets or clears the transition into a clip. */
 export function setTransition(
   project: Project,
