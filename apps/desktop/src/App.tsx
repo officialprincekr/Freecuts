@@ -1,10 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { EditorScreen } from "./editor/EditorScreen";
 import type { Project } from "./editor/model";
 import { pickFile } from "./importMedia";
+
+interface ProjectRow {
+  path: string;
+  name: string;
+  modified: number;
+}
 import { SettingsPanel } from "./SettingsPanel";
 
 export function App() {
@@ -14,7 +20,16 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
 
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
   const dirty = project !== null && JSON.stringify(project) !== savedJson;
+
+  // Reload the saved projects whenever the editor closes.
+  useEffect(() => {
+    if (project) return;
+    invoke<string>("list_projects")
+      .then((json) => setProjects(JSON.parse(json) as ProjectRow[]))
+      .catch(() => setProjects([]));
+  }, [project]);
 
   const newProject = async () => {
     const name = `Untitled ${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}`;
@@ -122,6 +137,41 @@ export function App() {
       </div>
 
       {error && <pre className="error" style={{ marginTop: 12 }}>{error}</pre>}
+
+      {projects.length > 0 && (
+        <section className="panel">
+          <h2 className="panel-title">Projects</h2>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {projects.map((row) => (
+              <li key={row.path}>
+                <button
+                  type="button"
+                  className="project-row"
+                  onClick={() => {
+                    setPath(row.path);
+                    void (async () => {
+                      try {
+                        const json: string = await invoke("open_project", { path: row.path });
+                        const parsed = JSON.parse(json) as Project;
+                        setProject(parsed);
+                        setSavedJson(JSON.stringify(parsed));
+                        setError(null);
+                      } catch (e) {
+                        setError(String(e));
+                      }
+                    })();
+                  }}
+                >
+                  <strong>{row.name}</strong>
+                  <span className="hint">
+                    {row.modified ? new Date(row.modified * 1000).toLocaleString() : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <CatalogPanel />
       <AiPanel />

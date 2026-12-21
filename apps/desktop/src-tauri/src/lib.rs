@@ -77,6 +77,38 @@ fn export_file(app: tauri::AppHandle, name: String, data_base64: String) -> Resu
     Ok(path.display().to_string())
 }
 
+/// Lists saved projects in app storage, newest first.
+#[tauri::command]
+fn list_projects(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("projects");
+    let mut rows = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "fctsproj") {
+                let modified = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                rows.push(serde_json::json!({
+                    "path": path.display().to_string(),
+                    "name": path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                    "modified": modified,
+                }));
+            }
+        }
+    }
+    rows.sort_by(|a, b| b["modified"].as_u64().cmp(&a["modified"].as_u64()));
+    Ok(serde_json::json!(rows).to_string())
+}
+
 /// Default on-device location for a project that has not been saved yet.
 #[tauri::command]
 fn default_project_path(app: tauri::AppHandle, name: String) -> Result<String, String> {
@@ -185,7 +217,8 @@ pub fn run() {
             load_preset_packs,
             import_media,
             default_project_path,
-            export_file
+            export_file,
+            list_projects
         ])
         .run(tauri::generate_context!())
         .expect("error while running FreeCuts");
