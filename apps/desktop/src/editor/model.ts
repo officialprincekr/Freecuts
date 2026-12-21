@@ -38,6 +38,7 @@ export interface Project {
   timeline: Timeline;
   aspect?: [number, number] | null;
   cover?: number | null;
+  canvas_color?: string | null;
   [key: string]: unknown;
 }
 

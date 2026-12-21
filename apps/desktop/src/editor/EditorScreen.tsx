@@ -398,11 +398,12 @@ export function EditorScreen({
       <div className="preview">
         <div
           className="preview-frame"
-          style={
-            project.aspect
+          style={{
+            ...(project.aspect
               ? { aspectRatio: `${project.aspect[0]} / ${project.aspect[1]}` }
-              : undefined
-          }
+              : {}),
+            ...(project.canvas_color ? { background: project.canvas_color } : {}),
+          }}
         >
           {mediaSrc && mediaKind(mediaPath ?? "") === "image" ? (
             <img
@@ -799,6 +800,31 @@ export function EditorScreen({
                   </button>
                 );
               })}
+            </div>
+            <h3 className="section-title">Background</h3>
+            <div className="row" style={{ gap: 6 }}>
+              {["#000000", "#101010", "#1a1918", "#2b1b3d", "#0b2a2a", "#ffffff"].map((color) => (
+                <button
+                  key={color}
+                  aria-label={`Canvas ${color}`}
+                  className={`chip${project.canvas_color === color ? " chip-active" : ""}`}
+                  style={{ padding: 4 }}
+                  onClick={() => onChange({ ...project, canvas_color: color })}
+                >
+                  <span
+                    className="chip-dot"
+                    style={{ background: color, border: "1px solid var(--border)" }}
+                  />
+                </button>
+              ))}
+              <label className="hint">
+                Custom{" "}
+                <input
+                  type="color"
+                  defaultValue={project.canvas_color ?? "#000000"}
+                  onChange={(e) => onChange({ ...project, canvas_color: e.target.value })}
+                />
+              </label>
             </div>
             <h3 className="section-title">Cover</h3>
             <label className="hint" style={{ display: "block" }}>

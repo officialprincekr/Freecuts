@@ -25,6 +25,9 @@ pub struct Project {
     /// Optional cover frame shown as the project thumbnail.
     #[serde(default)]
     pub cover: Option<Frame>,
+    /// Optional canvas background color (`#RRGGBB`) behind scaled clips.
+    #[serde(default)]
+    pub canvas_color: Option<String>,
 }
 
 impl Project {
@@ -35,6 +38,7 @@ impl Project {
             timeline,
             aspect: None,
             cover: None,
+            canvas_color: None,
         }
     }
 
