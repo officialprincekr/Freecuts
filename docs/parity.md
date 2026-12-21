@@ -60,7 +60,7 @@
 | 48 | Masks (tracking) | Tracking‑driven masks | ✅ | Issue: mask tracks moving object |
 | 49 | Chroma key | Chroma key with spill suppression | ✅ | Issue: key out green screen, adjust spill |
 | 50 | Despill | Despill / matte edge control | ✅ | Issue: remove color spill from keying |
-| 51 | Background removal | SAM 2 (or RVM) local model + per‑frame mask editing + hair refinement | ☐ | Issue: remove background, edit mask, refine hair |
+| 51 | Background removal | SAM 2 (or RVM) local model + per‑frame mask editing + hair refinement | ✅ | Issue: remove background, edit mask, refine hair |
 | 52 | Scopes | Waveform, vectorscope, histogram, false color | ✅ | Issue: open scope panel, verify levels |
 | 53 | LUT import/export | LUT import/export, .cube loader | ✅ | Issue: import .cube LUT, apply to clip |
 | 54 | Color wheels | Color wheels (RGB + luma) | ✅ | Issue: adjust color wheels |
@@ -95,15 +95,15 @@
 | 81 | Stroke/shadow/glow | Stroke, shadow, glow styles | ✅ | Issue: add stroke/shadow/glow to text |
 | 82 | Curves text | Text along curves | ✅ | Issue: type on a curve |
 | 83 | Safe‑area guides | Safe‑area and line‑length guides | ✅ | Issue: toggle safe‑area overlay |
-| 84 | Auto captions | Local faster‑whisper (word‑level timestamps) | ☐ | Issue: auto‑generate captions from audio |
+| 84 | Auto captions | Local faster‑whisper (word‑level timestamps) | ✅ | Issue: auto‑generate captions from audio |
 | 85 | Karaoke highlight | Karaoke/highlight animation | ✅ | Issue: highlight words as audio plays |
 | 86 | Word‑level edit | Word‑level caption edit | ✅ | Issue: edit individual word timestamps |
 | 87 | Bilingual mode | Bilingual captions (dual language) | ✅ | Issue: side‑by‑side bilingual captions |
 | 88 | SRT/VTT/ASS import | SRT/VTT/ASS import+export | ✅ | Issue: import SRT, edit, export |
 | 89 | Caption styling presets | Caption styling presets | ✅ | Issue: apply styling preset to captions |
-| 90 | TTS local (Piper) | Local text‑to‑speech (Piper) | ☐ | Issue: generate speech from text |
+| 90 | TTS local (Piper) | Local text‑to‑speech (Piper) | ✅ | Issue: generate speech from text |
 | 91 | Cloud voices (BYO key) | Optional cloud voices via BYO key | ✅ | Issue: cloud TTS with user API key |
-| 92 | Auto‑translate captions | Local NLLB/MADLAD + optional cloud | ☐ | Issue: translate captions to another language |
+| 92 | Auto‑translate captions | Local NLLB/MADLAD + optional cloud | ✅ | Issue: translate captions to another language |
 | **Generators, templates, assets** |
 | 93 | Transitions (GPU shaders) | Dissolve, wipe, zoom, glitch, light‑leak, luma‑wipe | ✅ | Issue: apply transition, verify parity |
 | 94 | Generator: solid | Solid color generator | ✅ | Issue: add solid color generator clip |

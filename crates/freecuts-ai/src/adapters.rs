@@ -6,15 +6,20 @@
 //! degrading gracefully with typed [`AiError::ModelNotInstalled`] or
 //! [`AiError::RuntimeUnavailable`] / [`AiError::ProviderUnconfigured`].
 
+use crate::cli_bridge::{
+    command_failed, read_wav_mono, resample_linear, run_command, unique_temp_dir, write_wav_pcm16,
+};
 use crate::error::AiError;
-use crate::job::{CancelToken, ProgressFn};
+use crate::job::{CancelToken, Progress, ProgressFn};
 use crate::models::{ModelManifest, ModelStatus};
+use crate::nllb::NllbSession;
+use crate::onnx::{RvmSession, resolve_onnx_model};
 use crate::provider::{ByoKeyConfig, HttpTransport};
 use crate::runtime::{ProbeEnv, RuntimeCapability, RuntimeKind};
 use crate::tracker::LumaFrame;
-use freecuts_core::{CaptionCue, Fps};
+use freecuts_core::{CaptionCue, CaptionWord, Fps, Frame};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const ONNXRUNTIME_LIBS: &[&str] = &["libonnxruntime.so", "libonnxruntime.dylib", "onnxruntime.dll"];
 
@@ -379,7 +384,7 @@ impl AsrAdapter for FasterWhisperAdapter {
         req: &AsrRequest,
         ctx: &AdapterContext<'_>,
         cancel: &CancelToken,
-        _on_progress: Option<ProgressFn<'_>>,
+        on_progress: Option<ProgressFn<'_>>,
     ) -> Result<Vec<CaptionCue>, AiError> {
         cancel.check("asr_transcribe")?;
         if req.sample_rate_hz == 0 || samples.iter().any(|s| !s.is_finite()) {
@@ -387,17 +392,145 @@ impl AsrAdapter for FasterWhisperAdapter {
                 msg: "ASR requires finite samples and sample_rate_hz > 0".into(),
             });
         }
-        let (_, res) = self.evaluate(ctx);
-        let _model = res?;
-        Err(AiError::RuntimeUnavailable {
-            runtime: "faster-whisper / CTranslate2".into(),
-            feature: "auto-captions (#84)".into(),
-            reason: "CTranslate2/Whisper native bridge is disabled in pure-Rust build".into(),
-            fallback: Some("Import SRT/VTT/ASS captions manually".into()),
-            install_hint:
-                "Install faster-whisper / libctranslate2 and faster-whisper-small weights".into(),
-        })
+        let (capability, model_res) = self.evaluate(ctx);
+        let model_path = model_res?;
+
+        let whisper_bin = ctx
+            .env
+            .has_executable("FREECUTS_WHISPER_BIN", &["faster-whisper", "whisper"])
+            .ok_or_else(|| AiError::RuntimeUnavailable {
+                runtime: "faster-whisper / CTranslate2".into(),
+                feature: "auto-captions (#84)".into(),
+                reason: capability.reason.clone(),
+                fallback: Some("Import SRT/VTT/ASS captions manually".into()),
+                install_hint:
+                    "Install faster-whisper / libctranslate2 and faster-whisper-small weights"
+                        .into(),
+            })?;
+
+        self.transcribe_with_cli(
+            &whisper_bin,
+            Path::new(&model_path),
+            samples,
+            req,
+            cancel,
+            on_progress,
+        )
     }
+}
+
+impl FasterWhisperAdapter {
+    /// Runs the whisper CLI on a temporary WAV and parses its JSON transcript.
+    fn transcribe_with_cli(
+        &self,
+        bin: &Path,
+        model_dir: &Path,
+        samples: &[f32],
+        req: &AsrRequest,
+        cancel: &CancelToken,
+        mut on_progress: Option<ProgressFn<'_>>,
+    ) -> Result<Vec<CaptionCue>, AiError> {
+        let dir = unique_temp_dir("freecuts_whisper")?;
+        let result = (|| {
+            let wav = dir.join("audio.wav");
+            write_wav_pcm16(&wav, samples, req.sample_rate_hz)?;
+            // CTranslate2 model dirs are passed as-is; a single weights file is
+            // passed directly; otherwise let whisper resolve a model name.
+            let model_arg = if model_dir.join("model.bin").is_file() {
+                model_dir.display().to_string()
+            } else {
+                let mut files: Vec<PathBuf> = std::fs::read_dir(model_dir)
+                    .map(|it| it.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+                    .unwrap_or_default();
+                files.sort();
+                files
+                    .iter()
+                    .find(|p| {
+                        p.is_file()
+                            && matches!(p.extension().and_then(|e| e.to_str()), Some("pt" | "bin"))
+                    })
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| model_dir.display().to_string())
+            };
+            let mut args: Vec<String> = vec![
+                wav.display().to_string(),
+                "--model".into(),
+                model_arg,
+                "--output_dir".into(),
+                dir.display().to_string(),
+                "--output_format".into(),
+                "json".into(),
+                "--word_timestamps".into(),
+                "True".into(),
+                "--fp16".into(),
+                "False".into(),
+            ];
+            if let Some(lang) = &req.language {
+                args.push("--language".into());
+                args.push(lang.clone());
+            }
+            cancel.check("asr_transcribe")?;
+            let output = run_command(bin, &args, None)?;
+            if !output.status.success() {
+                return Err(command_failed(bin, "auto-captions (#84)", &output));
+            }
+
+            let json_path = dir.join("audio.json");
+            let raw = std::fs::read_to_string(&json_path).map_err(|e| AiError::InvalidInput {
+                msg: format!("whisper wrote no {}: {e}", json_path.display()),
+            })?;
+            parse_whisper_json(&raw, req.fps)
+        })();
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Some(progress) = on_progress.as_mut() {
+            progress(&Progress::new("asr_transcribe", 1, 1));
+        }
+        result
+    }
+}
+
+/// Parses the JSON emitted by the whisper CLI into caption cues.
+fn parse_whisper_json(raw: &str, fps: Fps) -> Result<Vec<CaptionCue>, AiError> {
+    let value: serde_json::Value = serde_json::from_str(raw)
+        .map_err(|e| AiError::InvalidInput { msg: format!("bad whisper JSON: {e}") })?;
+    let to_frame = |secs: f64| -> Frame {
+        let r = fps.rational();
+        Frame((secs * r.num() as f64 / r.den() as f64).round() as i64)
+    };
+    let segments = value
+        .get("segments")
+        .and_then(|s| s.as_array())
+        .ok_or_else(|| AiError::InvalidInput { msg: "whisper JSON has no segments".into() })?;
+    let mut cues = Vec::with_capacity(segments.len());
+    for seg in segments {
+        let text = seg.get("text").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let start = to_frame(seg.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0));
+        let end = to_frame(seg.get("end").and_then(|v| v.as_f64()).unwrap_or(0.0));
+        let words = seg
+            .get("words")
+            .and_then(|w| w.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|w| {
+                        let text = w.get("word").and_then(|t| t.as_str())?.trim();
+                        if text.is_empty() {
+                            return None;
+                        }
+                        Some(CaptionWord {
+                            text: text.to_string(),
+                            start: to_frame(w.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0)),
+                            end: to_frame(w.get("end").and_then(|v| v.as_f64()).unwrap_or(0.0)),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        cues.push(CaptionCue { start, end: end.max(start), text, secondary_text: None, words });
+    }
+    Ok(cues)
 }
 
 // === #51: ONNX Matting / Segmentation (SAM2 / RVM) ===
@@ -464,21 +597,36 @@ impl MattingAdapter for OnnxMattingAdapter {
         req: &MattingRequest<'_>,
         ctx: &AdapterContext<'_>,
         cancel: &CancelToken,
-        _on_progress: Option<ProgressFn<'_>>,
+        mut on_progress: Option<ProgressFn<'_>>,
     ) -> Result<Vec<LumaFrame>, AiError> {
         cancel.check("onnx_matting")?;
         if req.frames.is_empty() {
             return Err(AiError::InvalidInput { msg: "matting requires at least 1 frame".into() });
         }
-        let (_, res) = self.evaluate(ctx);
-        let _model = res?;
-        Err(AiError::RuntimeUnavailable {
-            runtime: "ONNX Runtime".into(),
-            feature: "background-removal (#51)".into(),
-            reason: "ONNX native bridge is disabled in pure-Rust build".into(),
-            fallback: Some("Use ChromaKey / LumaMask / Rect/Ellipse/Freeform masks".into()),
-            install_hint: "Install ONNX Runtime (libonnxruntime)".into(),
-        })
+        let (_, model_path_res) = self.evaluate(ctx);
+        let model_path = model_path_res?;
+        let model_path = resolve_onnx_model(std::path::Path::new(&model_path))?;
+
+        // RVM is fully convolutional: run at the first frame's size, rounded
+        // down to a multiple of 32 (the model's deepest stride).
+        let first = &req.frames[0];
+        let height = (first.height as usize / 32 * 32).max(32);
+        let width = (first.width as usize / 32 * 32).max(32);
+        let mut rvm = RvmSession::from_file(&model_path, height, width)?;
+
+        let total = req.frames.len();
+        let mut alpha_frames = Vec::with_capacity(total);
+        for (i, frame) in req.frames.iter().enumerate() {
+            cancel.check("onnx_matting")?;
+            let alpha = rvm.process(frame)?;
+            // Soft matte: keep the model's continuous alpha as a grayscale frame.
+            let data: Vec<u8> = alpha.iter().map(|&a| (a * 255.0).round() as u8).collect();
+            alpha_frames.push(LumaFrame::new(width as u32, height as u32, data)?);
+            if let Some(progress) = on_progress.as_mut() {
+                progress(&Progress::new("onnx_matting", i + 1, total));
+            }
+        }
+        Ok(alpha_frames)
     }
 }
 
@@ -560,16 +708,43 @@ impl TtsAdapter for PiperTtsAdapter {
                 msg: "TTS requires non-empty text and sample_rate_hz > 0".into(),
             });
         }
-        let (_, res) = self.evaluate(ctx);
-        let _model = res?;
-        Err(AiError::RuntimeUnavailable {
-            runtime: "Piper TTS".into(),
-            feature: "text-to-speech (#90)".into(),
-            reason: "Piper CLI execution is disabled in pure-Rust adapter".into(),
-            fallback: Some("Record or import external voiceover audio".into()),
-            install_hint:
-                "Install Piper TTS + piper-en-amy or use opt-in CloudTtsAdapter (BYO key)".into(),
-        })
+        let (capability, model_res) = self.evaluate(ctx);
+        let model_path = model_res?;
+        let piper_bin =
+            ctx.env.has_executable("FREECUTS_PIPER_BIN", &["piper"]).ok_or_else(|| {
+                AiError::RuntimeUnavailable {
+                    runtime: "Piper TTS".into(),
+                    feature: "text-to-speech (#90)".into(),
+                    reason: capability.reason.clone(),
+                    fallback: Some("Record or import external voiceover audio".into()),
+                    install_hint:
+                        "Install Piper TTS + piper-en-amy or use opt-in CloudTtsAdapter (BYO key)"
+                            .into(),
+                }
+            })?;
+
+        // The voice model is the ONNX file inside the model directory.
+        let voice = resolve_onnx_model(Path::new(&model_path))?;
+        let dir = unique_temp_dir("freecuts_piper")?;
+        let result = (|| {
+            let wav = dir.join("speech.wav");
+            let args: Vec<String> = vec![
+                "--model".into(),
+                voice.display().to_string(),
+                "--output_file".into(),
+                wav.display().to_string(),
+            ];
+            cancel.check("piper_tts")?;
+            let output = run_command(&piper_bin, &args, Some(req.text.as_bytes()))?;
+            if !output.status.success() {
+                return Err(command_failed(&piper_bin, "text-to-speech (#90)", &output));
+            }
+            let (samples, rate) = read_wav_mono(&wav)?;
+            let samples = resample_linear(&samples, rate, req.sample_rate_hz);
+            Ok(TtsAudio { sample_rate_hz: req.sample_rate_hz, samples })
+        })();
+        let _ = std::fs::remove_dir_all(&dir);
+        result
     }
 }
 
@@ -742,7 +917,7 @@ impl TranslateAdapter for NllbOnnxTranslateAdapter {
         req: &TranslateRequest<'_>,
         ctx: &AdapterContext<'_>,
         cancel: &CancelToken,
-        _on_progress: Option<ProgressFn<'_>>,
+        mut on_progress: Option<ProgressFn<'_>>,
     ) -> Result<Vec<CaptionCue>, AiError> {
         cancel.check("nllb_translate")?;
         if req.source_lang.trim().is_empty() || req.target_lang.trim().is_empty() {
@@ -750,17 +925,41 @@ impl TranslateAdapter for NllbOnnxTranslateAdapter {
                 msg: "source_lang and target_lang must be non-empty".into(),
             });
         }
-        let (_, res) = self.evaluate(ctx);
-        let _model = res?;
-        Err(AiError::RuntimeUnavailable {
-            runtime: "ONNX Runtime".into(),
-            feature: "caption-translation (#92)".into(),
-            reason: "ONNX native bridge is disabled in pure-Rust build".into(),
-            fallback: Some(
-                "Edit bilingual secondary_text directly or import dual-language captions".into(),
-            ),
-            install_hint: "Install ONNX Runtime and nllb-200-distilled-600m weights".into(),
-        })
+        let (capability, model_res) = self.evaluate(ctx);
+        let model_path = model_res?;
+        if req.cues.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut session = NllbSession::from_model_dir(Path::new(&model_path)).map_err(|e| {
+            AiError::RuntimeUnavailable {
+                runtime: "ONNX Runtime (NLLB)".into(),
+                feature: "caption-translation (#92)".into(),
+                reason: format!("{}: {e}", capability.reason),
+                fallback: Some(
+                    "Edit bilingual secondary_text directly or import dual-language captions"
+                        .into(),
+                ),
+                install_hint: "Install ONNX Runtime and nllb-200-distilled-600m weights".into(),
+            }
+        })?;
+
+        let total = req.cues.len();
+        let mut out = Vec::with_capacity(total);
+        for (i, cue) in req.cues.iter().enumerate() {
+            cancel.check("nllb_translate")?;
+            let translated =
+                session.translate(&cue.text, &req.source_lang, &req.target_lang, cancel)?;
+            let mut translated_cue = cue.clone();
+            if !translated.is_empty() && translated != cue.text {
+                translated_cue.secondary_text = Some(cue.text.clone());
+                translated_cue.text = translated;
+            }
+            out.push(translated_cue);
+            if let Some(progress) = on_progress.as_mut() {
+                progress(&Progress::new("nllb_translate", i + 1, total));
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -910,6 +1109,112 @@ mod tests {
         let d = models_dir.join(id);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("model.bin"), b"dummy-weights").unwrap();
+    }
+
+    #[cfg(unix)]
+    fn write_executable(path: &Path, contents: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, contents).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn whisper_bridge_parses_cli_json_into_cues() {
+        let manifest = repo_manifest();
+        let root =
+            std::env::temp_dir().join(format!("freecuts_whisper_bridge_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let models_dir = root.join("models");
+        let bin_dir = root.join("bin");
+        std::fs::create_dir_all(&models_dir).unwrap();
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        write_dummy_model(&models_dir, "faster-whisper-small");
+
+        // Fake whisper CLI: finds --output_dir and writes a canned transcript.
+        let script = bin_dir.join("whisper");
+        write_executable(
+            &script,
+            r#"#!/bin/sh
+out=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--output_dir" ]; then out="$a"; fi
+  prev="$a"
+done
+cat > "$out/audio.json" <<'JSON'
+{"segments":[{"start":0.0,"end":2.0,"text":" Hello world","words":[{"word":" Hello","start":0.0,"end":1.0},{"word":" world","start":1.0,"end":2.0}]},{"start":2.0,"end":2.5,"text":"  ","words":[]}]}
+JSON
+"#,
+        );
+
+        let mut env = ProbeEnv::default();
+        env.env_overrides.insert("FREECUTS_WHISPER_BIN".into(), script.display().to_string());
+        let ctx = AdapterContext::new(&env, &manifest, &models_dir);
+        let cancel = CancelToken::new();
+        let adapter = FasterWhisperAdapter::default();
+        let req =
+            AsrRequest { sample_rate_hz: 16_000, fps: Fps::FPS_30, language: Some("en".into()) };
+        let cues = adapter.transcribe(&vec![0.0f32; 1600], &req, &ctx, &cancel, None).unwrap();
+        assert_eq!(cues.len(), 1, "blank segments are dropped");
+        assert_eq!(cues[0].text, "Hello world");
+        assert_eq!(cues[0].start, Frame(0));
+        assert_eq!(cues[0].end, Frame(60));
+        assert_eq!(cues[0].words.len(), 2);
+        assert_eq!(cues[0].words[1].text, "world");
+        assert_eq!(cues[0].words[1].start, Frame(30));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn piper_bridge_synthesizes_wav_and_resamples() {
+        let manifest = repo_manifest();
+        let root =
+            std::env::temp_dir().join(format!("freecuts_piper_bridge_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let models_dir = root.join("models");
+        let bin_dir = root.join("bin");
+        std::fs::create_dir_all(models_dir.join("piper-en-amy")).unwrap();
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        std::fs::write(models_dir.join("piper-en-amy").join("voice.onnx"), b"voice").unwrap();
+
+        let expected_wav = root.join("expected.wav");
+        let ramp: Vec<f32> = (0..50).map(|i| i as f32 / 50.0).collect();
+        write_wav_pcm16(&expected_wav, &ramp, 22_050).unwrap();
+
+        // Fake piper CLI: copies a canned WAV to --output_file.
+        let script = bin_dir.join("piper");
+        write_executable(
+            &script,
+            &format!(
+                r#"#!/bin/sh
+out=""; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--output_file" ]; then out="$a"; fi
+  prev="$a"
+done
+cat "{}" > "$out"
+"#,
+                expected_wav.display()
+            ),
+        );
+
+        let mut env = ProbeEnv::default();
+        env.env_overrides.insert("FREECUTS_PIPER_BIN".into(), script.display().to_string());
+        let ctx = AdapterContext::new(&env, &manifest, &models_dir);
+        let cancel = CancelToken::new();
+        let adapter = PiperTtsAdapter::default();
+        let req = TtsRequest {
+            text: "hello".into(),
+            voice: "piper-en-amy".into(),
+            sample_rate_hz: 16_000,
+        };
+        let audio = adapter.synthesize(&req, &ctx, &cancel, None).unwrap();
+        assert_eq!(audio.sample_rate_hz, 16_000);
+        // 50 samples at 22050 Hz resampled to 16000 Hz.
+        assert_eq!(audio.samples.len(), 36);
+        assert!(audio.samples.iter().all(|s| s.is_finite()));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

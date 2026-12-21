@@ -5,9 +5,11 @@
 //! Zero network calls by default, zero GPU/CUDA/ONNX runtime required to build.
 
 pub mod adapters;
+mod cli_bridge;
 pub mod error;
 pub mod job;
 pub mod models;
+pub mod nllb;
 pub mod onnx;
 pub mod ops;
 pub mod provider;
