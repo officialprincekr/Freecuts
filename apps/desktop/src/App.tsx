@@ -2,46 +2,26 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
-import { ExportDialog } from "./ExportDialog";
+import { EditorScreen } from "./editor/EditorScreen";
+import type { Project } from "./editor/model";
 import { SettingsPanel } from "./SettingsPanel";
-
-interface Clip {
-  id: number;
-  name: string;
-  start: number;
-  duration: number;
-}
-
-interface Track {
-  id: number;
-  kind: string;
-  name: string;
-  clips: Clip[];
-}
-
-interface Timeline {
-  fps: { num: number; den: number };
-  tracks: Track[];
-}
-
-interface Project {
-  schema_version: number;
-  name: string;
-  timeline: Timeline;
-}
 
 export function App() {
   const [path, setPath] = useState("");
   const [project, setProject] = useState<Project | null>(null);
+  const [savedJson, setSavedJson] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
-  const [showExport, setShowExport] = useState(false);
   const [opening, setOpening] = useState(false);
+
+  const dirty = project !== null && JSON.stringify(project) !== savedJson;
 
   const open = async () => {
     setOpening(true);
     try {
       const json: string = await invoke("open_project", { path });
-      setProject(JSON.parse(json) as Project);
+      const parsed = JSON.parse(json) as Project;
+      setProject(parsed);
+      setSavedJson(JSON.stringify(parsed));
       setError(null);
     } catch (e) {
       setError(String(e));
@@ -54,12 +34,33 @@ export function App() {
   const save = async () => {
     if (!project || !path) return;
     try {
-      await invoke("save_project", { path, projectJson: JSON.stringify(project) });
+      const json = JSON.stringify(project);
+      await invoke("save_project", { path, projectJson: json });
+      setSavedJson(json);
       setError(null);
     } catch (e) {
       setError(String(e));
     }
   };
+
+  if (project) {
+    return (
+      <>
+        {error && (
+          <pre className="error" style={{ margin: 12 }}>
+            {error}
+          </pre>
+        )}
+        <EditorScreen
+          project={project}
+          onChange={setProject}
+          onClose={() => setProject(null)}
+          onSave={() => void save()}
+          canSave={path !== "" && dirty}
+        />
+      </>
+    );
+  }
 
   return (
     <main className="shell">
@@ -79,52 +80,16 @@ export function App() {
           aria-label="Project file path"
           onChange={(e) => setPath(e.target.value)}
         />
-        <button className="btn" onClick={() => void open()} disabled={opening}>
-          {opening ? "Opening…" : "Open"}
-        </button>
-        <button className="btn" onClick={() => void save()} disabled={!project}>
-          Save
-        </button>
-        <button className="btn" onClick={() => setShowExport(true)}>
-          Export
+        <button className="btn btn-accent" onClick={() => void open()} disabled={opening}>
+          {opening ? "Opening…" : "Open project"}
         </button>
       </div>
 
       {error && <pre className="error" style={{ marginTop: 12 }}>{error}</pre>}
 
-      {project && (
-        <section className="panel">
-          <h2 className="panel-title">
-            {project.name} · schema v{project.schema_version} · {project.timeline.fps.num}/
-            {project.timeline.fps.den} fps
-          </h2>
-          {project.timeline.tracks.map((track) => (
-            <div key={track.id} style={{ marginBottom: 8 }}>
-              <strong>
-                {track.name} <span className="hint">({track.kind})</span>
-              </strong>
-              <ul className="clip-list">
-                {track.clips.map((clip) => (
-                  <li key={clip.id}>
-                    {clip.name} [{clip.start}, {clip.start + clip.duration})
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </section>
-      )}
-
       <CatalogPanel />
       <AiPanel />
       <SettingsPanel />
-
-      {showExport && (
-        <ExportDialog
-          projectName={project?.name ?? "freecuts-project"}
-          onClose={() => setShowExport(false)}
-        />
-      )}
     </main>
   );
 }

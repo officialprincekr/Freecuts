@@ -1,0 +1,352 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { ExportSheet } from "./ExportSheet";
+import {
+  EditHistory,
+  addTextClip,
+  addTrack,
+  deleteClip,
+  duplicateClip,
+  fpsOf,
+  setOpacity,
+  setSpeed,
+  splitClip,
+  toggleFreeze,
+  toggleReverse,
+  totalFrames,
+  type Clip,
+  type Project,
+} from "./model";
+
+interface Selection {
+  trackId: number;
+  clipId: number;
+}
+
+const PX_PER_FRAME = 2;
+
+const SPEED_STEPS = [1000, 2000, 500, 1500, 250, 4000];
+
+export function EditorScreen({
+  project,
+  onChange,
+  onClose,
+  onSave,
+  canSave,
+}: {
+  project: Project;
+  onChange: (next: Project) => void;
+  onClose: () => void;
+  onSave: () => void;
+  canSave: boolean;
+}) {
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [playhead, setPlayhead] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [toolPanel, setToolPanel] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<Record<string, string[]>>({});
+  const [textDraft, setTextDraft] = useState("Title");
+  const history = useRef(new EditHistory());
+  const [, setHistoryTick] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const fps = fpsOf(project.timeline);
+  const total = totalFrames(project);
+  const selected =
+    selection &&
+    project.timeline.tracks
+      .find((t) => t.id === selection.trackId)
+      ?.clips.find((c) => c.id === selection.clipId);
+
+  // Real preview clock: advances one frame at the project rate.
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setInterval(() => {
+      setPlayhead((f) => (f + 1 > total ? 0 : f + 1));
+    }, 1000 / Math.max(1, fps));
+    return () => window.clearInterval(id);
+  }, [playing, fps, total]);
+
+  // Keep the playhead centered while playing.
+  useEffect(() => {
+    if (playing && scrollRef.current) {
+      scrollRef.current.scrollLeft = playhead * PX_PER_FRAME;
+    }
+  }, [playhead, playing]);
+
+  useEffect(() => {
+    invoke<string>("ai_catalog")
+      .then((json) => setCatalog(JSON.parse(json) as Record<string, string[]>))
+      .catch(() => setCatalog({}));
+  }, []);
+
+  const apply = (op: (p: Project) => Project | null) => {
+    const next = op(project);
+    if (!next) return;
+    history.current.push(project);
+    setHistoryTick((t) => t + 1);
+    onChange(next);
+  };
+
+  const undo = () => {
+    const prev = history.current.undo(project);
+    if (prev) {
+      setHistoryTick((t) => t + 1);
+      onChange(prev);
+    }
+  };
+
+  const redo = () => {
+    const next = history.current.redo(project);
+    if (next) {
+      setHistoryTick((t) => t + 1);
+      onChange(next);
+    }
+  };
+
+  const timeLabel = (frame: number) => {
+    const secs = frame / Math.max(1, fps);
+    const m = Math.floor(secs / 60);
+    const s = Math.floor(secs % 60);
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  };
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (el) setPlayhead(Math.round(el.scrollLeft / PX_PER_FRAME));
+  };
+
+  const seek = (frame: number) => {
+    const clamped = Math.max(0, Math.min(total, frame));
+    setPlayhead(clamped);
+    if (scrollRef.current) scrollRef.current.scrollLeft = clamped * PX_PER_FRAME;
+  };
+
+  const fullscreen = () => {
+    const el = document.documentElement;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void el.requestFullscreen?.();
+  };
+
+  const cycleSpeed = () => {
+    if (!selected || !selection) return;
+    const idx = SPEED_STEPS.indexOf(selected.speed_milli);
+    const next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+    apply((p) => setSpeed(p, selection.trackId, selection.clipId, next));
+  };
+
+  return (
+    <div className="editor">
+      {/* ---- top bar ---- */}
+      <div className="editor-bar">
+        <button className="icon-btn" aria-label="Close editor" onClick={onClose}>
+          ✕
+        </button>
+        <span className="editor-title">{project.name}</span>
+        <button className="pill" onClick={() => setShowExport(true)}>
+          1080p ▾
+        </button>
+        <button className="btn btn-accent" onClick={() => setShowExport(true)}>
+          Export
+        </button>
+      </div>
+
+      {/* ---- preview canvas ---- */}
+      <div className="preview">
+        <div className="preview-frame">
+          <span className="preview-time">{timeLabel(playhead)}</span>
+          <span className="preview-hint">Preview · {project.timeline.tracks.length} tracks</span>
+          <button className="icon-btn preview-fullscreen" aria-label="Fullscreen" onClick={fullscreen}>
+            ⤢
+          </button>
+        </div>
+      </div>
+
+      {/* ---- transport ---- */}
+      <div className="transport">
+        <button className="icon-btn" aria-label="Undo" disabled={!history.current.canUndo()} onClick={undo}>
+          ↶
+        </button>
+        <button className="icon-btn" aria-label="Redo" disabled={!history.current.canRedo()} onClick={redo}>
+          ↷
+        </button>
+        <span className="transport-time">
+          {timeLabel(playhead)} / {timeLabel(total)}
+        </span>
+        <button
+          className="play-btn"
+          aria-label={playing ? "Pause" : "Play"}
+          onClick={() => setPlaying((v) => !v)}
+        >
+          {playing ? "⏸" : "▶"}
+        </button>
+        <button className="icon-btn" aria-label="Fullscreen" onClick={fullscreen}>
+          ⤢
+        </button>
+      </div>
+
+      {/* ---- timeline ---- */}
+      <div className="timeline">
+        <div className="timeline-ruler" />
+        <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll}>
+          <div
+            className="timeline-content"
+            style={{ width: (total + 60) * PX_PER_FRAME + 400 }}
+            onClick={() => setSelection(null)}
+          >
+            {project.timeline.tracks.map((track) => (
+              <div key={track.id} className="tl-track">
+                <span className="tl-label">
+                  {track.name} <em>{track.kind}</em>
+                </span>
+                <div className="tl-strip">
+                  {track.clips.map((clip) => {
+                    const active = selection?.trackId === track.id && selection.clipId === clip.id;
+                    return (
+                      <button
+                        key={clip.id}
+                        className={`tl-clip${active ? " tl-clip-active" : ""} tl-clip-${track.kind.toLowerCase()}`}
+                        style={{ left: clip.start * PX_PER_FRAME, width: Math.max(14, clip.duration * PX_PER_FRAME) }}
+                        title={`${clip.name} [${clip.start}, ${clip.start + clip.duration})`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelection({ trackId: track.id, clipId: clip.id });
+                          seek(clip.start);
+                        }}
+                      >
+                        {clip.name}
+                        {clip.reversed && " ⟲"}
+                        {clip.freeze_frame !== null && " ❄"}
+                        {clip.speed_milli !== 1000 && ` ${clip.speed_milli / 1000}x`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="playhead" />
+      </div>
+
+      {/* ---- context toolbar ---- */}
+      <div className="toolbar">
+        {selected && selection ? (
+          <>
+            <button className="tool" onClick={() => setSelection(null)}>
+              ‹ Back
+            </button>
+            <button
+              className="tool"
+              onClick={() => apply((p) => splitClip(p, selection.trackId, selection.clipId, playhead))}
+            >
+              Split
+            </button>
+            <button className="tool" onClick={cycleSpeed}>
+              Speed {selected.speed_milli / 1000}x
+            </button>
+            <button
+              className="tool"
+              onClick={() => apply((p) => toggleReverse(p, selection.trackId, selection.clipId))}
+            >
+              Reverse
+            </button>
+            <button
+              className="tool"
+              onClick={() => apply((p) => toggleFreeze(p, selection.trackId, selection.clipId, playhead))}
+            >
+              {selected.freeze_frame !== null ? "Unfreeze" : "Freeze"}
+            </button>
+            <button
+              className="tool"
+              onClick={() => apply((p) => duplicateClip(p, selection.trackId, selection.clipId))}
+            >
+              Duplicate
+            </button>
+            <button
+              className="tool tool-danger"
+              onClick={() => {
+                apply((p) => deleteClip(p, selection.trackId, selection.clipId));
+                setSelection(null);
+              }}
+            >
+              Delete
+            </button>
+            <label className="tool" style={{ cursor: "default" }}>
+              Opacity
+              <input
+                type="range"
+                min={0}
+                max={100}
+                defaultValue={100}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  apply((p) => setOpacity(p, selection.trackId, selection.clipId, v));
+                }}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
+              Text
+            </button>
+            <button className="tool" onClick={() => onChange(addTrack(project, "Audio"))}>
+              Audio
+            </button>
+            <button className="tool" onClick={() => onChange(addTrack(project, "Video"))}>
+              Overlay
+            </button>
+            <button className="tool" onClick={() => setToolPanel(toolPanel === "effects" ? null : "effects")}>
+              Effects
+            </button>
+            <button className="tool" onClick={() => setToolPanel(toolPanel === "filters" ? null : "filters")}>
+              Filters
+            </button>
+            <button className="tool" onClick={onSave} disabled={!canSave}>
+              Save
+            </button>
+          </>
+        )}
+      </div>
+
+      {toolPanel === "text" && (
+        <div className="tool-sheet">
+          <div className="row">
+            <input className="input grow" value={textDraft} onChange={(e) => setTextDraft(e.target.value)} />
+            <button
+              className="btn btn-accent"
+              onClick={() => {
+                onChange(addTextClip(project, playhead, textDraft));
+                setToolPanel(null);
+              }}
+            >
+              Add text
+            </button>
+          </div>
+        </div>
+      )}
+      {(toolPanel === "effects" || toolPanel === "filters") && (
+        <div className="tool-sheet">
+          <p className="hint">
+            <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
+            {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
+          </p>
+        </div>
+      )}
+
+      {showExport && (
+        <ExportSheet
+          project={project}
+          durationFrames={total}
+          onClose={() => setShowExport(false)}
+          onSaveProject={onSave}
+          canSave={canSave}
+        />
+      )}
+    </div>
+  );
+}
+
+export type { Clip };

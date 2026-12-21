@@ -1,0 +1,222 @@
+// Editor-side project model and pure edit operations.
+// The project stays the JSON that freecuts-core produced; these helpers are
+// the UI's local edit layer with an undo stack.
+
+export interface Clip {
+  id: number;
+  name: string;
+  start: number;
+  duration: number;
+  source_in: number;
+  reversed: boolean;
+  speed_milli: number;
+  freeze_frame: number | null;
+  animations?: Record<string, unknown>;
+  rich_text?: { content: string } | null;
+  [key: string]: unknown;
+}
+
+export interface Track {
+  id: number;
+  kind: string;
+  name: string;
+  locked: boolean;
+  clips: Clip[];
+}
+
+export interface Timeline {
+  fps: { num: number; den: number };
+  tracks: Track[];
+}
+
+export interface Project {
+  schema_version: number;
+  name: string;
+  timeline: Timeline;
+  [key: string]: unknown;
+}
+
+export function fpsOf(timeline: Timeline): number {
+  return timeline.fps.num / timeline.fps.den;
+}
+
+export function totalFrames(project: Project): number {
+  let max = 0;
+  for (const track of project.timeline.tracks) {
+    for (const clip of track.clips) max = Math.max(max, clip.start + clip.duration);
+  }
+  return max;
+}
+
+function nextClipId(project: Project): number {
+  let max = 0;
+  for (const track of project.timeline.tracks) {
+    for (const clip of track.clips) max = Math.max(max, clip.id);
+  }
+  return max + 1;
+}
+
+function clone(project: Project): Project {
+  return JSON.parse(JSON.stringify(project)) as Project;
+}
+
+function findClip(project: Project, trackId: number, clipId: number): [Track, Clip] | null {
+  const track = project.timeline.tracks.find((t) => t.id === trackId);
+  const clip = track?.clips.find((c) => c.id === clipId);
+  return track && clip ? [track, clip] : null;
+}
+
+/** Splits a clip at `at` (timeline frame). Returns null when nothing changes. */
+export function splitClip(project: Project, trackId: number, clipId: number, at: number): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  if (at <= clip.start || at >= clip.start + clip.duration) return null;
+  const right: Clip = {
+    ...JSON.parse(JSON.stringify(clip)),
+    id: nextClipId(next),
+    name: `${clip.name} (2)`,
+    start: at,
+    duration: clip.start + clip.duration - at,
+    source_in: clip.source_in + (at - clip.start),
+  };
+  clip.duration = at - clip.start;
+  found[0].clips.push(right);
+  found[0].clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
+/** Deletes a clip. */
+export function deleteClip(project: Project, trackId: number, clipId: number): Project | null {
+  const next = clone(project);
+  const track = next.timeline.tracks.find((t) => t.id === trackId);
+  if (!track) return null;
+  const before = track.clips.length;
+  track.clips = track.clips.filter((c) => c.id !== clipId);
+  return track.clips.length === before ? null : next;
+}
+
+/** Duplicates a clip right after its end. */
+export function duplicateClip(project: Project, trackId: number, clipId: number): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  found[0].clips.push({
+    ...JSON.parse(JSON.stringify(clip)),
+    id: nextClipId(next),
+    name: `${clip.name} (copy)`,
+    start: clip.start + clip.duration,
+  });
+  found[0].clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
+/** Sets the speed (milli) and rescales the timeline duration to match. */
+export function setSpeed(project: Project, trackId: number, clipId: number, speedMilli: number): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  const clamped = Math.min(100_000, Math.max(100, Math.round(speedMilli)));
+  if (clamped === clip.speed_milli) return null;
+  clip.duration = Math.max(1, Math.round((clip.duration * clip.speed_milli) / clamped));
+  clip.speed_milli = clamped;
+  return next;
+}
+
+/** Toggles reverse playback. */
+export function toggleReverse(project: Project, trackId: number, clipId: number): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].reversed = !found[1].reversed;
+  return next;
+}
+
+/** Freezes the clip on the source frame under `at`, or clears the hold. */
+export function toggleFreeze(project: Project, trackId: number, clipId: number, at: number): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  if (clip.freeze_frame !== null) {
+    clip.freeze_frame = null;
+  } else {
+    const local = Math.max(0, Math.min(clip.duration - 1, at - clip.start));
+    clip.freeze_frame = clip.source_in + local;
+  }
+  return next;
+}
+
+/** Sets clip opacity (0..1) through the composite state. */
+export function setOpacity(project: Project, trackId: number, clipId: number, opacity: number): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const composite = (found[1].composite ?? {}) as Record<string, unknown>;
+  found[1].composite = { ...composite, opacity: Math.min(1, Math.max(0, opacity)) };
+  return next;
+}
+
+/** Adds a track of `kind` and returns the new project. */
+export function addTrack(project: Project, kind: string): Project {
+  const next = clone(project);
+  const id = next.timeline.tracks.reduce((m, t) => Math.max(m, t.id), 0) + 1;
+  const prefix = kind === "Audio" ? "A" : kind === "Text" ? "T" : "V";
+  next.timeline.tracks.push({ id, kind, name: `${prefix}${id}`, locked: false, clips: [] });
+  return next;
+}
+
+/** Appends a text clip at the playhead. */
+export function addTextClip(project: Project, at: number, content: string): Project {
+  let next = addTrack(project, "Text");
+  const track = [...next.timeline.tracks].reverse().find((t) => t.kind === "Text")!;
+  track.clips.push({
+    id: nextClipId(next),
+    name: content.slice(0, 24) || "Text",
+    start: at,
+    duration: 90,
+    source_in: 0,
+    reversed: false,
+    speed_milli: 1000,
+    freeze_frame: null,
+    rich_text: { content },
+  });
+  return next;
+}
+
+/** Local undo/redo stack over project snapshots. */
+export class EditHistory {
+  private past: Project[] = [];
+  private future: Project[] = [];
+
+  push(previous: Project): void {
+    this.past.push(previous);
+    this.future = [];
+    if (this.past.length > 50) this.past.shift();
+  }
+
+  undo(current: Project): Project | null {
+    const previous = this.past.pop();
+    if (!previous) return null;
+    this.future.push(current);
+    return previous;
+  }
+
+  redo(current: Project): Project | null {
+    const next = this.future.pop();
+    if (!next) return null;
+    this.past.push(current);
+    return next;
+  }
+
+  canUndo(): boolean {
+    return this.past.length > 0;
+  }
+
+  canRedo(): boolean {
+    return this.future.length > 0;
+  }
+}

@@ -1,0 +1,144 @@
+import { useState } from "react";
+import { fpsOf, type Project } from "./model";
+
+const RESOLUTIONS = [480, 720, 1080, 1440, 2160];
+const RATES = [24, 25, 30, 50, 60];
+
+export function ExportSheet({
+  project,
+  durationFrames,
+  onClose,
+  onSaveProject,
+  canSave,
+}: {
+  project: Project;
+  durationFrames: number;
+  onClose: () => void;
+  onSaveProject: () => void;
+  canSave: boolean;
+}) {
+  const sourceFps = fpsOf(project.timeline);
+  const [resolution, setResolution] = useState(Math.min(RESOLUTIONS.length - 1, 2));
+  const [rate, setRate] = useState(Math.min(RATES.length - 1, 2));
+  const [quality, setQuality] = useState(1); // low, recommended, high
+  const [format, setFormat] = useState<"video" | "gif">("video");
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const height = RESOLUTIONS[resolution];
+  const width = Math.round((height * 16) / 9 / 2) * 2;
+  const fps = RATES[rate];
+  const pixels = width * height;
+  const recommendedMbps = Math.max(1, (pixels * fps * 0.1) / 1_000_000);
+  const bitrateMbps = recommendedMbps * [0.5, 1, 2][quality];
+  const durationSecs = durationFrames / Math.max(1, sourceFps);
+  const estimatedMb = (bitrateMbps * durationSecs) / 8;
+
+  const saveJob = () => {
+    const job = {
+      schema_version: 1,
+      project: project.name,
+      output_path: `${project.name}.${format === "gif" ? "gif" : "mp4"}`,
+      preset: {
+        name: `custom-${height}p${fps}`,
+        width,
+        height,
+        fps: { num: fps, den: 1 },
+        codec: format === "gif" ? "Gif" : "H264",
+        bitrate_kbps: Math.round(bitrateMbps * 1000),
+      },
+      encoder: "Software",
+      prefer_stream_copy: false,
+      watermark: false,
+    };
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(job, null, 2)], { type: "application/json" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${project.name}.export-job.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setMsg("Export job spec saved (no watermark, no resolution cap).");
+  };
+
+  const slider = (label: string, hint: string, value: number, max: number, onChange: (v: number) => void) => (
+    <div style={{ marginBottom: 10 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+        <strong>{label}</strong>
+        <span className="hint">
+          {value}/{max}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={max}
+        value={value}
+        style={{ width: "100%" }}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <div className="hint">{hint}</div>
+    </div>
+  );
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+          <strong>Export settings</strong>
+          <div className="row" style={{ gap: 4 }}>
+            {(["video", "gif"] as const).map((f) => (
+              <button
+                key={f}
+                className={`chip${format === f ? " chip-active" : ""}`}
+                onClick={() => setFormat(f)}
+                aria-pressed={format === f}
+              >
+                {f.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {slider(
+          "Resolution",
+          "Higher resolution creates larger files",
+          resolution,
+          RESOLUTIONS.length - 1,
+          setResolution,
+        )}
+        <div className="hint" style={{ marginTop: -8, marginBottom: 8 }}>
+          {width}×{height}
+        </div>
+
+        {slider("Frame rate", "Matches the source when possible", rate, RATES.length - 1, setRate)}
+        <div className="hint" style={{ marginTop: -8, marginBottom: 8 }}>
+          {fps} fps
+        </div>
+
+        {slider("Code rate", `Low · Recommended (${recommendedMbps.toFixed(1)} Mbps) · High`, quality, 2, setQuality)}
+        <div className="hint" style={{ marginTop: -8, marginBottom: 8 }}>
+          {bitrateMbps.toFixed(1)} Mbps
+        </div>
+
+        <p className="hint" style={{ textAlign: "center", margin: "10px 0" }}>
+          Estimated file size: ~{estimatedMb.toFixed(1)} MB
+        </p>
+
+        {msg && <p className="hint" style={{ color: "var(--ok-text)" }}>{msg}</p>}
+
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn" disabled={!canSave} onClick={onSaveProject}>
+            Save project
+          </button>
+          <button className="btn btn-accent" onClick={saveJob}>
+            Export
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
