@@ -460,8 +460,7 @@ body {
 }
 
 .timeline-ruler {
-  height: 18px;
-  border-bottom: 1px solid var(--border);
+  height: 4px;
   background: var(--surface);
 }
 
@@ -499,6 +498,30 @@ body {
   align-items: center;
   height: 34px;
   margin-bottom: 4px;
+}
+
+.tl-ruler {
+  position: relative;
+  height: 18px;
+  margin-bottom: 4px;
+}
+
+.tl-ruler-spacer {
+  height: 22px;
+  display: block;
+}
+
+.tl-tick {
+  position: absolute;
+  top: 0;
+  height: 12px;
+  border-left: 1px solid var(--border);
+  padding-left: 3px;
+  font-size: 9px;
+  line-height: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .tl-label {

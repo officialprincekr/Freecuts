@@ -199,6 +199,7 @@ export function EditorScreen({
         <div className="timeline-ruler" />
         <div className="timeline-body">
           <div className="timeline-rail" aria-hidden="true">
+            <span className="tl-ruler-spacer" />
             {project.timeline.tracks.map((track) => (
               <span key={track.id} className="tl-label">
                 {track.name} <em>{track.kind}</em>
@@ -211,6 +212,18 @@ export function EditorScreen({
               style={{ width: (total + 60) * PX_PER_FRAME + 400 }}
               onClick={() => setSelection(null)}
             >
+              <div className="tl-ruler" aria-hidden="true">
+                {Array.from({ length: Math.floor(total / Math.max(1, fps)) + 2 }, (_, i) => (
+                  <span
+                    key={i}
+                    className="tl-tick"
+                    style={{ left: i * Math.max(1, fps) * PX_PER_FRAME }}
+                  >
+                    {String(Math.floor(i / 60)).padStart(2, "0")}:
+                    {String(i % 60).padStart(2, "0")}
+                  </span>
+                ))}
+              </div>
               {project.timeline.tracks.map((track) => (
                 <div key={track.id} className="tl-track">
                   <div className="tl-strip">
