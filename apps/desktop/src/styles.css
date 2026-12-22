@@ -1152,6 +1152,19 @@ body {
   font-weight: 600;
 }
 
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.sheet-head strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
 @keyframes sheet-in {
   from {
     transform: translateY(24px);

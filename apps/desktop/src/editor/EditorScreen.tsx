@@ -197,6 +197,17 @@ export function EditorScreen({
     setToolPanel(null);
   };
 
+  // Shared sheet header: title on the left, explicit close on the right
+  // (backdrop, swipe, Escape and the system back button do the same).
+  const SheetHeader = ({ title }: { title: string }) => (
+    <div className="sheet-head">
+      <strong>{title}</strong>
+      <button type="button" className="icon-btn" aria-label="Close sheet" onClick={closeSheets}>
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+  );
+
   useEffect(() => {
     const base = window.history.state;
     window.history.pushState({ freecuts: "editor" }, "");
@@ -1357,7 +1368,7 @@ export function EditorScreen({
       {clipSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setClipSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Clip</strong>
+            <SheetHeader title="Clip" />
             <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
@@ -1427,7 +1438,7 @@ export function EditorScreen({
       {projectSheet && (
         <div className="sheet-backdrop" onClick={() => setProjectSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Project</strong>
+            <SheetHeader title="Project" />
             <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
@@ -1684,7 +1695,7 @@ export function EditorScreen({
       {aspectSheet && (
         <div className="sheet-backdrop" onClick={() => setAspectSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Aspect ratio</strong>
+            <SheetHeader title="Aspect ratio" />
             <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(
                 [
@@ -1731,7 +1742,7 @@ export function EditorScreen({
         return (
           <div className="sheet-backdrop" onClick={() => setFiltersSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
-              <strong>Filters</strong>
+              <SheetHeader title="Filters" />
               <div className="row" style={{ gap: 6, margin: "12px 0", maxHeight: 200, overflowY: "auto" }}>
                 {(catalog["color_filters"] ?? []).map((name) => (
                   <button
@@ -1784,7 +1795,7 @@ export function EditorScreen({
       {speedSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setSpeedSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Speed</strong>
+            <SheetHeader title="Speed" />
             <h3 className="section-title">Constant</h3>
             <div className="row" style={{ gap: 6 }}>
               {[250, 500, 1000, 1500, 2000, 4000].map((milli) => (
@@ -1834,7 +1845,7 @@ export function EditorScreen({
       {animateSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setAnimateSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Animate</strong>
+            <SheetHeader title="Animate" />
             <p className="hint">Keyframe presets, written into the clip's animation curves.</p>
             <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(
@@ -1871,7 +1882,7 @@ export function EditorScreen({
       {stickersSheet && (
         <div className="sheet-backdrop" onClick={() => setStickersSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Stickers</strong>
+            <SheetHeader title="Stickers" />
             <div className="row" style={{ gap: 6, margin: "12px 0", maxHeight: 220, overflowY: "auto" }}>
               {stickers.length === 0 && <p className="hint">No stickers found in the catalog.</p>}
               {stickers.map((sticker) => (
@@ -1903,7 +1914,7 @@ export function EditorScreen({
       {captionsSheet && (
         <div className="sheet-backdrop" onClick={() => setCaptionsSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Captions</strong>
+            <SheetHeader title="Captions" />
             <div className="row" style={{ margin: "8px 0 2px", justifyContent: "space-between" }}>
               <span className="hint">Paste SRT/VTT or pick a file</span>
               <button
@@ -1968,7 +1979,7 @@ export function EditorScreen({
         return (
           <div className="sheet-backdrop" onClick={() => setAudioSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
-              <strong>Audio</strong>
+              <SheetHeader title="Audio" />
 
               <label className="hint" style={{ display: "block", marginTop: 10 }}>
                 Volume {number("gain_db", 0).toFixed(0)} dB
@@ -2030,7 +2041,7 @@ export function EditorScreen({
       {transitionSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setTransitionSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Transition into this clip</strong>
+            <SheetHeader title="Transition into this clip" />
             <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(catalog["transitions"] ?? []).map((kind) => (
                 <button
@@ -2107,7 +2118,7 @@ export function EditorScreen({
         return (
           <div className="sheet-backdrop" onClick={() => setMaskSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
-              <strong>Mask</strong>
+              <SheetHeader title="Mask" />
               <div className="row" style={{ margin: "12px 0" }}>
                 <button
                   className="chip"
@@ -2228,7 +2239,7 @@ export function EditorScreen({
       {textSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setTextSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <strong>Text</strong>
+            <SheetHeader title="Text" />
             <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
