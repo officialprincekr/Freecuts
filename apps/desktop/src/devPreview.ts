@@ -211,6 +211,11 @@ export function installDevPreviewMock(): void {
       }
       return "";
     },
+    project_thumbnail: (args) => {
+      const name = String(args?.path ?? "").split("/").pop() ?? "project";
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88"><rect width="88" height="88" fill="#262523"/><text x="44" y="52" font-size="30" fill="#a78bfa" text-anchor="middle" font-family="sans-serif">${(name[0] ?? "P").toUpperCase()}</text></svg>`;
+      return "data:image/svg+xml," + encodeURIComponent(svg);
+    },
     // Simulates a device render so the export flow is testable in a browser.
     render_project: async () => {
       await new Promise((r) => setTimeout(r, 300));

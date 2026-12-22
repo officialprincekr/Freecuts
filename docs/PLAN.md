@@ -87,6 +87,6 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] In-app render command + export UI
 - [x] APK ships ffmpeg (jniLibs), desktop ships ffmpeg (resources)
 - [ ] APK install + on-device render smoke test (needs the user)
-- [ ] Project thumbnails rendered on Home (renderer frame + cache)
+- [x] Project thumbnails rendered on Home (renderer frame + cache)
 - [ ] Waveform on audio clips (generator peak data)
 - [ ] Captions sheet: import SRT from file, not only paste

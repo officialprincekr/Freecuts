@@ -498,12 +498,13 @@ run(
     await wait(600);
     const rows = [...document.querySelectorAll(".project-row")];
     const draftName = rows[0]?.textContent?.trim() ?? "";
+    const hasThumb = !!document.querySelector(".project-row img");
     rows[0]?.click();
     await wait(500);
     const resumed = !!document.querySelector(".editor");
-    return JSON.stringify({ emptyHint, inEditor, draftCount: rows.length, isDraft: draftName.includes("Untitled"), resumed });
+    return JSON.stringify({ emptyHint, inEditor, draftCount: rows.length, isDraft: draftName.includes("Untitled"), hasThumb, resumed });
   })()`,
-  { emptyHint: true, inEditor: true, draftCount: 1, isDraft: true, resumed: true },
+  { emptyHint: true, inEditor: true, draftCount: 1, isDraft: true, hasThumb: true, resumed: true },
 );
 
 // 18. Dragging a clip onto another track moves it there (cross-track drop).

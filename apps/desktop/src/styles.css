@@ -1292,6 +1292,12 @@ body {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
+.project-thumb-img {
+  object-fit: cover;
+  padding: 0;
+  background: var(--surface-2);
+}
+
 .project-meta {
   flex: 1;
   min-width: 0;

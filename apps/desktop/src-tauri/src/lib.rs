@@ -270,6 +270,42 @@ fn media_thumbnail(app: tauri::AppHandle, path: String) -> Result<String, String
     Ok(out.display().to_string())
 }
 
+/// Rendered first frame of a project, cached by path + modification time.
+/// Returns "" when the project cannot be rendered.
+#[tauri::command]
+fn project_thumbnail(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let source = std::path::Path::new(&path);
+    let modified = std::fs::metadata(source)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let dir =
+        app.path().app_data_dir().map_err(|e| e.to_string())?.join("thumbnails").join("projects");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String = path.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    let out = dir.join(format!("{safe}-{modified}.png"));
+    if out.exists() {
+        return Ok(out.display().to_string());
+    }
+    let project = Project::load(source).map_err(|e| e.to_string())?;
+    let mp4 = dir.join(format!("{safe}-{modified}.mp4"));
+    let settings =
+        freecuts_render::RenderSettings { width: 320, height: 180, ..Default::default() };
+    freecuts_render::render_timeline_range(
+        &project.timeline,
+        freecuts_render::FrameRange::new(Frame(0), Frame(1)),
+        &mp4,
+        &settings,
+    )
+    .map_err(|e| e.to_string())?;
+    let result = freecuts_render::extract_thumbnail(&mp4, &out, 160).map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&mp4);
+    result?;
+    Ok(out.display().to_string())
+}
+
 /// Renders the timeline to an MP4 inside app storage and returns its path.
 ///
 /// Encoding quality: libx264 (CRF) when the FFmpeg build has it, else the
@@ -408,6 +444,7 @@ pub fn run() {
             apply_text_style,
             set_text_animation,
             media_thumbnail,
+            project_thumbnail,
             render_project
         ])
         .run(tauri::generate_context!())

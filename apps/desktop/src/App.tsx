@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { EditorScreen } from "./editor/EditorScreen";
@@ -20,6 +20,14 @@ const phoneFrame = () =>
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("frame") === "phone";
 
 const WELCOME_KEY = "freecuts-welcomed";
+
+/** Webview URL for an on-device media path (asset protocol inside Tauri). */
+function assetSrc(path: string): string {
+  const internals = (window as unknown as { __TAURI_INTERNALS__?: { convertFileSrc?: unknown } })
+    .__TAURI_INTERNALS__;
+  if (internals && typeof internals.convertFileSrc === "function") return convertFileSrc(path);
+  return path;
+}
 
 function needsWelcome(): boolean {
   if (import.meta.env.DEV && new URLSearchParams(window.location.search).size > 0) return false;
@@ -117,6 +125,24 @@ export function App() {
       })
       .catch(() => setProjects([]));
   }, [project]);
+
+  // Project cards show a rendered first frame; one call per path.
+  const [projectThumbs, setProjectThumbs] = useState<Record<string, string>>({});
+  const thumbPending = useRef(new Set<string>());
+  useEffect(() => {
+    for (const row of projects) {
+      if (row.path in projectThumbs || thumbPending.current.has(row.path)) continue;
+      thumbPending.current.add(row.path);
+      invoke<string>("project_thumbnail", { path: row.path })
+        .then((thumb) => {
+          setProjectThumbs((prev) => (row.path in prev ? prev : { ...prev, [row.path]: thumb }));
+        })
+        .catch(() => {
+          setProjectThumbs((prev) => (row.path in prev ? prev : { ...prev, [row.path]: "" }));
+        })
+        .finally(() => thumbPending.current.delete(row.path));
+    }
+  }, [projects, projectThumbs]);
 
   const newProject = async () => {
     const name = `Untitled ${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}`;
@@ -329,9 +355,17 @@ export function App() {
                     })();
                   }}
                 >
-                  <span className="project-thumb" aria-hidden="true">
-                    {row.name.slice(0, 1).toUpperCase()}
-                  </span>
+                  {projectThumbs[row.path] ? (
+                    <img
+                      className="project-thumb project-thumb-img"
+                      src={assetSrc(projectThumbs[row.path])}
+                      alt=""
+                    />
+                  ) : (
+                    <span className="project-thumb" aria-hidden="true">
+                      {row.name.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
                   <span className="project-meta">
                     <strong>{row.name}</strong>
                     <span className="hint">
