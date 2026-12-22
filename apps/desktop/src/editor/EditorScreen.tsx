@@ -1822,6 +1822,23 @@ export function EditorScreen({
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <SheetHeader title="Speed" />
             <h3 className="section-title">Constant</h3>
+            <label className="hint" style={{ display: "block", margin: "0 0 8px" }}>
+              {(selected.speed_milli / 1000).toFixed(2)}x
+              <input
+                type="range"
+                min={25}
+                max={400}
+                defaultValue={selected.speed_milli / 10}
+                aria-label="Speed"
+                style={{ width: "100%" }}
+                onChange={(e) =>
+                  onChange(
+                    setSpeed(project, selection.trackId, selection.clipId, Number(e.target.value) * 10) ??
+                      project,
+                  )
+                }
+              />
+            </label>
             <div className="row" style={{ gap: 6 }}>
               {[250, 500, 1000, 1500, 2000, 4000].map((milli) => (
                 <button
@@ -2168,18 +2185,24 @@ export function EditorScreen({
           <div className="sheet-backdrop" onClick={() => setMaskSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
               <SheetHeader title="Mask" />
-              <div className="row" style={{ margin: "12px 0" }}>
+              <div className="shape-row" style={{ margin: "12px 0" }}>
                 <button
-                  className="chip"
+                  className="shape-card"
                   onClick={() => addMask({ Rect: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } })}
                 >
-                  <Icon name="overlay" /> Rectangle
+                  <svg viewBox="0 0 40 24" aria-hidden="true">
+                    <rect x="7" y="4" width="26" height="16" rx="2" />
+                  </svg>
+                  Rectangle
                 </button>
                 <button
-                  className="chip"
+                  className="shape-card"
                   onClick={() => addMask({ Ellipse: { cx: 0.5, cy: 0.5, rx: 0.4, ry: 0.4 } })}
                 >
-                  <Icon name="eye" /> Ellipse
+                  <svg viewBox="0 0 40 24" aria-hidden="true">
+                    <ellipse cx="20" cy="12" rx="13" ry="8" />
+                  </svg>
+                  Ellipse
                 </button>
               </div>
               {masks.length === 0 && <p className="hint">No masks on this clip yet.</p>}
