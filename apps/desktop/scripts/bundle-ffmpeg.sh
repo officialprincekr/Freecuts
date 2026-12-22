@@ -47,7 +47,7 @@ fi
 cd "$FFMPEG"
 PKG_CONFIG_PATH="$WORK/freetype-prefix/lib/pkgconfig" ./configure \
   --target-os=android --arch=aarch64 --enable-cross-compile \
-  --cc="$CC" \
+  --cc="$CC" --strip="$STRIP" \
   --enable-static --disable-shared --enable-pic --enable-small \
   --disable-doc --disable-debug --disable-avdevice \
   --disable-gpl --disable-nonfree \
