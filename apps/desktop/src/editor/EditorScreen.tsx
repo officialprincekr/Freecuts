@@ -1996,6 +1996,8 @@ export function EditorScreen({
         const number = (key: string, fallback: number) =>
           typeof strip[key] === "number" ? (strip[key] as number) : fallback;
         const flag = (key: string) => strip[key] === true;
+        const fades = (strip.fades ?? {}) as Record<string, unknown>;
+        const fade = (key: string) => (typeof fades[key] === "number" ? (fades[key] as number) : 0);
         const update = (patch: Record<string, unknown>) =>
           onChange(
             setAudioStrip(project, selection.trackId, selection.clipId, { ...strip, ...patch }) ??
@@ -2032,6 +2034,28 @@ export function EditorScreen({
 
               {(
                 [
+                  ["Fade in", "fade_in"],
+                  ["Fade out", "fade_out"],
+                ] as const
+              ).map(([label, key]) => (
+                <label key={key} className="hint" style={{ display: "block", marginTop: 10 }}>
+                  {label} {fade(key)}f
+                  <input
+                    type="range"
+                    min={0}
+                    max={90}
+                    defaultValue={fade(key)}
+                    style={{ width: "100%" }}
+                    aria-label={`${label} frames`}
+                    onChange={(e) =>
+                      update({ fades: { ...fades, [key]: Number(e.target.value) } })
+                    }
+                  />
+                </label>
+              ))}
+
+              {(
+                [
                   ["noise_reduction_enabled", "Noise reduction"],
                   ["voice_isolation_enabled", "Voice isolation"],
                   ["room_tone_match", "Room tone match"],
@@ -2050,7 +2074,7 @@ export function EditorScreen({
               <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
                 <button
                   className="btn"
-                  onClick={() => update({ gain_db: 0, pan: 0, noise_reduction_enabled: false, voice_isolation_enabled: false, room_tone_match: false })}
+                  onClick={() => update({ gain_db: 0, pan: 0, fades: { fade_in: 0, fade_out: 0 }, noise_reduction_enabled: false, voice_isolation_enabled: false, room_tone_match: false })}
                 >
                   Reset
                 </button>
