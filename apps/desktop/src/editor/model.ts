@@ -119,6 +119,26 @@ export function duplicateClip(project: Project, trackId: number, clipId: number)
   return next;
 }
 
+/** Moves a clip onto another track, keeping its timing. */
+export function moveClipToTrack(
+  project: Project,
+  fromTrackId: number,
+  clipId: number,
+  toTrackId: number,
+): Project | null {
+  if (fromTrackId === toTrackId) return project;
+  const next = clone(project);
+  const from = next.timeline.tracks.find((t) => t.id === fromTrackId);
+  const to = next.timeline.tracks.find((t) => t.id === toTrackId);
+  if (!from || !to || to.locked) return null;
+  const index = from.clips.findIndex((c) => c.id === clipId);
+  if (index < 0) return null;
+  const [clip] = from.clips.splice(index, 1);
+  to.clips.push(clip);
+  to.clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
 /** Sets the speed (milli) and rescales the timeline duration to match. */
 export function setSpeed(project: Project, trackId: number, clipId: number, speedMilli: number): Project | null {
   const next = clone(project);

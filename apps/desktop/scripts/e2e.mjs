@@ -483,5 +483,35 @@ run(
   { inTimeline: true, leftEditor: true, focusRestored: true },
 );
 
+// 18. Dragging a clip onto another track moves it there (cross-track drop).
+run(
+  "cross-track drag",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(200);
+    const tracks = [...document.querySelectorAll(".tl-track")];
+    const counts = () => tracks.map((t) => t.querySelectorAll(".tl-clip").length).join(",");
+    const before = counts();
+    const pill = tracks[0].querySelector(".tl-clip");
+    const r0 = tracks[0].getBoundingClientRect();
+    const r2 = tracks[2].getBoundingClientRect();
+    const x = r0.left + 100;
+    const fire = (type, cx, cy) =>
+      pill.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: cx, clientY: cy, isPrimary: true }));
+    fire("pointerdown", x, r0.top + r0.height / 2);
+    fire("pointermove", x + 10, r2.top + r2.height / 2);
+    await wait(60);
+    const highlighted = !!document.querySelector(".tl-track-drop");
+    fire("pointerup", x + 10, r2.top + r2.height / 2);
+    await wait(150);
+    const after = counts();
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    await wait(150);
+    const undone = counts();
+    return JSON.stringify({ before, highlighted, after, undone });
+  })()`,
+  { before: "2,1,1", highlighted: true, after: "1,1,2", undone: "2,1,1" },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

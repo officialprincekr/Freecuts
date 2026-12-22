@@ -677,6 +677,11 @@ body::before {
   margin-bottom: 4px;
 }
 
+.tl-track-drop .tl-strip {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .tl-ruler {
   position: relative;
   height: 18px;

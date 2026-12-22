@@ -20,6 +20,7 @@ import {
   keyframeCount,
   setAudioStrip,
   setCanvasAspect,
+  moveClipToTrack,
   renameClip,
   setClipTiming,
   setColorFilter,
@@ -531,12 +532,16 @@ export function EditorScreen({
     duration: number;
     sourceIn: number;
     mode: DragMode;
+    /** Track rows captured at drag start, for cross-track drops. */
+    rows: { id: number; locked: boolean; top: number; bottom: number }[];
   } | null>(null);
   const [drag, setDrag] = useState<{
     clipId: number;
     start: number;
     duration: number;
     sourceIn: number;
+    /** Track under the finger during a move drag (not the source track). */
+    targetTrackId?: number;
   } | null>(null);
   const dragPreviewRef = useRef<typeof drag>(null);
 
@@ -587,6 +592,16 @@ export function EditorScreen({
         duration: clip.duration,
         sourceIn: clip.source_in,
         mode,
+        // Row geometry now, so pointer moves never force layout mid-drag.
+        rows: [...document.querySelectorAll<HTMLElement>(".tl-track")].map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            id: Number(el.dataset.trackId),
+            locked: el.dataset.locked === "true",
+            top: r.top,
+            bottom: r.bottom,
+          };
+        }),
       };
       setSelection({ trackId, clipId: clip.id });
     },
@@ -597,9 +612,23 @@ export function EditorScreen({
     const d = dragRef.current;
     if (!d) return;
     const delta = Math.round((e.clientX - d.startX) / pxRef.current);
-    let next: { clipId: number; start: number; duration: number; sourceIn: number };
+    let next: {
+      clipId: number;
+      start: number;
+      duration: number;
+      sourceIn: number;
+      targetTrackId?: number;
+    };
     if (d.mode === "move") {
-      next = { clipId: d.clipId, start: Math.max(0, d.start + delta), duration: d.duration, sourceIn: d.sourceIn };
+      const row = d.rows.find((r) => e.clientY >= r.top && e.clientY <= r.bottom);
+      const targetTrackId = row && !row.locked && row.id !== d.trackId ? row.id : undefined;
+      next = {
+        clipId: d.clipId,
+        start: Math.max(0, d.start + delta),
+        duration: d.duration,
+        sourceIn: d.sourceIn,
+        targetTrackId,
+      };
     } else if (d.mode === "left") {
       const left = Math.max(-d.sourceIn, Math.min(d.duration - 1, delta));
       next = { clipId: d.clipId, start: d.start + left, duration: d.duration - left, sourceIn: d.sourceIn + left };
@@ -617,10 +646,16 @@ export function EditorScreen({
     dragPreviewRef.current = null;
     setDrag(null);
     if (!d || !preview) return;
-    if (preview.start === d.start && preview.duration === d.duration) return;
-    applyRef.current((p) =>
-      setClipTiming(p, d.trackId, d.clipId, preview.start, preview.duration, preview.sourceIn),
-    );
+    const movedTrack = preview.targetTrackId !== undefined && preview.targetTrackId !== d.trackId;
+    if (preview.start === d.start && preview.duration === d.duration && !movedTrack) return;
+    applyRef.current((p) => {
+      const timed =
+        preview.start === d.start && preview.duration === d.duration && preview.sourceIn === d.sourceIn
+          ? p
+          : setClipTiming(p, d.trackId, d.clipId, preview.start, preview.duration, preview.sourceIn);
+      if (!timed) return null;
+      return movedTrack ? moveClipToTrack(timed, d.trackId, d.clipId, preview.targetTrackId!) : timed;
+    });
   }, []);
 
   const selectClip = useCallback(
@@ -829,7 +864,12 @@ export function EditorScreen({
                 })()}
               </div>
               {project.timeline.tracks.map((track) => (
-                <div key={track.id} className="tl-track">
+                <div
+                  key={track.id}
+                  className={`tl-track${drag?.targetTrackId === track.id ? " tl-track-drop" : ""}`}
+                  data-track-id={track.id}
+                  data-locked={track.locked}
+                >
                   <div className="tl-strip">
                     {track.clips.map((clip) => {
                       const active =
