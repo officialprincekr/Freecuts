@@ -261,11 +261,7 @@ fn media_thumbnail(app: tauri::AppHandle, path: String) -> Result<String, String
     if ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&ext.as_str()) {
         return Ok(path);
     }
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("thumbnails");
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("thumbnails");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let safe: String =
         path.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '_' }).collect();
@@ -311,8 +307,7 @@ async fn render_project(
         codec,
         ..freecuts_render::RenderSettings::default()
     };
-    #[cfg(target_os = "android")]
-    point_renderer_at_bundled_ffmpeg();
+    point_renderer_at_bundled_ffmpeg(&app);
     let out_display = out.display().to_string();
     // Rendering is CPU-heavy: keep it off the async runtime's threads.
     tauri::async_runtime::spawn_blocking(move || {
@@ -324,32 +319,51 @@ async fn render_project(
     Ok(out_display)
 }
 
-/// The APK ships ffmpeg/ffprobe as native libraries; point the renderer at
-/// them when the environment has not already chosen a binary.
-#[cfg(target_os = "android")]
-fn point_renderer_at_bundled_ffmpeg() {
+/// Points the renderer at the ffmpeg that ships with this app when the
+/// environment has not already chosen one: the APK's native library dir on
+/// Android, the bundled resources on desktop.
+fn point_renderer_at_bundled_ffmpeg(app: &tauri::AppHandle) {
     if std::env::var_os("FREECUTS_FFMPEG").is_some() {
         return;
     }
-    // Outside a real Android app process (e.g. a Tauri dev build on a
-    // Termux host) the NDK context is never initialized - do nothing there.
-    let in_app = std::env::current_exe()
-        .map(|p| {
-            p.file_name().map(|n| n.to_string_lossy().contains("app_process")).unwrap_or(false)
-        })
-        .unwrap_or(false);
-    if !in_app {
-        return;
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        // Outside a real Android app process (e.g. a Tauri dev build on a
+        // Termux host) the NDK context is never initialized - do nothing there.
+        let in_app = std::env::current_exe()
+            .map(|p| {
+                p.file_name().map(|n| n.to_string_lossy().contains("app_process")).unwrap_or(false)
+            })
+            .unwrap_or(false);
+        if !in_app {
+            return;
+        }
+        let Ok(dir) = native_library_dir() else { return };
+        let ffmpeg = dir.join("libffmpeg.so");
+        if !ffmpeg.exists() {
+            return;
+        }
+        std::env::set_var("FREECUTS_FFMPEG", &ffmpeg);
+        let ffprobe = dir.join("libffprobe.so");
+        if ffprobe.exists() {
+            std::env::set_var("FREECUTS_FFPROBE", ffprobe);
+        }
     }
-    let Ok(dir) = native_library_dir() else { return };
-    let ffmpeg = dir.join("libffmpeg.so");
-    if !ffmpeg.exists() {
-        return;
-    }
-    std::env::set_var("FREECUTS_FFMPEG", &ffmpeg);
-    let ffprobe = dir.join("libffprobe.so");
-    if ffprobe.exists() {
-        std::env::set_var("FREECUTS_FFPROBE", ffprobe);
+    #[cfg(not(target_os = "android"))]
+    {
+        // The installer ships ffmpeg under the resource dir (bin/ffmpeg.exe).
+        let Ok(dir) = app.path().resource_dir() else { return };
+        let bin = dir.join("bin");
+        let ffmpeg = bin.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+        if !ffmpeg.exists() {
+            return;
+        }
+        std::env::set_var("FREECUTS_FFMPEG", &ffmpeg);
+        let ffprobe = bin.join(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
+        if ffprobe.exists() {
+            std::env::set_var("FREECUTS_FFPROBE", ffprobe);
+        }
     }
 }
 
