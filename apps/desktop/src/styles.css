@@ -694,22 +694,45 @@ body {
 /* transport */
 
 .transport {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 6px 12px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 
+.transport-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.transport-side-end {
+  justify-content: flex-end;
+}
+
+/* The play control is the anchor: always the exact center of the row. */
+.transport .play-btn {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.transport .play-btn:active {
+  transform: translateX(-50%) scale(0.9);
+}
+
 .transport-time {
-  font-size: 12px;
+  font-size: 11px;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  min-width: 110px;
+  min-width: 0;
   text-align: center;
 }
 

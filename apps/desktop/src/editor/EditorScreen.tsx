@@ -927,14 +927,16 @@ export function EditorScreen({
 
       {/* ---- transport ---- */}
       <div className="transport">
-        <button className="icon-btn" aria-label="Undo" disabled={!history.current.canUndo()} onClick={undo}>
-          <Icon name="undo" />
-        </button>
-        <button className="icon-btn" aria-label="Redo" disabled={!history.current.canRedo()} onClick={redo}>
-          <Icon name="redo" />
-        </button>
-        <span className="transport-time" ref={timecodeRef}>
-          {timeLabel(playhead)} / {timeLabel(total)}
+        <span className="transport-side">
+          <button className="icon-btn" aria-label="Undo" disabled={!history.current.canUndo()} onClick={undo}>
+            <Icon name="undo" />
+          </button>
+          <button className="icon-btn" aria-label="Redo" disabled={!history.current.canRedo()} onClick={redo}>
+            <Icon name="redo" />
+          </button>
+          <span className="transport-time" ref={timecodeRef}>
+            {timeLabel(playhead)} / {timeLabel(total)}
+          </span>
         </span>
         <button
           className="play-btn"
@@ -943,25 +945,27 @@ export function EditorScreen({
         >
           <Icon name={playing ? "pause" : "play"} />
         </button>
-        <span className="zoom-controls">
-          <button
-            className="icon-btn"
-            aria-label="Zoom timeline out"
-            onClick={() => setPxPerFrame((z) => Math.max(0.5, z / 1.5))}
-          >
-            −
-          </button>
-          <button
-            className="icon-btn"
-            aria-label="Zoom timeline in"
-            onClick={() => setPxPerFrame((z) => Math.min(12, z * 1.5))}
-          >
-            +
+        <span className="transport-side transport-side-end">
+          <span className="zoom-controls">
+            <button
+              className="icon-btn"
+              aria-label="Zoom timeline out"
+              onClick={() => setPxPerFrame((z) => Math.max(0.5, z / 1.5))}
+            >
+              −
+            </button>
+            <button
+              className="icon-btn"
+              aria-label="Zoom timeline in"
+              onClick={() => setPxPerFrame((z) => Math.min(12, z * 1.5))}
+            >
+              +
+            </button>
+          </span>
+          <button className="icon-btn" aria-label="Fullscreen" onClick={fullscreen}>
+            <Icon name="expand" />
           </button>
         </span>
-        <button className="icon-btn" aria-label="Fullscreen" onClick={fullscreen}>
-          <Icon name="expand" />
-        </button>
       </div>
 
       {/* ---- timeline ---- */}

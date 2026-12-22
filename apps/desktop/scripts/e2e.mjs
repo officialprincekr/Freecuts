@@ -328,7 +328,7 @@ run(
   `${BASE}/?screen=editor&sheet=export`,
   `(async () => { ${helpers}
     await wait(200);
-    const renderBtn = byText("button", "Render on device");
+    const renderBtn = byText("button", "Render");
     renderBtn?.click();
     await wait(700);
     const path = document.querySelector(".pre")?.textContent ?? "";

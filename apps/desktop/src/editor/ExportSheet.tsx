@@ -293,19 +293,21 @@ export function ExportSheet({
           </div>
         )}
 
-        <div className="row sheet-footer">
+        <div className="row sheet-footer" style={{ justifyContent: "space-between" }}>
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn" disabled={!canSave} onClick={onSaveProject}>
-            Save project
-          </button>
-          <button className="btn" disabled={rendering} onClick={() => void renderOnDevice()}>
-            {rendering ? "Rendering…" : "Render on device"}
-          </button>
-          <button className="btn btn-accent" onClick={() => void saveJob()}>
-            Export
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn" disabled={!canSave} onClick={onSaveProject}>
+              Save project
+            </button>
+            <button className="btn" disabled={rendering} onClick={() => void renderOnDevice()}>
+              {rendering ? "Rendering…" : "Render"}
+            </button>
+            <button className="btn btn-accent" onClick={() => void saveJob()}>
+              Export
+            </button>
+          </div>
         </div>
           </>
         )}
