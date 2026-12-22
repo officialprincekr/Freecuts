@@ -92,6 +92,7 @@ export function EditorScreen({
   const [mediaOpen, setMediaOpen] = useState(initialSheet === "media");
   const [mediaItems, setMediaItems] = useState<{ path: string; name: string; size: number }[]>([]);
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [textSheet, setTextSheet] = useState(false);
   const [maskSheet, setMaskSheet] = useState(false);
   const [transitionSheet, setTransitionSheet] = useState(false);
@@ -516,7 +517,20 @@ export function EditorScreen({
     try {
       const json = await invoke<string>("list_media");
       const parsed: unknown = JSON.parse(json);
-      setMediaItems(Array.isArray(parsed) ? (parsed as { path: string; name: string; size: number }[]) : []);
+      const items = Array.isArray(parsed)
+        ? (parsed as { path: string; name: string; size: number }[])
+        : [];
+      setMediaItems(items);
+      // Fetch thumbnails lazily; failures keep the kind icon.
+      for (const item of items) {
+        invoke<string>("media_thumbnail", { path: item.path })
+          .then((thumb) => {
+            if (thumb) {
+              setThumbs((prev) => (prev[item.path] ? prev : { ...prev, [item.path]: thumb }));
+            }
+          })
+          .catch(() => {});
+      }
     } catch {
       setMediaItems([]);
     }
@@ -2113,7 +2127,13 @@ export function EditorScreen({
                         })
                       }
                     >
-                      {kind === "image" ? (
+                      {thumbs[item.path] ? (
+                        <img
+                          src={assetSrc(thumbs[item.path])}
+                          alt=""
+                          style={{ width: 24, height: 24, borderRadius: 4, objectFit: "cover", flexShrink: 0 }}
+                        />
+                      ) : kind === "image" ? (
                         <img
                           src={assetSrc(item.path)}
                           alt=""

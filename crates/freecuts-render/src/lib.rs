@@ -867,6 +867,24 @@ pub fn render_timeline_range(
     Ok(RenderReport { encoder, warnings })
 }
 
+/// Writes a PNG thumbnail of `source`'s first frame at `width` pixels wide.
+/// Images and videos both work; it is a cache helper for the media browser.
+pub fn extract_thumbnail(source: &Path, out: &Path, width: u32) -> Result<(), RenderError> {
+    let out = Command::new(ffmpeg_bin())
+        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+        .arg(source)
+        .args(["-frames:v", "1", "-vf", &format!("scale={}:-2", width.max(2))])
+        .arg(out)
+        .output()?;
+    if !out.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Frames per second of the first video stream, as an exact rational.
 pub fn probe_fps(path: &Path) -> Result<Fps, RenderError> {
     let out = Command::new(ffprobe_bin())
@@ -1210,6 +1228,23 @@ mod tests {
         render_timeline(&tl, &out, &RenderSettings::default()).unwrap();
         assert_eq!(probe_frames(&out).unwrap(), 90);
         let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn extracts_a_thumbnail_from_a_rendered_video() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let video = tmp_out("freecuts-render-thumb-src");
+        render_timeline(&sample_timeline(), &video, &RenderSettings::default()).unwrap();
+        let png = std::env::temp_dir().join(format!("freecuts-thumb-{}.png", std::process::id()));
+        extract_thumbnail(&video, &png, 96).unwrap();
+        let bytes = std::fs::read(&png).unwrap();
+        assert!(bytes.len() > 0, "thumbnail should not be empty");
+        assert_eq!(&bytes[..4], &[0x89, b'P', b'N', b'G']);
+        let _ = std::fs::remove_file(&video);
+        let _ = std::fs::remove_file(&png);
     }
 
     #[test]

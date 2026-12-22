@@ -252,6 +252,28 @@ fn load_preset_packs(dir: String) -> Result<String, String> {
     .to_string())
 }
 
+/// Thumbnail for a media file: images are returned as-is, videos get a PNG
+/// frame cached in app storage. Returns "" when no thumbnail can be made.
+#[tauri::command]
+fn media_thumbnail(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let source = std::path::Path::new(&path);
+    let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&ext.as_str()) {
+        return Ok(path);
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("thumbnails");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String =
+        path.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '_' }).collect();
+    let out = dir.join(format!("{safe}.png"));
+    freecuts_render::extract_thumbnail(source, &out, 160).map_err(|e| e.to_string())?;
+    Ok(out.display().to_string())
+}
+
 /// Renders the timeline to an MP4 inside app storage and returns its path.
 ///
 /// Encoding quality: libx264 (CRF) when the FFmpeg build has it, else the
@@ -371,6 +393,7 @@ pub fn run() {
             list_media,
             apply_text_style,
             set_text_animation,
+            media_thumbnail,
             render_project
         ])
         .run(tauri::generate_context!())

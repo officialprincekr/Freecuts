@@ -597,5 +597,28 @@ run(
   { before: "V1,A1,T1", sheetShown: true, renamed: "Main", moved: "A1,Main,T1", afterDelete: 2, afterUndo: 3 },
 );
 
+// 22. Media sheet: items with thumbnails, multi-select and Add.
+run(
+  "media sheet",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(200);
+    byText("button", "Media")?.click();
+    await wait(300);
+    const chips = [...document.querySelectorAll(".sheet .chip")];
+    const thumbs = document.querySelectorAll(".sheet img").length;
+    chips[0]?.click();
+    chips[1]?.click();
+    await wait(100);
+    const addBtn = byText("button", "Add (2)");
+    const clipsBefore = document.querySelectorAll(".tl-clip").length;
+    addBtn?.click();
+    await wait(150);
+    const clipsAfter = document.querySelectorAll(".tl-clip").length;
+    return JSON.stringify({ chips: chips.length, thumbs, added: clipsAfter > clipsBefore });
+  })()`,
+  { chips: 3, thumbs: 1, added: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

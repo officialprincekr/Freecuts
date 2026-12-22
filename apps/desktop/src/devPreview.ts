@@ -144,6 +144,10 @@ export function installDevPreviewMock(): void {
       ]),
     default_project_path: () => "/data/app/Untitled.fctsproj",
     export_file: () => "/data/app/exports/export.json",
+    media_thumbnail: (args) => {
+      const path = String(args?.path ?? "");
+      return /\.(png|jpe?g|webp|gif|bmp)$/i.test(path) ? path : "";
+    },
     // Simulates a device render so the export flow is testable in a browser.
     render_project: async () => {
       await new Promise((r) => setTimeout(r, 300));
