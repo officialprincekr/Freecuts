@@ -238,6 +238,34 @@ export function EditorScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anySheet]);
 
+  // Desktop keyboard shortcuts for the core edit actions. Sheets take over
+  // the keyboard while open (Escape closes them), and text fields keep their
+  // native keys.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (anySheetRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      if (e.key === " ") {
+        // A focused button keeps Space for its own activation (Enter also
+        // works); anywhere else Space plays/pauses.
+        if (target?.closest?.("button, a")) return;
+        e.preventDefault();
+        setPlaying((v) => !v);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selection) {
+        e.preventDefault();
+        apply((p) => deleteClip(p, selection.trackId, selection.clipId));
+        setSelection(null);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const fps = fpsOf(project.timeline);
   const total = totalFrames(project);
   const totalRef = useRef(total);
@@ -585,7 +613,7 @@ export function EditorScreen({
           {project.name}
         </button>
         <button className="pill" onClick={() => setShowExport(true)}>
-          1080p ▾
+          1080p <span className="pill-caret" aria-hidden="true" />
         </button>
         <button className="btn btn-accent" onClick={() => setShowExport(true)}>
           Export
@@ -736,16 +764,25 @@ export function EditorScreen({
                   seek(Math.round((e.clientX - rect.left) / pxPerFrame));
                 }}
               >
-                {Array.from({ length: Math.floor(total / Math.max(1, fps)) + 2 }, (_, i) => (
-                  <span
-                    key={i}
-                    className="tl-tick"
-                    style={{ left: i * Math.max(1, fps) * pxPerFrame }}
-                  >
-                    {String(Math.floor(i / 60)).padStart(2, "0")}:
-                    {String(i % 60).padStart(2, "0")}
-                  </span>
-                ))}
+                {(() => {
+                  const fpsInt = Math.max(1, fps);
+                  // Label every N seconds so ticks never crowd at any zoom.
+                  const step = Math.max(1, Math.ceil(64 / (fpsInt * pxPerFrame)));
+                  const count = Math.ceil(total / (fpsInt * step)) + 2;
+                  return Array.from({ length: count }, (_, i) => {
+                    const secs = i * step;
+                    return (
+                      <span
+                        key={secs}
+                        className="tl-tick"
+                        style={{ left: secs * fpsInt * pxPerFrame }}
+                      >
+                        {String(Math.floor(secs / 60)).padStart(2, "0")}:
+                        {String(secs % 60).padStart(2, "0")}
+                      </span>
+                    );
+                  });
+                })()}
               </div>
               {project.timeline.tracks.map((track) => (
                 <div key={track.id} className="tl-track">
@@ -899,7 +936,11 @@ export function EditorScreen({
                 type="range"
                 min={0}
                 max={100}
-                defaultValue={100}
+                // Remount per clip so the thumb reflects the selected clip.
+                key={`${selection.trackId}-${selection.clipId}`}
+                defaultValue={Math.round(
+                  Number((selected.composite as { opacity?: number } | undefined)?.opacity ?? 1) * 100,
+                )}
                 onChange={(e) => {
                   const v = Number(e.target.value) / 100;
                   apply((p) => setOpacity(p, selection.trackId, selection.clipId, v));

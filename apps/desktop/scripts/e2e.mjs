@@ -412,5 +412,34 @@ run(
   },
 );
 
+// 15. Keyboard shortcuts: Space plays/pauses, Delete removes the selected
+// clip and Ctrl+Z brings it back.
+run(
+  "keyboard shortcuts",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    const key = (k, extra = {}) =>
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...extra }));
+    await wait(100);
+    key(" ");
+    await wait(120);
+    const playing = !!document.querySelector('button[aria-label="Pause"]');
+    key(" ");
+    await wait(120);
+    const paused = !!document.querySelector('button[aria-label="Play"]');
+    document.querySelector(".tl-clip")?.click();
+    await wait(80);
+    const before = document.querySelectorAll(".tl-clip").length;
+    key("Delete");
+    await wait(120);
+    const afterDelete = document.querySelectorAll(".tl-clip").length;
+    key("z", { ctrlKey: true });
+    await wait(120);
+    const afterUndo = document.querySelectorAll(".tl-clip").length;
+    return JSON.stringify({ playing, paused, before, afterDelete, afterUndo });
+  })()`,
+  { playing: true, paused: true, before: 4, afterDelete: 3, afterUndo: 4 },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
