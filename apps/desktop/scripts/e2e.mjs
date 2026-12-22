@@ -441,5 +441,28 @@ run(
   { playing: true, paused: true, before: 4, afterDelete: 3, afterUndo: 4 },
 );
 
+// 16. Pinch zooms the timeline (two-pointer gesture on the scroll area).
+run(
+  "pinch zoom",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(200);
+    const scroller = document.querySelector(".timeline-scroll");
+    const pill = document.querySelector(".tl-clip");
+    const w0 = pill.getBoundingClientRect().width;
+    const fire = (type, id, x, y) =>
+      scroller.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, clientX: x, clientY: y, isPrimary: id === 1 }));
+    fire("pointerdown", 1, 100, 300);
+    fire("pointerdown", 2, 200, 300);
+    fire("pointermove", 2, 300, 300);
+    await wait(120);
+    const w1 = pill.getBoundingClientRect().width;
+    fire("pointerup", 1, 100, 300);
+    fire("pointerup", 2, 300, 300);
+    return JSON.stringify({ zoomed: w1 > w0 * 1.5 });
+  })()`,
+  { zoomed: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

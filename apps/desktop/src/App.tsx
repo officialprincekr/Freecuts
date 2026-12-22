@@ -247,8 +247,8 @@ export function App() {
           [
             { icon: "plus", label: "New", action: () => void newProject() },
             { icon: "text", label: "Captions", action: () => switchTab("ai") },
-            { icon: "filters", label: "Catalog", action: () => switchTab("catalog") },
-            { icon: "eye", label: "Themes", action: () => switchTab("settings") },
+            { icon: "library", label: "Catalog", action: () => switchTab("catalog") },
+            { icon: "settings", label: "Themes", action: () => switchTab("settings") },
           ] as const
         ).map((tool) => (
           <button key={tool.label} type="button" className="quick-tile" onClick={tool.action}>
@@ -349,10 +349,10 @@ export function App() {
       <nav className="bottom-nav" aria-label="Sections">
         {(
           [
-            { id: "home", icon: "eye", label: "Home" },
-            { id: "catalog", icon: "filters", label: "Catalog" },
-            { id: "ai", icon: "effects", label: "AI" },
-            { id: "settings", icon: "speed", label: "Settings" },
+            { id: "home", icon: "home", label: "Home" },
+            { id: "catalog", icon: "library", label: "Catalog" },
+            { id: "ai", icon: "sparkles", label: "AI" },
+            { id: "settings", icon: "settings", label: "Settings" },
           ] as const
         ).map((item) => (
           <button

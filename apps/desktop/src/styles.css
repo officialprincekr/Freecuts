@@ -654,6 +654,8 @@ body::before {
   flex: 1;
   overflow-x: auto;
   overflow-y: auto;
+  /* Keep the browser's pinch-zoom away: two fingers zoom the timeline. */
+  touch-action: pan-x pan-y;
   /* Half a viewport of lead-in so the playhead can sit on frame 0. */
   padding-left: 50%;
 }

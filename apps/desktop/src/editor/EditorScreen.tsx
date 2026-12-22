@@ -534,6 +534,35 @@ export function EditorScreen({
   } | null>(null);
   const dragPreviewRef = useRef<typeof drag>(null);
 
+  // Pinch-to-zoom on the timeline: two pointers scale pxPerFrame around the
+  // value at gesture start. A pinch cancels any clip drag it interrupted.
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ dist: number; px: number } | null>(null);
+  const beginPinch = () => {
+    const [a, b] = [...pointersRef.current.values()];
+    pinchRef.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), px: pxRef.current };
+    dragRef.current = null;
+    dragPreviewRef.current = null;
+    setDrag(null);
+  };
+  const onTimelinePointerDown = (e: React.PointerEvent) => {
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointersRef.current.size === 2) beginPinch();
+  };
+  const onTimelinePointerMove = (e: React.PointerEvent) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pinch = pinchRef.current;
+    if (!pinch || pointersRef.current.size < 2 || pinch.dist <= 0) return;
+    const [a, b] = [...pointersRef.current.values()];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    setPxPerFrame(Math.min(12, Math.max(0.5, (pinch.px * dist) / pinch.dist)));
+  };
+  const onTimelinePointerEnd = (e: React.PointerEvent) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) pinchRef.current = null;
+  };
+
   const startDrag = useCallback(
     (e: React.PointerEvent, trackId: number, clip: Clip, mode: DragMode) => {
       e.stopPropagation();
@@ -751,7 +780,15 @@ export function EditorScreen({
               </div>
             ))}
           </div>
-          <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll}>
+          <div
+            className="timeline-scroll"
+            ref={scrollRef}
+            onScroll={onScroll}
+            onPointerDown={onTimelinePointerDown}
+            onPointerMove={onTimelinePointerMove}
+            onPointerUp={onTimelinePointerEnd}
+            onPointerCancel={onTimelinePointerEnd}
+          >
             <div
               className="timeline-content"
               style={{ width: (total + 60) * pxPerFrame + 400 }}
@@ -992,7 +1029,7 @@ export function EditorScreen({
               <Icon name="text" /> Captions
             </button>
             <button className="tool" onClick={() => void openStickers()}>
-              <Icon name="effects" /> Stickers
+              <Icon name="sparkles" /> Stickers
             </button>
             <button className="tool" onClick={onSave} disabled={!canSave}>
               <Icon name="save" /> Save
