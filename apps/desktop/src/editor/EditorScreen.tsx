@@ -99,6 +99,7 @@ export function EditorScreen({
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [textSheet, setTextSheet] = useState(false);
+  const [textSheetTab, setTextSheetTab] = useState<"style" | "animate" | "look">("style");
   const [maskSheet, setMaskSheet] = useState(false);
   const [transitionSheet, setTransitionSheet] = useState(false);
   const [audioSheet, setAudioSheet] = useState(false);
@@ -2258,137 +2259,157 @@ export function EditorScreen({
                 }}
               />
             </div>
-            <h3 className="section-title">Style</h3>
-            <div className="row" style={{ gap: 6 }}>
-              {(catalog["text_styles"] ?? []).map((style) => (
+            <div className="tab-row" role="tablist" aria-label="Text options">
+              {(["style", "animate", "look"] as const).map((t) => (
                 <button
-                  key={style}
-                  className="chip"
-                  onClick={() =>
-                    void invoke<string>("apply_text_style", {
-                      richTextJson: JSON.stringify(
-                        selected.rich_text ?? { content: textContent },
-                      ),
-                      style,
-                    }).then((json) => {
-                      const parsed = JSON.parse(json) as unknown;
-                      onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
-                    })
-                  }
+                  key={t}
+                  role="tab"
+                  aria-selected={textSheetTab === t}
+                  className={`tab${textSheetTab === t ? " tab-active" : ""}`}
+                  onClick={() => setTextSheetTab(t)}
                 >
-                  {style}
+                  {t === "style" ? "Style" : t === "animate" ? "Animate" : "Look"}
                 </button>
               ))}
             </div>
 
-            <h3 className="section-title">Animation</h3>
-            <div className="row" style={{ gap: 6 }}>
-              {(catalog["text_animations"] ?? []).map((animation) => (
-                <button
-                  key={animation}
-                  className="chip"
-                  onClick={() =>
-                    void invoke<string>("set_text_animation", {
-                      richTextJson: JSON.stringify(
-                        selected.rich_text ?? { content: textContent },
-                      ),
-                      animation,
-                    }).then((json) => {
-                      const parsed = JSON.parse(json) as unknown;
-                      onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
-                    })
-                  }
-                >
-                  {animation}
-                </button>
-              ))}
-            </div>
+            {textSheetTab === "style" && (
+              <div className="row" style={{ gap: 6 }}>
+                {(catalog["text_styles"] ?? []).map((style) => (
+                  <button
+                    key={style}
+                    className="chip"
+                    onClick={() =>
+                      void invoke<string>("apply_text_style", {
+                        richTextJson: JSON.stringify(
+                          selected.rich_text ?? { content: textContent },
+                        ),
+                        style,
+                      }).then((json) => {
+                        const parsed = JSON.parse(json) as unknown;
+                        onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
+                      })
+                    }
+                  >
+                    {style}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            <h3 className="section-title">Look</h3>
-            <div className="row" style={{ gap: 10 }}>
-              <label className="hint">
-                Size{" "}
-                <input
-                  type="range"
-                  min={12}
-                  max={160}
-                  defaultValue={(selected.rich_text as { font_size_px?: number } | undefined)?.font_size_px ?? 48}
-                  onChange={(e) =>
+            {textSheetTab === "animate" && (
+              <div className="row" style={{ gap: 6 }}>
+                {(catalog["text_animations"] ?? []).map((animation) => (
+                  <button
+                    key={animation}
+                    className="chip"
+                    onClick={() =>
+                      void invoke<string>("set_text_animation", {
+                        richTextJson: JSON.stringify(
+                          selected.rich_text ?? { content: textContent },
+                        ),
+                        animation,
+                      }).then((json) => {
+                        const parsed = JSON.parse(json) as unknown;
+                        onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
+                      })
+                    }
+                  >
+                    {animation}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {textSheetTab === "look" && (
+              <>
+                <div className="row" style={{ gap: 10 }}>
+                  <label className="hint">
+                    Size{" "}
+                    <input
+                      type="range"
+                      min={12}
+                      max={160}
+                      defaultValue={(selected.rich_text as { font_size_px?: number } | undefined)?.font_size_px ?? 48}
+                      onChange={(e) =>
+                        onChange(
+                          setRichText(project, selection.trackId, selection.clipId, {
+                            ...(selected.rich_text ?? { content: textContent }),
+                            font_size_px: Number(e.target.value),
+                          }) ?? project,
+                        )
+                      }
+                    />
+                  </label>
+                  <label className="hint">
+                    Color{" "}
+                    <input
+                      type="color"
+                      defaultValue={
+                        ((selected.rich_text as { color?: string } | undefined)?.color ?? "#E4E4E7")
+                      }
+                      onChange={(e) =>
+                        onChange(
+                          setRichText(project, selection.trackId, selection.clipId, {
+                            ...(selected.rich_text ?? { content: textContent }),
+                            color: e.target.value,
+                          }) ?? project,
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+                <h3 className="section-title">Effects</h3>
+                {(() => {
+                  const effects = (((selected.rich_text as { effects?: Record<string, unknown> } | undefined)
+                    ?.effects ?? {}) as Record<string, unknown>);
+                  const num = (key: string) => (typeof effects[key] === "number" ? (effects[key] as number) : 0);
+                  const col = (key: string, fallback: string) =>
+                    typeof effects[key] === "string" ? (effects[key] as string) : fallback;
+                  const setEffect = (patch: Record<string, unknown>) =>
                     onChange(
                       setRichText(project, selection.trackId, selection.clipId, {
                         ...(selected.rich_text ?? { content: textContent }),
-                        font_size_px: Number(e.target.value),
+                        effects: { ...effects, ...patch },
                       }) ?? project,
-                    )
-                  }
-                />
-              </label>
-              <label className="hint">
-                Color{" "}
-                <input
-                  type="color"
-                  defaultValue={
-                    ((selected.rich_text as { color?: string } | undefined)?.color ?? "#E4E4E7")
-                  }
-                  onChange={(e) =>
-                    onChange(
-                      setRichText(project, selection.trackId, selection.clipId, {
-                        ...(selected.rich_text ?? { content: textContent }),
-                        color: e.target.value,
-                      }) ?? project,
-                    )
-                  }
-                />
-              </label>
-            </div>
+                    );
+                  return (
+                    <>
+                      {(
+                        [
+                          ["Stroke", "stroke_px", "stroke_color", "#000000", 20],
+                          ["Shadow", "shadow_px", "shadow_color", "#000000", 24],
+                          ["Glow", "glow_radius", "glow_color", "#a78bfa", 30],
+                        ] as const
+                      ).map(([label, pxKey, colorKey, fallback, max]) => (
+                        <div key={pxKey} className="row" style={{ gap: 10, marginBottom: 6 }}>
+                          <span className="hint" style={{ minWidth: 46 }}>
+                            {label}
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={max}
+                            defaultValue={num(pxKey)}
+                            aria-label={`${label} amount`}
+                            style={{ flex: 1 }}
+                            onChange={(e) => setEffect({ [pxKey]: Number(e.target.value) })}
+                          />
+                          <input
+                            type="color"
+                            aria-label={`${label} color`}
+                            defaultValue={col(colorKey, fallback)}
+                            onChange={(e) => setEffect({ [colorKey]: e.target.value })}
+                          />
+                        </div>
+                      ))}
+                    </>
+                  );
+                })()}
+              </>
+            )}
 
-            <h3 className="section-title">Effects</h3>
-            {(() => {
-              const effects = (((selected.rich_text as { effects?: Record<string, unknown> } | undefined)
-                ?.effects ?? {}) as Record<string, unknown>);
-              const num = (key: string) => (typeof effects[key] === "number" ? (effects[key] as number) : 0);
-              const col = (key: string, fallback: string) =>
-                typeof effects[key] === "string" ? (effects[key] as string) : fallback;
-              const setEffect = (patch: Record<string, unknown>) =>
-                onChange(
-                  setRichText(project, selection.trackId, selection.clipId, {
-                    ...(selected.rich_text ?? { content: textContent }),
-                    effects: { ...effects, ...patch },
-                  }) ?? project,
-                );
-              return (
-                <>
-                  {(
-                    [
-                      ["Stroke", "stroke_px", "stroke_color", "#000000", 20],
-                      ["Shadow", "shadow_px", "shadow_color", "#000000", 24],
-                      ["Glow", "glow_radius", "glow_color", "#a78bfa", 30],
-                    ] as const
-                  ).map(([label, pxKey, colorKey, fallback, max]) => (
-                    <div key={pxKey} className="row" style={{ gap: 10, marginBottom: 6 }}>
-                      <span className="hint" style={{ minWidth: 46 }}>
-                        {label}
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={max}
-                        defaultValue={num(pxKey)}
-                        aria-label={`${label} amount`}
-                        style={{ flex: 1 }}
-                        onChange={(e) => setEffect({ [pxKey]: Number(e.target.value) })}
-                      />
-                      <input
-                        type="color"
-                        aria-label={`${label} color`}
-                        defaultValue={col(colorKey, fallback)}
-                        onChange={(e) => setEffect({ [colorKey]: e.target.value })}
-                      />
-                    </div>
-                  ))}
-                </>
-              );
-            })()}
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
               <button className="btn btn-accent" onClick={() => setTextSheet(false)}>
                 Done
