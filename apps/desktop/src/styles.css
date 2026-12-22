@@ -370,8 +370,7 @@ body {
   border-bottom-color: var(--accent);
 }
 
-/* Mask shape picker. */
-.shape-row {
+/* Mask shape picker. */.shape-row {
   display: flex;
   gap: 8px;
 }
@@ -404,6 +403,37 @@ body {
   stroke: currentColor;
   fill: none;
   stroke-width: 1.5;
+}
+
+/* Filter option grid. */
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 12px 0;
+}
+
+.filter-card {
+  padding: 12px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease);
+}
+
+.filter-card:hover {
+  border-color: var(--accent);
+}
+
+.filter-card[aria-pressed="true"] {
+  border-color: var(--text);
 }
 
 /* Text style picker: cards sample the style's real look. */

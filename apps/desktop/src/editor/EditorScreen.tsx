@@ -1768,11 +1768,13 @@ export function EditorScreen({
           <div className="sheet-backdrop" onClick={() => setFiltersSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
               <SheetHeader title="Filters" />
-              <div className="row" style={{ gap: 6, margin: "12px 0", maxHeight: 200, overflowY: "auto" }}>
+              {/* Option grid; per-filter previews need renderer data that the
+                  catalog does not carry yet. */}
+              <div className="filter-grid">
                 {(catalog["color_filters"] ?? []).map((name) => (
                   <button
                     key={name}
-                    className={`chip${current === name ? " chip-active" : ""}`}
+                    className="filter-card"
                     aria-pressed={current === name}
                     onClick={() =>
                       onChange(setColorFilter(project, selection.trackId, selection.clipId, name, strength) ?? project)

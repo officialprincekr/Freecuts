@@ -716,5 +716,25 @@ run(
   { before: "80px", afterGapClose: "76px", afterRipple: "0", count: 99 },
 );
 
+// 25. Home catalog tabs switch the preview strip; See all opens Catalog.
+run(
+  "home catalog tabs",
+  `${BASE}/?frame=phone`,
+  `(async () => { ${helpers}
+    await wait(700);
+    const tabs = [...document.querySelectorAll(".tab-row .tab")];
+    const firstHasImage = !!document.querySelector(".asset-card img");
+    tabs[1]?.click();
+    await wait(250);
+    const secondHasImage = !!document.querySelector(".asset-card img");
+    const secondSrc = document.querySelector(".asset-card img")?.getAttribute("src") ?? "";
+    byText("button", "See all")?.click();
+    await wait(300);
+    const catalogOpen = !!document.querySelector(".panel");
+    return JSON.stringify({ tabCountAtLeastTwo: tabs.length >= 2, firstHasImage, secondHasImage, secondSrc, catalogOpen });
+  })()`,
+  { tabCountAtLeastTwo: true, firstHasImage: true, secondHasImage: true, catalogOpen: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
