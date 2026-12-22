@@ -513,5 +513,28 @@ run(
   { before: "2,1,1", highlighted: true, after: "1,1,2", undone: "2,1,1" },
 );
 
+// 19. Dragging near another clip's edge snaps to it (magnetic timeline).
+run(
+  "magnetic snapping",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(200);
+    const title = [...document.querySelectorAll(".tl-clip")].find((el) => el.textContent.trim().startsWith("Title"));
+    const row = title.closest(".tl-track").getBoundingClientRect();
+    const r = title.getBoundingClientRect();
+    const x = r.left + 10;
+    const y = row.top + row.height / 2;
+    const fire = (type, cx, cy) =>
+      title.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: cx, clientY: cy, isPrimary: true }));
+    fire("pointerdown", x, y);
+    fire("pointermove", x + 96, y); // raw start would be frame 58
+    fire("pointerup", x + 96, y);
+    await wait(150);
+    const pill = [...document.querySelectorAll(".tl-clip")].find((el) => el.textContent.trim().startsWith("Title"));
+    return JSON.stringify({ left: pill.style.left });
+  })()`,
+  { left: "120px" }, // frame 60: snapped to the neighbouring clips' edge
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

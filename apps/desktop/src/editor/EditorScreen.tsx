@@ -119,6 +119,8 @@ export function EditorScreen({
   // identity (a new callback would re-render every pill).
   const pxRef = useRef(pxPerFrame);
   pxRef.current = pxPerFrame;
+  const playheadRef = useRef(0);
+  playheadRef.current = playhead;
   // The visible slice of the timeline. Only clips near it are rendered:
   // the layout cost of a timeline scales with the mounted pills, so a
   // 1000-clip project would otherwise pay ~200 ms per layout pass.
@@ -544,6 +546,8 @@ export function EditorScreen({
     targetTrackId?: number;
   } | null>(null);
   const dragPreviewRef = useRef<typeof drag>(null);
+  const projectRef = useRef(project);
+  projectRef.current = project;
 
   // Pinch-to-zoom on the timeline: two pointers scale pxPerFrame around the
   // value at gesture start. A pinch cancels any clip drag it interrupted.
@@ -622,9 +626,32 @@ export function EditorScreen({
     if (d.mode === "move") {
       const row = d.rows.find((r) => e.clientY >= r.top && e.clientY <= r.bottom);
       const targetTrackId = row && !row.locked && row.id !== d.trackId ? row.id : undefined;
+      // Magnetic edges: snap the moved clip's start or end to the playhead
+      // and to other clips' edges when within a few pixels.
+      const threshold = 8 / pxRef.current;
+      const candidates: number[] = [playheadRef.current];
+      for (const t of projectRef.current.timeline.tracks) {
+        for (const c of t.clips) {
+          if (c.id === d.clipId) continue;
+          candidates.push(c.start, c.start + c.duration);
+        }
+      }
+      const nearest = (value: number): { at: number; dist: number } => {
+        let best = { at: value, dist: threshold };
+        for (const cand of candidates) {
+          const dist = Math.abs(cand - value);
+          if (dist < best.dist) best = { at: cand, dist };
+        }
+        return best;
+      };
+      const rawStart = Math.max(0, d.start + delta);
+      const byStart = nearest(rawStart);
+      const byEnd = nearest(rawStart + d.duration);
+      const snapped =
+        byEnd.dist < byStart.dist ? byEnd.at - d.duration : byStart.at;
       next = {
         clipId: d.clipId,
-        start: Math.max(0, d.start + delta),
+        start: Math.max(0, snapped),
         duration: d.duration,
         sourceIn: d.sourceIn,
         targetTrackId,
