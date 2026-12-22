@@ -31,6 +31,22 @@ fn write_font() -> Result<std::path::PathBuf, RenderError> {
     Ok(path)
 }
 
+/// Resolves an executable name against an optional override.
+fn bin_from(override_value: Option<std::ffi::OsString>, fallback: &str) -> std::ffi::OsString {
+    override_value.unwrap_or_else(|| fallback.into())
+}
+
+/// The ffmpeg executable to run: `FREECUTS_FFMPEG` when set (the Android app
+/// points it at the binary bundled in the APK), else `ffmpeg` from PATH.
+pub fn ffmpeg_bin() -> std::ffi::OsString {
+    bin_from(std::env::var_os("FREECUTS_FFMPEG"), "ffmpeg")
+}
+
+/// Same for ffprobe: `FREECUTS_FFPROBE`, else `ffprobe` from PATH.
+pub fn ffprobe_bin() -> std::ffi::OsString {
+    bin_from(std::env::var_os("FREECUTS_FFPROBE"), "ffprobe")
+}
+
 /// Non-drop HH:MM:SS:FF at an integer rate.
 fn timecode_at(frame: Frame, fps: i64) -> String {
     let f = frame.as_i64();
@@ -106,7 +122,7 @@ fn software_encoder(codec: VideoCodec) -> &'static str {
 fn ffmpeg_encoders() -> &'static Vec<String> {
     static ENCODERS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     ENCODERS.get_or_init(|| {
-        Command::new("ffmpeg")
+        Command::new(ffmpeg_bin())
             .args(["-hide_banner", "-encoders"])
             .output()
             .map(|o| {
@@ -122,31 +138,52 @@ fn ffmpeg_encoders() -> &'static Vec<String> {
 /// Picks the encoder for these settings. Returns the encoder name and any
 /// degradation warnings (e.g. requested hardware path missing).
 pub fn select_encoder(settings: &RenderSettings) -> (String, Vec<String>) {
-    let software = software_encoder(settings.codec).to_string();
-    let candidate = match settings.hw {
-        HardwareAccel::None => return (software, Vec::new()),
+    choose_encoder(settings, ffmpeg_encoders())
+}
+
+/// Pure encoder choice over a known availability list, best quality first.
+/// Minimal FFmpeg builds (notably the Android one) lack libx264/libx265, so
+/// fall back to MediaCodec and then ffmpeg's native encoders rather than
+/// handing ffmpeg an encoder it does not have.
+fn choose_encoder(settings: &RenderSettings, available: &[String]) -> (String, Vec<String>) {
+    let has = |name: &str| available.iter().any(|e| e == name);
+    let candidates: &[&str] = match settings.codec {
+        VideoCodec::H264 => &["libx264", "h264_mediacodec", "h264"],
+        VideoCodec::Hevc => &["libx265", "hevc_mediacodec", "hevc"],
+        VideoCodec::Av1 => &["libsvtav1", "libaom-av1"],
+        VideoCodec::Vp9 => &["libvpx-vp9", "libvpx"],
+        VideoCodec::ProRes => &["prores_ks"],
+        VideoCodec::DnxHr => &["dnxhd"],
+    };
+    // Best available, else the preferred name so ffmpeg reports the real error.
+    let software = *candidates.iter().find(|c| has(c)).unwrap_or(&candidates[0]);
+    let mut warnings = Vec::new();
+    if software != candidates[0] {
+        warnings.push(format!(
+            "{} is not available in this FFmpeg build; using {software}",
+            candidates[0]
+        ));
+    }
+    let hw = match settings.hw {
+        HardwareAccel::None => return (software.to_string(), warnings),
         HardwareAccel::Nvenc => "h264_nvenc",
         HardwareAccel::Qsv => "h264_qsv",
         HardwareAccel::VideoToolbox => "h264_videotoolbox",
         HardwareAccel::Amf => "h264_amf",
     };
     if settings.codec != VideoCodec::H264 {
-        return (
-            software.clone(),
-            vec![format!(
-                "hardware acceleration is only wired for H.264; using software {software}"
-            )],
-        );
+        warnings.push(format!(
+            "hardware acceleration is only wired for H.264; using software {software}"
+        ));
+        return (software.to_string(), warnings);
     }
-    if ffmpeg_encoders().iter().any(|e| e == candidate) {
-        (candidate.to_string(), Vec::new())
+    if has(hw) {
+        (hw.to_string(), warnings)
     } else {
-        (
-            software.clone(),
-            vec![format!(
-                "{candidate} is not available in this FFmpeg build; falling back to software {software}"
-            )],
-        )
+        warnings.push(format!(
+            "{hw} is not available in this FFmpeg build; falling back to software {software}"
+        ));
+        (software.to_string(), warnings)
     }
 }
 
@@ -624,7 +661,7 @@ fn run_ffmpeg(
         graph.push(';');
         graph.push_str(&audio_graph(audio, fps));
     }
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = Command::new(ffmpeg_bin());
     cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
     if let Some(chapters) = chapters {
         cmd.arg("-i").arg(chapters);
@@ -773,7 +810,7 @@ pub fn render_timeline_range(
 
 /// Frames per second of the first video stream, as an exact rational.
 pub fn probe_fps(path: &Path) -> Result<Fps, RenderError> {
-    let out = Command::new("ffprobe")
+    let out = Command::new(ffprobe_bin())
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate"])
         .args(["-of", "default=nokey=1:noprint_wrappers=1"])
         .arg(path)
@@ -795,7 +832,7 @@ pub fn probe_fps(path: &Path) -> Result<Fps, RenderError> {
 
 /// Container duration in seconds, via ffprobe.
 pub fn probe_duration_secs(path: &Path) -> Result<f64, RenderError> {
-    let out = Command::new("ffprobe")
+    let out = Command::new(ffprobe_bin())
         .args(["-v", "error", "-show_entries", "format=duration"])
         .args(["-of", "default=nokey=1:noprint_wrappers=1"])
         .arg(path)
@@ -837,7 +874,7 @@ pub fn generate_proxy(source: &Path, out_dir: &Path, scale: f32) -> Result<Proxy
     probe_dimensions(source)?;
     std::fs::create_dir_all(out_dir)?;
     let proxy_path = out_dir.join("proxy.mp4");
-    let out = Command::new("ffmpeg")
+    let out = Command::new(ffmpeg_bin())
         .args(["-y", "-v", "error", "-i"])
         .arg(source)
         .arg("-vf")
@@ -858,7 +895,7 @@ pub fn generate_proxy(source: &Path, out_dir: &Path, scale: f32) -> Result<Proxy
 
 /// Chapter titles of a rendered file, via ffprobe.
 pub fn probe_chapters(path: &Path) -> Result<Vec<String>, RenderError> {
-    let out = Command::new("ffprobe")
+    let out = Command::new(ffprobe_bin())
         .args(["-v", "error", "-show_chapters", "-of", "compact"])
         .arg(path)
         .output()?;
@@ -884,7 +921,7 @@ pub fn probe_chapters(path: &Path) -> Result<Vec<String>, RenderError> {
 
 /// Probes the first audio stream's codec name, if any.
 pub fn probe_audio_codec(path: &Path) -> Result<Option<String>, RenderError> {
-    let out = Command::new("ffprobe")
+    let out = Command::new(ffprobe_bin())
         .args(["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name"])
         .args(["-of", "default=nokey=1:noprint_wrappers=1"])
         .arg(path)
@@ -901,7 +938,7 @@ pub fn probe_audio_codec(path: &Path) -> Result<Option<String>, RenderError> {
 
 /// Probes the first video stream's dimensions.
 pub fn probe_dimensions(path: &Path) -> Result<(u32, u32), RenderError> {
-    let out = Command::new("ffprobe")
+    let out = Command::new(ffprobe_bin())
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height"])
         .args(["-of", "csv=p=0:s=x"])
         .arg(path)
@@ -926,7 +963,7 @@ pub fn probe_dimensions(path: &Path) -> Result<(u32, u32), RenderError> {
 
 /// Probes the first video stream's codec name.
 pub fn probe_codec(path: &Path) -> Result<String, RenderError> {
-    let out = Command::new("ffprobe")
+    let out = Command::new(ffprobe_bin())
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name"])
         .args(["-of", "default=nokey=1:noprint_wrappers=1"])
         .arg(path)
@@ -942,7 +979,7 @@ pub fn probe_codec(path: &Path) -> Result<String, RenderError> {
 
 /// Probes the video frame count of a rendered file with ffprobe.
 pub fn probe_frames(path: &Path) -> Result<i64, RenderError> {
-    let out = Command::new("ffprobe")
+    let out = Command::new(ffprobe_bin())
         .args(["-v", "error", "-count_frames", "-select_streams", "v:0"])
         .args(["-show_entries", "stream=nb_read_frames"])
         .args(["-of", "default=nokey=1:noprint_wrappers=1"])
@@ -963,7 +1000,7 @@ pub fn probe_frames(path: &Path) -> Result<i64, RenderError> {
 
 /// Hashes decoded raw frames of a file (for determinism tests).
 pub fn decoded_frames_hash(path: &Path) -> Result<u64, RenderError> {
-    let out = Command::new("ffmpeg")
+    let out = Command::new(ffmpeg_bin())
         .args(["-v", "error", "-i"])
         .arg(path)
         .args(["-f", "rawvideo", "-"])
@@ -991,7 +1028,33 @@ mod tests {
     use freecuts_core::time::Fps;
 
     fn ffmpeg_available() -> bool {
-        Command::new("ffmpeg").arg("-version").output().map(|o| o.status.success()).unwrap_or(false)
+        Command::new(ffmpeg_bin())
+            .arg("-version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+
+    #[test]
+    fn bin_resolver_prefers_override() {
+        assert_eq!(bin_from(Some("x".into()), "ffmpeg"), std::ffi::OsString::from("x"));
+        assert_eq!(bin_from(None, "ffmpeg"), std::ffi::OsString::from("ffmpeg"));
+    }
+
+    #[test]
+    fn encoder_falls_back_to_what_the_build_has() {
+        let s = RenderSettings::default();
+        let avail = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(choose_encoder(&s, &avail(&["libx264", "h264_mediacodec"])).0, "libx264");
+        assert_eq!(choose_encoder(&s, &avail(&["h264_mediacodec"])).0, "h264_mediacodec");
+        assert_eq!(choose_encoder(&s, &avail(&["h264"])).0, "h264");
+        // Nothing reported: keep the preferred name so ffmpeg fails loudly.
+        assert_eq!(choose_encoder(&s, &[]).0, "libx264");
+        // Hardware request without the encoder degrades with a warning.
+        let hw = RenderSettings { hw: HardwareAccel::Nvenc, ..s };
+        let (enc, warnings) = choose_encoder(&hw, &avail(&["libx264"]));
+        assert_eq!(enc, "libx264");
+        assert!(!warnings.is_empty());
     }
 
     fn sample_timeline() -> Timeline {
@@ -1018,7 +1081,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("src.mp4");
-        let status = Command::new("ffmpeg")
+        let status = Command::new(ffmpeg_bin())
             .args([
                 "-y",
                 "-v",
@@ -1406,7 +1469,7 @@ mod tests {
 
     /// Frequency estimate from zero crossings of the decoded mono audio.
     fn estimate_frequency(path: &Path) -> f64 {
-        let out = Command::new("ffmpeg")
+        let out = Command::new(ffmpeg_bin())
             .args(["-v", "error", "-i"])
             .arg(path)
             .args(["-f", "s16le", "-ac", "1", "-ar", "48000", "-"])

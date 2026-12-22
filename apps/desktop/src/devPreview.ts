@@ -144,6 +144,11 @@ export function installDevPreviewMock(): void {
       ]),
     default_project_path: () => "/data/app/Untitled.fctsproj",
     export_file: () => "/data/app/exports/export.json",
+    // Simulates a device render so the export flow is testable in a browser.
+    render_project: async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      return "/data/app/exports/Preview project.mp4";
+    },
     import_media: (args) => `/data/app/media/${String(args?.name ?? "import.bin")}`,
     find_filler_cuts: () => JSON.stringify([]),
     set_text_animation: (args) => {

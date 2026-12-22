@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { exportText } from "../exportFile";
 import { fpsOf, type Project } from "./model";
 
@@ -38,10 +39,12 @@ export function ExportSheet({
   const [msg, setMsg] = useState<string | null>(null);
   const initialResult =
     import.meta.env.DEV && new URLSearchParams(window.location.search).get("sheet") === "export-result";
+  const [savedKind, setSavedKind] = useState<"job" | "video">("job");
   const [savedPath, setSavedPath] = useState<string | null>(
     initialResult ? "/data/app/exports/Preview project.export-job.json" : null,
   );
   const [sharedText, setSharedText] = useState<string>("");
+  const [rendering, setRendering] = useState(false);
 
   const height = RESOLUTIONS[resolution];
   const ratio = ASPECTS.find((a) => a.id === aspect)?.ratio ?? 16 / 9;
@@ -78,10 +81,31 @@ export function ExportSheet({
         JSON.stringify(job, null, 2),
       );
       setSavedPath(path);
+      setSavedKind("job");
       setSharedText(JSON.stringify(job, null, 2));
       setMsg(`Export job saved: ${path}`);
     } catch (e) {
       setMsg(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const renderOnDevice = async () => {
+    setRendering(true);
+    setMsg("Rendering on this device…");
+    try {
+      const path = await invoke<string>("render_project", {
+        projectJson: JSON.stringify(project),
+        width,
+        height,
+        codec: "H264",
+      });
+      setSavedPath(path);
+      setSavedKind("video");
+      setMsg(`Rendered: ${path}`);
+    } catch (e) {
+      setMsg(`Render failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setRendering(false);
     }
   };
 
@@ -128,11 +152,17 @@ export function ExportSheet({
             >
               ✓
             </div>
-            <p style={{ margin: "0 0 8px", fontWeight: 600 }}>Export job saved</p>
-            <pre className="pre" style={{ textAlign: "left" }}>{savedPath}</pre>
-            <p className="hint">
-              Render it on a desktop or the CLI: <code>freecuts render &lt;project&gt; &lt;out&gt;</code>
+            <p style={{ margin: "0 0 8px", fontWeight: 600 }}>
+              {savedKind === "video" ? "Video rendered" : "Export job saved"}
             </p>
+            <pre className="pre" style={{ textAlign: "left" }}>{savedPath}</pre>
+            {savedKind === "video" ? (
+              <p className="hint">The MP4 is in app storage - open or share it from the file manager.</p>
+            ) : (
+              <p className="hint">
+                Render it on a desktop or the CLI: <code>freecuts render &lt;project&gt; &lt;out&gt;</code>
+              </p>
+            )}
             <div className="row" style={{ justifyContent: "center", marginTop: 8 }}>
               <button
                 className="btn"
@@ -143,7 +173,7 @@ export function ExportSheet({
               >
                 Copy path
               </button>
-              {typeof navigator.share === "function" && (
+              {typeof navigator.share === "function" && savedKind === "job" && (
                 <button
                   className="btn"
                   onClick={() => {
@@ -237,7 +267,7 @@ export function ExportSheet({
         {msg && <p className="hint" style={{ color: "var(--ok-text)" }}>{msg}</p>}
 
         <p className="hint" style={{ margin: "4px 0" }}>
-          Full video render runs on a desktop: <code>freecuts render "{project.name}.fctsproj" "{project.name}.mp4"</code>
+          Desktop fallback: <code>freecuts render "{project.name}.fctsproj" "{project.name}.mp4"</code>
           {" "}after saving the project.
         </p>
         {savedPath && (
@@ -260,6 +290,9 @@ export function ExportSheet({
           </button>
           <button className="btn" disabled={!canSave} onClick={onSaveProject}>
             Save project
+          </button>
+          <button className="btn" disabled={rendering} onClick={() => void renderOnDevice()}>
+            {rendering ? "Rendering…" : "Render on device"}
           </button>
           <button className="btn btn-accent" onClick={() => void saveJob()}>
             Export

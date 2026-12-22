@@ -3,15 +3,15 @@
 //! All editing logic lives in freecuts-core (shared with the CLI and web);
 //! this crate only exposes IPC commands and the window.
 
-use freecuts_core::Project;
-use tauri::Manager;
 use freecuts_core::audio::VoiceEffect;
 use freecuts_core::color::ColorFilter;
 use freecuts_core::text::{
-    CaptionCue, RichText, TextAnimation, TextStylePreset, export_ass, export_srt, export_vtt,
-    import_srt_or_vtt,
+    export_ass, export_srt, export_vtt, import_srt_or_vtt, CaptionCue, RichText, TextAnimation,
+    TextStylePreset,
 };
 use freecuts_core::time::{Fps, Frame};
+use freecuts_core::Project;
+use tauri::Manager;
 
 /// Loads a `.fctsproj` and returns it as JSON for the frontend.
 #[tauri::command]
@@ -24,25 +24,23 @@ fn open_project(path: String) -> Result<String, String> {
 #[tauri::command]
 fn save_project(path: String, project_json: String) -> Result<(), String> {
     let project: Project = serde_json::from_str(&project_json).map_err(|e| e.to_string())?;
-    project
-        .save_atomic(std::path::Path::new(&path))
-        .map_err(|e| e.to_string())
+    project.save_atomic(std::path::Path::new(&path)).map_err(|e| e.to_string())
 }
 
 /// Writes imported media bytes into the app data dir and returns the path.
 ///
 /// The frontend sends the picked file as base64; nothing leaves the device.
 #[tauri::command]
-fn import_media(app: tauri::AppHandle, name: String, data_base64: String) -> Result<String, String> {
+fn import_media(
+    app: tauri::AppHandle,
+    name: String,
+    data_base64: String,
+) -> Result<String, String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data_base64)
         .map_err(|e| format!("bad media data: {e}"))?;
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("media");
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("media");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let safe: String = name
         .chars()
@@ -62,11 +60,7 @@ fn export_file(app: tauri::AppHandle, name: String, data_base64: String) -> Resu
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data_base64)
         .map_err(|e| format!("bad export data: {e}"))?;
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("exports");
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exports");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let safe: String = name
         .chars()
@@ -101,11 +95,7 @@ fn list_media(app: tauri::AppHandle) -> Result<String, String> {
 /// Lists saved projects in app storage, newest first.
 #[tauri::command]
 fn list_projects(app: tauri::AppHandle) -> Result<String, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("projects");
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("projects");
     let mut rows = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for entry in entries.flatten() {
@@ -176,11 +166,10 @@ fn caption_export(
 fn find_filler_cuts(cues_json: String) -> Result<String, String> {
     let cues: Vec<CaptionCue> = serde_json::from_str(&cues_json).map_err(|e| e.to_string())?;
     let cuts = freecuts_ai::ops::find_filler_cuts(&cues);
-    Ok(serde_json::json!(
-        cuts.iter()
-            .map(|c| serde_json::json!({"start": c.start.0, "end": c.end.0}))
-            .collect::<Vec<_>>()
-    )
+    Ok(serde_json::json!(cuts
+        .iter()
+        .map(|c| serde_json::json!({"start": c.start.0, "end": c.end.0}))
+        .collect::<Vec<_>>())
     .to_string())
 }
 
@@ -263,6 +252,106 @@ fn load_preset_packs(dir: String) -> Result<String, String> {
     .to_string())
 }
 
+/// Renders the timeline to an MP4 inside app storage and returns its path.
+///
+/// Encoding quality: libx264 (CRF) when the FFmpeg build has it, else the
+/// best encoder that build reports (MediaCodec on Android) - the selection
+/// lives in freecuts-render.
+#[tauri::command]
+async fn render_project(
+    app: tauri::AppHandle,
+    project_json: String,
+    width: u32,
+    height: u32,
+    codec: String,
+) -> Result<String, String> {
+    let project: Project = serde_json::from_str(&project_json).map_err(|e| e.to_string())?;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exports");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String = project
+        .name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+        .collect();
+    let name = if safe.is_empty() { "render".to_string() } else { safe };
+    let out = dir.join(format!("{name}.mp4"));
+    let codec = match codec.as_str() {
+        "Hevc" => freecuts_render::VideoCodec::Hevc,
+        "Av1Svt" => freecuts_render::VideoCodec::Av1,
+        "Vp9" => freecuts_render::VideoCodec::Vp9,
+        "ProRes" => freecuts_render::VideoCodec::ProRes,
+        "DnxHr" => freecuts_render::VideoCodec::DnxHr,
+        _ => freecuts_render::VideoCodec::H264,
+    };
+    let settings = freecuts_render::RenderSettings {
+        width: width.max(2),
+        height: height.max(2),
+        codec,
+        ..freecuts_render::RenderSettings::default()
+    };
+    #[cfg(target_os = "android")]
+    point_renderer_at_bundled_ffmpeg();
+    let out_display = out.display().to_string();
+    // Rendering is CPU-heavy: keep it off the async runtime's threads.
+    tauri::async_runtime::spawn_blocking(move || {
+        freecuts_render::render_timeline(&project.timeline, &out, &settings)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    Ok(out_display)
+}
+
+/// The APK ships ffmpeg/ffprobe as native libraries; point the renderer at
+/// them when the environment has not already chosen a binary.
+#[cfg(target_os = "android")]
+fn point_renderer_at_bundled_ffmpeg() {
+    if std::env::var_os("FREECUTS_FFMPEG").is_some() {
+        return;
+    }
+    // Outside a real Android app process (e.g. a Tauri dev build on a
+    // Termux host) the NDK context is never initialized - do nothing there.
+    let in_app = std::env::current_exe()
+        .map(|p| {
+            p.file_name().map(|n| n.to_string_lossy().contains("app_process")).unwrap_or(false)
+        })
+        .unwrap_or(false);
+    if !in_app {
+        return;
+    }
+    let Ok(dir) = native_library_dir() else { return };
+    let ffmpeg = dir.join("libffmpeg.so");
+    if !ffmpeg.exists() {
+        return;
+    }
+    std::env::set_var("FREECUTS_FFMPEG", &ffmpeg);
+    let ffprobe = dir.join("libffprobe.so");
+    if ffprobe.exists() {
+        std::env::set_var("FREECUTS_FFPROBE", ffprobe);
+    }
+}
+
+/// Native library directory of this APK, via the JVM context tao set up.
+#[cfg(target_os = "android")]
+fn native_library_dir() -> Result<std::path::PathBuf, String> {
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| e.to_string())?;
+    let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
+    let context = unsafe { jni::objects::JObject::from_raw(ctx.context().cast()) };
+    let info = env
+        .call_method(&context, "getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;", &[])
+        .map_err(|e| e.to_string())?
+        .l()
+        .map_err(|e| e.to_string())?;
+    let jdir = env
+        .get_field(&info, "nativeLibraryDir", "Ljava/lang/String;")
+        .map_err(|e| e.to_string())?
+        .l()
+        .map_err(|e| e.to_string())?;
+    let dir: String = env.get_string(&jdir.into()).map_err(|e| e.to_string())?.into();
+    Ok(std::path::PathBuf::from(dir))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -281,7 +370,8 @@ pub fn run() {
             find_filler_cuts,
             list_media,
             apply_text_style,
-            set_text_animation
+            set_text_animation,
+            render_project
         ])
         .run(tauri::generate_context!())
         .expect("error while running FreeCuts");

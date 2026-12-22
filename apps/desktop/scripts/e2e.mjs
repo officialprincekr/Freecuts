@@ -321,5 +321,22 @@ run(
   { bounded: true, boundedAfterScroll: true, windowFollowed: true, selected: true },
 );
 
+// 12. In-app render: the export sheet renders through the IPC bridge and
+// shows the resulting video path.
+run(
+  "in-app render",
+  `${BASE}/?screen=editor&sheet=export`,
+  `(async () => { ${helpers}
+    await wait(200);
+    const renderBtn = byText("button", "Render on device");
+    renderBtn?.click();
+    await wait(700);
+    const path = document.querySelector(".pre")?.textContent ?? "";
+    const done = document.body.textContent.includes("Video rendered");
+    return JSON.stringify({ clicked: !!renderBtn, done, path });
+  })()`,
+  { clicked: true, done: true, path: "/data/app/exports/Preview project.mp4" },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
