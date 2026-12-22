@@ -1213,6 +1213,7 @@ export function EditorScreen({
             >
               <Icon name="trim_left" /> Trim end
             </button>
+            <span className="tool-sep" aria-hidden="true" />
             <button
               className="tool"
               title="Add an opacity keyframe at the playhead"
@@ -1240,6 +1241,7 @@ export function EditorScreen({
             <button className="tool" onClick={() => setTransitionSheet(true)}>
               <Icon name="speed" /> Transition
             </button>
+            <span className="tool-sep" aria-hidden="true" />
             <button className="tool" onClick={() => setAudioSheet(true)}>
               <Icon name="audio" /> Audio
             </button>
@@ -1257,6 +1259,7 @@ export function EditorScreen({
                 <Icon name="text" /> Style
               </button>
             )}
+            <span className="tool-sep" aria-hidden="true" />
             <button className="tool" onClick={() => setSpeedSheet(true)}>
               <Icon name="speed" /> Speed {selected.speed_milli / 1000}x
             </button>
@@ -1278,6 +1281,7 @@ export function EditorScreen({
             >
               <Icon name="duplicate" /> Duplicate
             </button>
+            <span className="tool-sep" aria-hidden="true" />
             <button
               className="tool tool-danger"
               onClick={() => {
@@ -1333,12 +1337,14 @@ export function EditorScreen({
             <button className="tool" onClick={() => onChange(addTrack(project, "Audio"))}>
               <Icon name="audio" /> Audio
             </button>
+            <span className="tool-sep" aria-hidden="true" />
             <button className="tool" onClick={() => onChange(addTrack(project, "Video"))}>
               <Icon name="overlay" /> Overlay
             </button>
             <button className="tool" onClick={() => setAspectSheet(true)}>
               <Icon name="expand" /> Aspect
             </button>
+            <span className="tool-sep" aria-hidden="true" />
             <button className="tool" onClick={() => setToolPanel(toolPanel === "effects" ? null : "effects")}>
               <Icon name="effects" /> Effects
             </button>
@@ -1351,6 +1357,7 @@ export function EditorScreen({
             <button className="tool" onClick={() => void openStickers()}>
               <Icon name="sparkles" /> Stickers
             </button>
+            <span className="tool-sep" aria-hidden="true" />
             <button className="tool" onClick={onSave} disabled={!canSave}>
               <Icon name="save" /> Save
             </button>
