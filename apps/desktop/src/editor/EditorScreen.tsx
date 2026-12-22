@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
 import { mediaKind, pickFile } from "../importMedia";
+import { ClipPill, type DragMode } from "./ClipPill";
 import { ExportSheet } from "./ExportSheet";
 import {
   EditHistory,
@@ -69,6 +70,10 @@ export function EditorScreen({
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [playhead, setPlayhead] = useState(0);
+  // During playback the playhead is driven imperatively (scroll + timecode)
+  // so React does not re-render the whole timeline every frame.
+  const liveFrame = useRef(0);
+  const timecodeRef = useRef<HTMLSpanElement>(null);
   const [playing, setPlaying] = useState(false);
   const [pxPerFrame, setPxPerFrame] = useState(DEFAULT_PX_PER_FRAME);
   const initialSheet = import.meta.env.DEV
@@ -106,9 +111,15 @@ export function EditorScreen({
   const [, setHistoryTick] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  // Latest-value refs so the memoized clip-pill callbacks never change
+  // identity (a new callback would re-render every pill).
+  const pxRef = useRef(pxPerFrame);
+  pxRef.current = pxPerFrame;
 
   const fps = fpsOf(project.timeline);
   const total = totalFrames(project);
+  const totalRef = useRef(total);
+  totalRef.current = total;
   const selected =
     selection &&
     project.timeline.tracks
@@ -139,26 +150,37 @@ export function EditorScreen({
   }, [playing, mediaSrc]);
 
   // Real preview clock: advances one frame at the project rate.
+  // Time-driven preview clock: advances from elapsed wall time on the next
+  // animation frame, so it stays exact at any project rate (24..240+ fps)
+  // and never drifts like a fixed setInterval would.
   useEffect(() => {
     if (!playing) return;
-    const id = window.setInterval(() => {
-      setPlayhead((f) => (f + 1 > total ? 0 : f + 1));
-    }, 1000 / Math.max(1, fps));
-    return () => window.clearInterval(id);
-  }, [playing, fps, total]);
+    const base = playhead;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const advanced = Math.floor(((now - t0) / 1000) * fps);
+      const wrapped = total > 0 ? (base + advanced) % total : base + advanced;
+      liveFrame.current = wrapped;
+      if (scrollRef.current) scrollRef.current.scrollLeft = wrapped * pxPerFrame;
+      if (timecodeRef.current) {
+        timecodeRef.current.textContent = `${timeLabel(wrapped)} / ${timeLabel(total)}`;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      setPlayhead(liveFrame.current); // commit once on pause
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, fps, total, pxPerFrame]);
 
   // Keep the playhead under the center after zooming.
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollLeft = playhead * pxPerFrame;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pxPerFrame]);
-
-  // Keep the playhead centered while playing.
-  useEffect(() => {
-    if (playing && scrollRef.current) {
-      scrollRef.current.scrollLeft = playhead * pxPerFrame;
-    }
-  }, [playhead, playing]);
 
   // Dev preview: ?sheet=text|mask opens that sheet on a suitable clip.
   useEffect(() => {
@@ -286,6 +308,8 @@ export function EditorScreen({
     setHistoryTick((t) => t + 1);
     onChange(next);
   };
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
 
   const undo = () => {
     const prev = history.current.undo(project);
@@ -312,16 +336,21 @@ export function EditorScreen({
 
   const onScroll = () => {
     const el = scrollRef.current;
-    if (el) setPlayhead(Math.round(el.scrollLeft / pxPerFrame));
+    if (!el) return;
+    const frame = Math.round(el.scrollLeft / pxPerFrame);
+    if (playing) {
+      liveFrame.current = frame;
+    } else {
+      setPlayhead(frame);
+    }
   };
 
-  const seek = (frame: number) => {
-    const clamped = Math.max(0, Math.min(total, frame));
+  const seek = useCallback((frame: number) => {
+    const clamped = Math.max(0, Math.min(totalRef.current, frame));
     setPlayhead(clamped);
-    if (scrollRef.current) scrollRef.current.scrollLeft = clamped * pxPerFrame;
-  };
+    if (scrollRef.current) scrollRef.current.scrollLeft = clamped * pxRef.current;
+  }, []);
 
-  type DragMode = "move" | "left" | "right";
   const dragRef = useRef<{
     trackId: number;
     clipId: number;
@@ -337,48 +366,64 @@ export function EditorScreen({
     duration: number;
     sourceIn: number;
   } | null>(null);
+  const dragPreviewRef = useRef<typeof drag>(null);
 
-  const startDrag = (e: React.PointerEvent, trackId: number, clip: Clip, mode: DragMode) => {
-    e.stopPropagation();
-    e.preventDefault();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = {
-      trackId,
-      clipId: clip.id,
-      startX: e.clientX,
-      start: clip.start,
-      duration: clip.duration,
-      sourceIn: clip.source_in,
-      mode,
-    };
-    setSelection({ trackId, clipId: clip.id });
-  };
+  const startDrag = useCallback(
+    (e: React.PointerEvent, trackId: number, clip: Clip, mode: DragMode) => {
+      e.stopPropagation();
+      e.preventDefault();
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      dragRef.current = {
+        trackId,
+        clipId: clip.id,
+        startX: e.clientX,
+        start: clip.start,
+        duration: clip.duration,
+        sourceIn: clip.source_in,
+        mode,
+      };
+      setSelection({ trackId, clipId: clip.id });
+    },
+    [],
+  );
 
-  const moveDrag = (e: React.PointerEvent) => {
+  const moveDrag = useCallback((e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
-    const delta = Math.round((e.clientX - d.startX) / pxPerFrame);
+    const delta = Math.round((e.clientX - d.startX) / pxRef.current);
+    let next: { clipId: number; start: number; duration: number; sourceIn: number };
     if (d.mode === "move") {
-      setDrag({ clipId: d.clipId, start: Math.max(0, d.start + delta), duration: d.duration, sourceIn: d.sourceIn });
+      next = { clipId: d.clipId, start: Math.max(0, d.start + delta), duration: d.duration, sourceIn: d.sourceIn };
     } else if (d.mode === "left") {
       const left = Math.max(-d.sourceIn, Math.min(d.duration - 1, delta));
-      setDrag({ clipId: d.clipId, start: d.start + left, duration: d.duration - left, sourceIn: d.sourceIn + left });
+      next = { clipId: d.clipId, start: d.start + left, duration: d.duration - left, sourceIn: d.sourceIn + left };
     } else {
-      setDrag({ clipId: d.clipId, start: d.start, duration: Math.max(1, d.duration + delta), sourceIn: d.sourceIn });
+      next = { clipId: d.clipId, start: d.start, duration: Math.max(1, d.duration + delta), sourceIn: d.sourceIn };
     }
-  };
+    dragPreviewRef.current = next;
+    setDrag(next);
+  }, []);
 
-  const endDrag = () => {
+  const endDrag = useCallback(() => {
     const d = dragRef.current;
-    const preview = drag;
+    const preview = dragPreviewRef.current;
     dragRef.current = null;
+    dragPreviewRef.current = null;
     setDrag(null);
     if (!d || !preview) return;
     if (preview.start === d.start && preview.duration === d.duration) return;
-    apply((p) =>
+    applyRef.current((p) =>
       setClipTiming(p, d.trackId, d.clipId, preview.start, preview.duration, preview.sourceIn),
     );
-  };
+  }, []);
+
+  const selectClip = useCallback(
+    (trackId: number, clip: Clip) => {
+      setSelection({ trackId, clipId: clip.id });
+      seek(clip.start);
+    },
+    [seek],
+  );
 
   const fullscreen = () => {
     const el = document.documentElement;
@@ -447,7 +492,7 @@ export function EditorScreen({
         <button className="icon-btn" aria-label="Redo" disabled={!history.current.canRedo()} onClick={redo}>
           <Icon name="redo" />
         </button>
-        <span className="transport-time">
+        <span className="transport-time" ref={timecodeRef}>
           {timeLabel(playhead)} / {timeLabel(total)}
         </span>
         <button
@@ -540,32 +585,25 @@ export function EditorScreen({
                 <div key={track.id} className="tl-track">
                   <div className="tl-strip">
                     {track.clips.map((clip) => {
-                    const active = selection?.trackId === track.id && selection.clipId === clip.id;
-                    const shown = drag && drag.clipId === clip.id ? drag : clip;
-                    return (
-                      <button
-                        key={clip.id}
-                        className={`tl-clip${active ? " tl-clip-active" : ""} tl-clip-${track.kind.toLowerCase()}`}
-                        style={{ left: shown.start * pxPerFrame, width: Math.max(14, shown.duration * pxPerFrame) }}
-                        title={`${clip.name} [${clip.start}, ${clip.start + clip.duration})`}
-                        onPointerDown={(e) => startDrag(e, track.id, clip, "move")}
-                        onPointerMove={moveDrag}
-                        onPointerUp={endDrag}
-                        onPointerCancel={endDrag}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelection({ trackId: track.id, clipId: clip.id });
-                          seek(clip.start);
-                        }}
-                      >
-                        {clip.name}
-                        {clip.reversed && " rev"}
-                        {clip.freeze_frame !== null && " frz"}
-                        {clip.speed_milli !== 1000 && ` ${clip.speed_milli / 1000}x`}
-                        {keyframeCount(clip) > 0 && ` kf${keyframeCount(clip)}`}
-                        {clip.transition_in ? ` t:${clip.transition_in.kind}` : ""}
-                      </button>
-                    );
+                      const active =
+                        selection?.trackId === track.id && selection.clipId === clip.id;
+                      const shown = drag && drag.clipId === clip.id ? drag : clip;
+                      return (
+                        <ClipPill
+                          key={clip.id}
+                          clip={clip}
+                          trackId={track.id}
+                          trackKind={track.kind}
+                          active={active}
+                          start={shown.start}
+                          duration={shown.duration}
+                          pxPerFrame={pxPerFrame}
+                          onStartDrag={startDrag}
+                          onMoveDrag={moveDrag}
+                          onEndDrag={endDrag}
+                          onSelect={selectClip}
+                        />
+                      );
                     })}
                   </div>
                 </div>

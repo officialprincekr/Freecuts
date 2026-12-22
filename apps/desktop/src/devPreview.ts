@@ -65,10 +65,42 @@ const mockProject: MockProject = {
 export function installDevPreviewMock(): void {
   if (!import.meta.env.DEV || "__TAURI_INTERNALS__" in window) return;
   const handlers: Record<string, (args?: Record<string, unknown>) => unknown> = {
-    open_project: () =>
-      new URLSearchParams(window.location.search).get("empty") === "1"
-        ? JSON.stringify({ ...mockProject, name: "Empty project", timeline: { ...mockProject.timeline, tracks: [] } })
-        : JSON.stringify(mockProject),
+    open_project: () => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("empty") === "1") {
+        return JSON.stringify({
+          ...mockProject,
+          name: "Empty project",
+          timeline: { ...mockProject.timeline, tracks: [] },
+        });
+      }
+      // ?stress=N loads N clips over 10 tracks to measure heavy timelines.
+      const stress = Number(params.get("stress") ?? 0);
+      if (stress > 0) {
+        const tracks = Array.from({ length: 10 }, (_, t) => ({
+          id: t + 1,
+          kind: t === 9 ? "Audio" : t === 8 ? "Text" : "Video",
+          name: `T${t + 1}`,
+          locked: false,
+          clips: Array.from({ length: Math.ceil(stress / 10) }, (_, i) => ({
+            id: t * 100_000 + i + 1,
+            name: `c${t}-${i}`,
+            start: i * 40,
+            duration: 38,
+            source_in: 0,
+            reversed: false,
+            speed_milli: 1000,
+            freeze_frame: null,
+          })),
+        }));
+        return JSON.stringify({
+          ...mockProject,
+          name: `Stress ${stress}`,
+          timeline: { ...mockProject.timeline, tracks },
+        });
+      }
+      return JSON.stringify(mockProject);
+    },
     save_project: () => null,
     ai_catalog: () =>
       JSON.stringify({
