@@ -2,8 +2,9 @@
 //!
 //! First working pipeline (W1): every video-track clip becomes a deterministic
 //! solid-color segment (color derived from the clip name), gaps render black.
-//! Segments are spliced with an exact-frame `concat`, so the output frame count
-//! always equals the timeline duration in frames.
+//! Overlapping clips composite painter-style: the first track wins, matching
+//! the editor preview. Segments are spliced with an exact-frame `concat`, so
+//! the output frame count always equals the timeline duration in frames.
 //!
 //! The wgpu compositor replaces the solid segments later; the CLI contract
 //! (timeline in, file out) stays the same.
@@ -276,7 +277,6 @@ impl RenderSettings {
 pub enum RenderError {
     EmptyTimeline,
     EmptyRange,
-    OverlappingClips { at: Frame },
     FfmpegMissing,
     FfmpegFailed { code: Option<i32>, stderr: String },
     Io(std::io::Error),
@@ -287,9 +287,6 @@ impl fmt::Display for RenderError {
         match self {
             RenderError::EmptyTimeline => write!(f, "timeline has no video content to render"),
             RenderError::EmptyRange => write!(f, "frame range selects no content"),
-            RenderError::OverlappingClips { at } => {
-                write!(f, "overlapping clips at {at}: compositor not implemented yet")
-            }
             RenderError::FfmpegMissing => write!(f, "ffmpeg not found on PATH"),
             RenderError::FfmpegFailed { code, stderr } => {
                 write!(f, "ffmpeg failed ({code:?}): {stderr}")
@@ -348,53 +345,76 @@ pub(crate) fn clip_color(name: &str) -> (u8, u8, u8) {
 }
 
 /// Flattens video tracks into non-overlapping segments covering [0, duration).
+///
+/// Overlaps composite with a painter's algorithm: the first track in the
+/// timeline (the top row in the editor, and what the preview shows) wins.
 fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
     let duration = timeline.duration();
     if duration.as_i64() == 0 {
         return Err(RenderError::EmptyTimeline);
     }
-    let mut spans: Vec<Span> = Vec::new();
-    for track in &timeline.tracks {
+    // Spans with their layer: 0 is topmost.
+    let mut spans: Vec<(usize, Span)> = Vec::new();
+    for (layer, track) in timeline.tracks.iter().enumerate() {
         if !matches!(track.kind, freecuts_core::TrackKind::Video) || track.hidden {
             continue;
         }
         for clip in &track.clips {
-            spans.push(Span {
-                start: clip.start,
-                end: clip.end(),
-                color: clip_color(&clip.name),
-                generator: clip.generator,
-                speed_milli: clip.speed_milli,
-            });
+            spans.push((
+                layer,
+                Span {
+                    start: clip.start,
+                    end: clip.end(),
+                    color: clip_color(&clip.name),
+                    generator: clip.generator,
+                    speed_milli: clip.speed_milli,
+                },
+            ));
         }
     }
-    spans.sort_by_key(|s| (s.start, s.end));
-    let mut out = Vec::new();
-    let mut cursor = Frame::ZERO;
-    for Span { start, end, color, generator, speed_milli } in spans {
-        if start < cursor {
-            return Err(RenderError::OverlappingClips { at: start });
+    // Sweep every boundary: inside an elementary interval the topmost covering
+    // span wins, and equal neighbours merge back into one segment.
+    let mut cuts: Vec<Frame> = spans.iter().flat_map(|(_, s)| [s.start, s.end]).collect();
+    cuts.extend([Frame::ZERO, duration]);
+    cuts.sort();
+    cuts.dedup();
+    let mut out: Vec<Segment> = Vec::new();
+    for pair in cuts.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if b <= a {
+            continue;
         }
-        if start > cursor {
-            out.push(Segment {
-                start: cursor,
-                frames: (start - cursor).as_i64(),
+        let winner = spans
+            .iter()
+            .filter(|(_, s)| s.start <= a && s.end >= b)
+            .min_by_key(|(layer, s)| (*layer, std::cmp::Reverse(s.start)))
+            .map(|(_, s)| s);
+        let seg = match winner {
+            Some(s) => Segment {
+                start: a,
+                frames: (b - a).as_i64(),
+                color: s.color,
+                generator: s.generator,
+                speed_milli: s.speed_milli,
+            },
+            None => Segment {
+                start: a,
+                frames: (b - a).as_i64(),
                 color: (0, 0, 0),
                 generator: None,
                 speed_milli: 1000,
-            });
+            },
+        };
+        if let Some(last) = out.last_mut()
+            && last.start.as_i64() + last.frames == a.as_i64()
+            && last.color == seg.color
+            && last.generator == seg.generator
+            && last.speed_milli == seg.speed_milli
+        {
+            last.frames += seg.frames;
+            continue;
         }
-        out.push(Segment { start, frames: (end - start).as_i64(), color, generator, speed_milli });
-        cursor = end;
-    }
-    if cursor < duration {
-        out.push(Segment {
-            start: cursor,
-            frames: (duration - cursor).as_i64(),
-            color: (0, 0, 0),
-            generator: None,
-            speed_milli: 1000,
-        });
+        out.push(seg);
     }
     Ok(out)
 }
@@ -1125,14 +1145,19 @@ mod tests {
     }
 
     #[test]
-    fn overlapping_video_clips_are_reported() {
+    fn overlapping_video_clips_composite_with_the_top_track_winning() {
         let mut tl = Timeline::new(Fps::FPS_30);
         let a = tl.add_track(TrackKind::Video, "V1");
         let b = tl.add_track(TrackKind::Video, "V2");
         let mut h = History::new();
         h.execute(Box::new(InsertClipCmd::new(a, "a", Frame(0), Frame(30))), &mut tl).unwrap();
         h.execute(Box::new(InsertClipCmd::new(b, "b", Frame(10), Frame(30))), &mut tl).unwrap();
-        assert!(matches!(segments(&tl), Err(RenderError::OverlappingClips { .. })));
+        let segs = segments(&tl).unwrap();
+        // V1 (the first track) covers [0,30); V2 shows only where V1 is absent.
+        assert_eq!(segs.iter().map(|s| s.frames).collect::<Vec<_>>(), vec![30, 10]);
+        assert_eq!(segs[0].color, clip_color("a"));
+        assert_eq!(segs[1].color, clip_color("b"));
+        assert_eq!(segs.iter().map(|s| s.frames).sum::<i64>(), 40);
     }
 
     #[test]
@@ -1150,6 +1175,24 @@ mod tests {
         let out = tmp_out("freecuts-render-count");
         render_timeline(&sample_timeline(), &out, &RenderSettings::default()).unwrap();
         assert_eq!(probe_frames(&out).unwrap(), 90);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn overlapping_tracks_render_the_full_duration() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let a = tl.add_track(TrackKind::Video, "V1");
+        let b = tl.add_track(TrackKind::Video, "V2");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(a, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(b, "b", Frame(10), Frame(30))), &mut tl).unwrap();
+        let out = tmp_out("freecuts-render-overlap");
+        render_timeline(&tl, &out, &RenderSettings::default()).unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 40);
         let _ = std::fs::remove_file(&out);
     }
 
