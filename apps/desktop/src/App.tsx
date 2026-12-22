@@ -193,7 +193,7 @@ export function App() {
       <main className="shell shell-phone">
         <section className="welcome">
           <div className="brand-mark" aria-hidden="true">
-            <Icon name="play" size={26} />
+            <Icon name="film" size={26} />
           </div>
           <div className="brand-lg">FreeCuts</div>
           <p className="welcome-tagline">The local-first video editor.</p>
@@ -252,7 +252,7 @@ export function App() {
     <main className={`shell shell-with-nav${phoneFrame() ? " shell-phone" : ""}`}>
       <header className="header">
         <div className="brand">
-          <span className="brand-dot">●</span>
+          <Icon name="film" size={18} />
           FreeCuts
           <span className="brand-sub">local-first video editor</span>
         </div>
@@ -264,7 +264,7 @@ export function App() {
         <span className="hero-plus">+</span>
         <span className="hero-copy">
           <strong>New project</strong>
-          <span className="hero-sub">Start editing in seconds</span>
+          <span className="hero-sub">Cut, caption and export on device</span>
         </span>
       </button>
 

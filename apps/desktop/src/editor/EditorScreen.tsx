@@ -946,7 +946,7 @@ export function EditorScreen({
           <div className="timeline-rail" aria-hidden="true">
             <span className="tl-ruler-spacer" />
             {project.timeline.tracks.map((track) => (
-              <div key={track.id} className="tl-rail-row">
+              <div key={track.id} className="tl-rail-row" data-kind={track.kind}>
                 <button
                   type="button"
                   className="tl-label tl-label-btn"
@@ -963,7 +963,7 @@ export function EditorScreen({
                     aria-pressed={track.muted ?? false}
                     onClick={() => onChange(toggleTrackFlag(project, track.id, "muted") ?? project)}
                   >
-                    <Icon name="mute" size={12} />
+                    <Icon name="mute" size={14} />
                   </button>
                   <button
                     type="button"
@@ -972,7 +972,7 @@ export function EditorScreen({
                     aria-pressed={track.locked}
                     onClick={() => onChange(toggleTrackFlag(project, track.id, "locked") ?? project)}
                   >
-                    <Icon name="lock" size={12} />
+                    <Icon name="lock" size={14} />
                   </button>
                 </div>
               </div>

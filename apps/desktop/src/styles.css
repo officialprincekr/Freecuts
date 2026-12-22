@@ -37,17 +37,6 @@ body {
   transition: background 0.2s ease, color 0.2s ease;
 }
 
-/* Ambient accent glow behind the phone column on wide screens. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at top right, var(--accent-soft), transparent 60%),
-    radial-gradient(ellipse at bottom left, var(--accent-soft), transparent 55%);
-}
 
 /* ---------- shell ---------- */
 
@@ -69,16 +58,17 @@ body::before {
 
 .brand {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .brand-dot {
   color: var(--accent);
   font-size: 12px;
+  display: none;
 }
 
 .brand-sub {
@@ -91,39 +81,24 @@ body::before {
 
 .panel {
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface) 90%, var(--bg)));
-  border-radius: 16px;
+  background: var(--surface);
+  border-radius: 14px;
   padding: 16px;
   margin-top: 14px;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 4%, transparent);
 }
 
 .panel-title {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--text);
   margin: 0 0 10px;
 }
 
 .section-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--muted);
   margin: 16px 0 8px;
-}
-
-.section-title::before {
-  content: "";
-  width: 3px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--accent);
 }
 
 /* ---------- menu list (long-press actions) ---------- */
@@ -199,8 +174,9 @@ body::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
 }
 
 .anim-stage {
@@ -217,12 +193,8 @@ body::before {
 
 .catalog-count {
   margin-left: 6px;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  font-size: 11px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
   color: var(--muted);
 }
 
@@ -293,9 +265,9 @@ body::before {
 .textarea,
 .select {
   border: 1px solid var(--border);
-  background: var(--surface-2);
+  background: var(--bg);
   color: var(--text);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 5px 10px;
   font: inherit;
   font-size: 13px;
@@ -462,7 +434,7 @@ body::before {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 8px 16px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
   cursor: pointer;
   animation: toast-in 0.18s ease-out;
 }
@@ -479,23 +451,6 @@ body::before {
 }
 
 /* ---------- motion ---------- */
-
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.panel,
-.hero-card,
-.quick-grid {
-  animation: rise-in 0.25s ease both;
-}
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -638,11 +593,11 @@ body::before {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text);
-  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 2px 8px;
-  backdrop-filter: blur(6px);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 .preview-hint {
@@ -696,6 +651,7 @@ body::before {
 
 .transport-time {
   font-size: 12px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   min-width: 110px;
@@ -714,7 +670,6 @@ body::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 40%, transparent);
   transition: transform 0.08s ease, filter 0.15s ease;
 }
 .play-btn:hover {
@@ -824,7 +779,7 @@ body::before {
   height: 12px;
   border-left: 1px solid var(--border);
   padding-left: 3px;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -837,9 +792,8 @@ body::before {
   align-items: center;
   gap: 4px;
   padding: 0 6px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.02em;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -853,6 +807,14 @@ body::before {
   border-radius: 999px;
   background: var(--accent);
   flex-shrink: 0;
+}
+
+.tl-rail-row[data-kind="Audio"] .tl-label::before {
+  background: #10b981;
+}
+
+.tl-rail-row[data-kind="Text"] .tl-label::before {
+  background: #f59e0b;
 }
 
 .tl-label em {
@@ -878,7 +840,7 @@ body::before {
   border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
   color: var(--text);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 30px;
   padding: 0 8px;
@@ -927,9 +889,7 @@ body::before {
 
 .tl-clip-active {
   border-color: var(--accent);
-  box-shadow:
-    0 0 0 1.5px var(--accent),
-    0 0 14px color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: 0 0 0 1.5px var(--accent);
 }
 
 .playhead {
@@ -942,7 +902,6 @@ body::before {
   background: var(--accent);
   pointer-events: none;
   z-index: 3;
-  box-shadow: 0 0 8px var(--accent);
 }
 
 .playhead::before {
@@ -955,7 +914,6 @@ body::before {
   border-radius: 999px;
   background: var(--accent);
   transform: translateX(-50%);
-  box-shadow: 0 0 8px var(--accent);
 }
 
 /* toolbar */
@@ -985,7 +943,7 @@ body::before {
   min-height: 52px;
   min-width: 56px;
   padding: 7px 6px;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.15;
   cursor: pointer;
   display: inline-flex;
@@ -1052,7 +1010,7 @@ body::before {
   max-width: 520px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px 14px 0 0;
+  border-radius: 16px 16px 0 0;
   padding: 14px 16px 18px;
   color: var(--text);
   max-height: 80vh;
@@ -1102,60 +1060,46 @@ body::before {
 .hero-card {
   width: 100%;
   margin-top: 14px;
-  padding: 18px;
-  border: none;
-  border-radius: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
   font: inherit;
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--accent-text);
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent) 55%, var(--surface-2) 160%);
+  color: var(--text);
+  background: var(--surface);
   cursor: pointer;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
   gap: 12px;
   text-align: left;
-  position: relative;
-  overflow: hidden;
-  transition: filter 0.15s ease, transform 0.05s ease;
-}
-
-.hero-card::after {
-  content: "";
-  position: absolute;
-  right: -40px;
-  top: -40px;
-  width: 170px;
-  height: 170px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.2), transparent 70%);
-  pointer-events: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .hero-card:hover {
-  filter: brightness(1.06);
+  border-color: var(--accent);
 }
 
 .hero-card:active {
-  transform: translateY(1px);
+  background: var(--surface-2);
 }
 
 .hero-card:focus-visible {
-  outline: 2px solid var(--text);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .hero-plus {
   flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.16);
-  font-size: 26px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 22px;
   line-height: 1;
 }
 
@@ -1216,8 +1160,10 @@ body::before {
   justify-content: center;
   font-weight: 700;
   font-size: 16px;
-  color: var(--accent-text);
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 35%, var(--surface-2)));
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 .project-meta {
@@ -1312,11 +1258,11 @@ body::before {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface);
-  color: var(--accent);
-  transition: border-color 0.15s ease, background 0.15s ease;
+  color: var(--muted);
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
 .quick-tile:hover .quick-icon {
@@ -1375,16 +1321,15 @@ input[type="range"]::-webkit-slider-thumb {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-text);
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 35%, var(--surface-2)));
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent);
+  background: var(--accent-soft);
   margin-bottom: 4px;
 }
 
 .brand-lg {
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   margin-bottom: 0;
 }
 
@@ -1490,7 +1435,7 @@ input[type="range"]::-webkit-slider-thumb {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   cursor: pointer;
   z-index: 41;
 }

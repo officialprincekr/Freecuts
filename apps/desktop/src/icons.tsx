@@ -2,6 +2,7 @@
 // color. No emoji or unicode glyphs as icons.
 
 const PATHS: Record<string, string> = {
+  film: "M3 5h18v14H3zM7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4",
   close: "M18 6 6 18M6 6l12 12",
   home: "M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5",
   library: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
