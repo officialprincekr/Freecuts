@@ -28,6 +28,7 @@ commands:
   proxy <media> <out_dir>     build a half-resolution editing proxy
   import <proj.fctsproj> <media>  append a media file as a clip
   looks <preset_dir>         list runtime preset packs (LUTs + color looks)
+  render-job <job.json>      render an exported export-job spec
   packs <catalog.json> <dir> fetch/update asset packs listed in a catalog
   version                    print the version
 ";
@@ -128,6 +129,13 @@ fn main() -> std::process::ExitCode {
             }
         }
         [cmd, catalog, dir] if cmd == "packs" => match packs(Path::new(catalog), Path::new(dir)) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+        [cmd, job] if cmd == "render-job" => match render_job(Path::new(job)) {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");
@@ -236,6 +244,38 @@ fn packs(catalog_path: &Path, dir: &Path) -> Result<(), String> {
     } else {
         println!("installed/updated: {}", installed.join(", "));
     }
+    Ok(())
+}
+
+fn render_job(job_path: &Path) -> Result<(), String> {
+    let text = std::fs::read_to_string(job_path).map_err(|e| e.to_string())?;
+    let job: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let project_path = job
+        .get("project_path")
+        .and_then(|v| v.as_str())
+        .ok_or("job has no project_path - export it again from the app")?;
+    let project = Project::load(Path::new(project_path)).map_err(|e| e.to_string())?;
+    let preset = job.get("preset").cloned().unwrap_or(serde_json::Value::Null);
+    let width = preset.get("width").and_then(|v| v.as_u64()).unwrap_or(1280) as u32;
+    let height = preset.get("height").and_then(|v| v.as_u64()).unwrap_or(720) as u32;
+    let codec = match preset.get("codec").and_then(|v| v.as_str()).unwrap_or("H264") {
+        "Hevc" => freecuts_render::VideoCodec::Hevc,
+        "Av1Svt" => freecuts_render::VideoCodec::Av1,
+        "Vp9" => freecuts_render::VideoCodec::Vp9,
+        "ProRes" => freecuts_render::VideoCodec::ProRes,
+        "DnxHr" => freecuts_render::VideoCodec::DnxHr,
+        _ => freecuts_render::VideoCodec::H264,
+    };
+    let output = job.get("output_path").and_then(|v| v.as_str()).unwrap_or("out.mp4");
+    let settings = freecuts_render::RenderSettings {
+        width,
+        height,
+        codec,
+        ..freecuts_render::RenderSettings::default()
+    };
+    freecuts_render::render_timeline(&project.timeline, Path::new(output), &settings)
+        .map_err(|e| e.to_string())?;
+    println!("rendered {} ({}x{})", output, width, height);
     Ok(())
 }
 

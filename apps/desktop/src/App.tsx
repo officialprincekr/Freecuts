@@ -181,6 +181,7 @@ export function App() {
           onClose={() => setProject(null)}
           onSave={() => void save()}
           canSave={path !== "" && dirty}
+          projectPath={path}
         />
       </>
     );

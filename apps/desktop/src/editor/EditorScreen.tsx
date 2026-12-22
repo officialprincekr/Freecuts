@@ -58,12 +58,14 @@ export function EditorScreen({
   onClose,
   onSave,
   canSave,
+  projectPath,
 }: {
   project: Project;
   onChange: (next: Project) => void;
   onClose: () => void;
   onSave: () => void;
   canSave: boolean;
+  projectPath: string;
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [playhead, setPlayhead] = useState(0);
@@ -1635,6 +1637,7 @@ export function EditorScreen({
           onClose={() => setShowExport(false)}
           onSaveProject={onSave}
           canSave={canSave}
+          projectPath={projectPath}
         />
       )}
     </div>

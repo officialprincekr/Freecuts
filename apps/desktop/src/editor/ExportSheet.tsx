@@ -19,12 +19,14 @@ export function ExportSheet({
   onClose,
   onSaveProject,
   canSave,
+  projectPath,
 }: {
   project: Project;
   durationFrames: number;
   onClose: () => void;
   onSaveProject: () => void;
   canSave: boolean;
+  projectPath: string;
 }) {
   const sourceFps = fpsOf(project.timeline);
   const [resolution, setResolution] = useState(Math.min(RESOLUTIONS.length - 1, 2));
@@ -55,6 +57,7 @@ export function ExportSheet({
     const job = {
       schema_version: 1,
       project: project.name,
+      project_path: projectPath,
       output_path: `${project.name}.${format === "gif" ? "gif" : "mp4"}`,
       preset: {
         name: `custom-${height}p${fps}`,
