@@ -19,6 +19,7 @@ import {
   keyframeCount,
   setAudioStrip,
   setCanvasAspect,
+  renameClip,
   setClipTiming,
   setColorFilter,
   setComposite,
@@ -88,6 +89,7 @@ export function EditorScreen({
   const [filtersSheet, setFiltersSheet] = useState(false);
   const [aspectSheet, setAspectSheet] = useState(false);
   const [projectSheet, setProjectSheet] = useState(false);
+  const [clipSheet, setClipSheet] = useState(false);
   const [stickers, setStickers] = useState<
     { file: string; asset_url: string; preview_path: string | null }[]
   >([]);
@@ -166,6 +168,12 @@ export function EditorScreen({
         setSelection({ trackId: track.id, clipId: track.clips[0].id });
         setTextContent(track.clips[0].rich_text?.content ?? track.clips[0].name);
         setTextSheet(true);
+      }
+    } else if (which === "clip") {
+      const track = project.timeline.tracks.find((t) => t.kind === "Video" && t.clips.length > 0);
+      if (track) {
+        setSelection({ trackId: track.id, clipId: track.clips[0].id });
+        setClipSheet(true);
       }
     } else if (which === "project") {
       setProjectSheet(true);
@@ -618,6 +626,9 @@ export function EditorScreen({
             >
               <Icon name="diamond" /> Keyframe
             </button>
+            <button className="tool" onClick={() => setClipSheet(true)}>
+              <Icon name="overlay" /> Basic
+            </button>
             <button className="tool" onClick={() => setMaskSheet(true)}>
               <Icon name="eye" /> Mask
             </button>
@@ -760,6 +771,76 @@ export function EditorScreen({
             <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
             {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
           </p>
+        </div>
+      )}
+
+      {clipSheet && selected && selection && (
+        <div className="sheet-backdrop" onClick={() => setClipSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Clip</strong>
+            <div className="row" style={{ margin: "10px 0" }}>
+              <input
+                className="input grow"
+                aria-label="Clip name"
+                defaultValue={selected.name}
+                onBlur={(e) =>
+                  onChange(renameClip(project, selection.trackId, selection.clipId, e.target.value) ?? project)
+                }
+              />
+            </div>
+            <div className="row" style={{ gap: 10 }}>
+              {(
+                [
+                  ["Start", selected.start],
+                  ["Duration", selected.duration],
+                  ["Source in", selected.source_in],
+                ] as const
+              ).map(([label, value]) => (
+                <label key={label} className="hint" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {label}
+                  <input
+                    className="input"
+                    type="number"
+                    min={label === "Duration" ? 1 : 0}
+                    defaultValue={value}
+                    style={{ width: 84 }}
+                    onBlur={(e) => {
+                      const n = Number(e.target.value);
+                      if (!Number.isFinite(n)) return;
+                      const start = label === "Start" ? n : selected.start;
+                      const duration = label === "Duration" ? n : selected.duration;
+                      const sourceIn = label === "Source in" ? n : selected.source_in;
+                      onChange(
+                        setClipTiming(project, selection.trackId, selection.clipId, start, duration, sourceIn) ??
+                          project,
+                      );
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            <h3 className="section-title">Facts</h3>
+            <p className="hint">
+              speed {(selected.speed_milli / 1000).toFixed(2)}x
+              {selected.reversed ? " · reversed" : ""}
+              {selected.freeze_frame !== null ? " · frozen" : ""}
+              {selected.transition_in ? ` · transition ${selected.transition_in.kind}` : ""}
+              {keyframeCount(selected) > 0 ? ` · ${keyframeCount(selected)} keyframes` : ""}
+              {(() => {
+                const c = (selected.composite ?? {}) as { masks?: unknown[] };
+                return c.masks && c.masks.length > 0 ? ` · ${c.masks.length} masks` : "";
+              })()}
+              {(() => {
+                const g = (selected.color_grade ?? {}) as { filter?: string };
+                return g.filter ? ` · filter ${g.filter}` : "";
+              })()}
+            </p>
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
+              <button className="btn btn-accent" onClick={() => setClipSheet(false)}>
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

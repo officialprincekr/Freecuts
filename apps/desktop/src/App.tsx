@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { EditorScreen } from "./editor/EditorScreen";
+import { ErrorBoundary } from "./ErrorBoundary";
 import type { Project } from "./editor/model";
 import { Icon } from "./icons";
 import { pickFile } from "./importMedia";
@@ -276,9 +277,21 @@ export function App() {
         </>
       )}
 
-      {tab === "catalog" && <CatalogPanel />}
-      {tab === "ai" && <AiPanel />}
-      {tab === "settings" && <SettingsPanel />}
+      {tab === "catalog" && (
+        <ErrorBoundary>
+          <CatalogPanel />
+        </ErrorBoundary>
+      )}
+      {tab === "ai" && (
+        <ErrorBoundary>
+          <AiPanel />
+        </ErrorBoundary>
+      )}
+      {tab === "settings" && (
+        <ErrorBoundary>
+          <SettingsPanel />
+        </ErrorBoundary>
+      )}
 
       <nav className="bottom-nav" aria-label="Sections">
         {(

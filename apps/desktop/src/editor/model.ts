@@ -259,6 +259,22 @@ export type AnimationPreset = "fadeIn" | "fadeOut" | "popIn" | "slowZoom";
 
 export type SpeedCurvePreset = "Montage" | "Hero" | "Bullet" | "JumpCut";
 
+/** Renames a clip. */
+export function renameClip(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  name: string,
+): Project | null {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].name = trimmed;
+  return next;
+}
+
 /** Sets or clears the canvas size (width, height). */
 export function setCanvasAspect(
   project: Project,
