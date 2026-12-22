@@ -355,6 +355,36 @@ export function toggleTrackFlag(
   return next;
 }
 
+/** Renames a track. */
+export function renameTrack(project: Project, trackId: number, name: string): Project | null {
+  const trimmed = name.trim();
+  const next = clone(project);
+  const track = next.timeline.tracks.find((t) => t.id === trackId);
+  if (!track || !trimmed || track.name === trimmed) return null;
+  track.name = trimmed;
+  return next;
+}
+
+/** Removes a track and everything on it. */
+export function deleteTrack(project: Project, trackId: number): Project | null {
+  const next = clone(project);
+  const tracks = next.timeline.tracks.filter((t) => t.id !== trackId);
+  if (tracks.length === next.timeline.tracks.length) return null;
+  next.timeline.tracks = tracks;
+  return next;
+}
+
+/** Moves a track one row up (-1) or down (+1). */
+export function moveTrack(project: Project, trackId: number, direction: -1 | 1): Project | null {
+  const next = clone(project);
+  const tracks = next.timeline.tracks;
+  const index = tracks.findIndex((t) => t.id === trackId);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= tracks.length) return null;
+  [tracks[index], tracks[target]] = [tracks[target], tracks[index]];
+  return next;
+}
+
 /** Writes a speed-ramp curve preset into the clip. */
 export function setSpeedRamp(
   project: Project,

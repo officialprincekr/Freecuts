@@ -14,14 +14,17 @@ import {
   addTextClip,
   addTrack,
   deleteClip,
+  deleteTrack,
   duplicateClip,
   fpsOf,
   setOpacity,
   keyframeCount,
+  moveTrack,
   setAudioStrip,
   setCanvasAspect,
   moveClipToTrack,
   renameClip,
+  renameTrack,
   setClipTiming,
   setColorFilter,
   setComposite,
@@ -101,6 +104,7 @@ export function EditorScreen({
   const [aspectSheet, setAspectSheet] = useState(false);
   const [projectSheet, setProjectSheet] = useState(false);
   const [clipSheet, setClipSheet] = useState(false);
+  const [trackSheet, setTrackSheet] = useState<number | null>(null);
   const [stickers, setStickers] = useState<
     { file: string; asset_url: string; preview_path: string | null }[]
   >([]);
@@ -156,6 +160,7 @@ export function EditorScreen({
     aspectSheet ||
     projectSheet ||
     clipSheet ||
+    trackSheet !== null ||
     toolPanel !== null;
   const anySheetRef = useRef(anySheet);
   anySheetRef.current = anySheet;
@@ -177,6 +182,7 @@ export function EditorScreen({
     setAspectSheet(false);
     setProjectSheet(false);
     setClipSheet(false);
+    setTrackSheet(null);
     setToolPanel(null);
   };
 
@@ -893,9 +899,14 @@ export function EditorScreen({
             <span className="tl-ruler-spacer" />
             {project.timeline.tracks.map((track) => (
               <div key={track.id} className="tl-rail-row">
-                <span className="tl-label" title={track.kind}>
+                <button
+                  type="button"
+                  className="tl-label tl-label-btn"
+                  title={`${track.kind} track - tap for options`}
+                  onClick={() => setTrackSheet(track.id)}
+                >
                   {track.name}
-                </span>
+                </button>
                 <div className="tl-track-controls">
                   <button
                     type="button"
@@ -1374,6 +1385,78 @@ export function EditorScreen({
           </div>
         </div>
       )}
+
+      {trackSheet !== null && (() => {
+        const track = project.timeline.tracks.find((t) => t.id === trackSheet);
+        if (!track) return null;
+        const index = project.timeline.tracks.indexOf(track);
+        const last = project.timeline.tracks.length - 1;
+        return (
+          <div className="sheet-backdrop" onClick={() => setTrackSheet(null)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <strong>Track {track.name}</strong>
+              <div className="row" style={{ margin: "10px 0" }}>
+                <input
+                  className="input grow"
+                  aria-label="Track name"
+                  key={track.id}
+                  defaultValue={track.name}
+                  onBlur={(e) => {
+                    apply((p) => renameTrack(p, track.id, e.target.value));
+                  }}
+                />
+              </div>
+              <p className="hint">
+                {track.kind} · {track.clips.length} clips{track.locked ? " · locked" : ""}
+                {track.muted ? " · muted" : ""}
+              </p>
+              <div className="row" style={{ marginTop: 10 }}>
+                <button
+                  className="btn"
+                  disabled={index === 0}
+                  onClick={() => apply((p) => moveTrack(p, track.id, -1))}
+                >
+                  Move up
+                </button>
+                <button
+                  className="btn"
+                  disabled={index === last}
+                  onClick={() => apply((p) => moveTrack(p, track.id, 1))}
+                >
+                  Move down
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => apply((p) => toggleTrackFlag(p, track.id, "muted"))}
+                >
+                  {track.muted ? "Unmute" : "Mute"}
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => apply((p) => toggleTrackFlag(p, track.id, "locked"))}
+                >
+                  {track.locked ? "Unlock" : "Lock"}
+                </button>
+              </div>
+              <div className="row sheet-footer" style={{ justifyContent: "space-between" }}>
+                <button
+                  className="btn tool-danger"
+                  onClick={() => {
+                    apply((p) => deleteTrack(p, track.id));
+                    if (selection?.trackId === track.id) setSelection(null);
+                    setTrackSheet(null);
+                  }}
+                >
+                  Delete track
+                </button>
+                <button className="btn btn-accent" onClick={() => setTrackSheet(null)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {aspectSheet && (
         <div className="sheet-backdrop" onClick={() => setAspectSheet(false)}>

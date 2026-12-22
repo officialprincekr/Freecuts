@@ -675,6 +675,26 @@ body::before {
   padding: 6px 0;
 }
 
+.tl-label-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  border-radius: 6px;
+  text-align: left;
+  min-width: 0;
+  padding: 2px 4px;
+}
+
+.tl-label-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .tl-track {
   display: flex;
   align-items: center;

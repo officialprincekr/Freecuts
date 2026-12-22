@@ -567,5 +567,35 @@ run(
   { smallDragStaysOpen: true, bigDragCloses: true },
 );
 
+// 21. Track management: rename, reorder, delete with undo.
+run(
+  "track management",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(200);
+    const rows = () => [...document.querySelectorAll(".tl-rail-row")].map((r) => r.querySelector(".tl-label-btn")?.textContent.trim());
+    const before = rows().join(",");
+    document.querySelector(".tl-rail-row .tl-label-btn")?.click();
+    await wait(120);
+    const sheetShown = document.body.textContent.includes("Track V1");
+    const input = document.querySelector('input[aria-label="Track name"]');
+    setValue(input, "Main");
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await wait(150);
+    const renamed = rows()[0];
+    byText("button", "Move down")?.click();
+    await wait(150);
+    const moved = rows().join(",");
+    byText("button", "Delete track")?.click();
+    await wait(150);
+    const afterDelete = rows().length;
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    await wait(150);
+    const afterUndo = rows().length;
+    return JSON.stringify({ before, sheetShown, renamed, moved, afterDelete, afterUndo });
+  })()`,
+  { before: "V1,A1,T1", sheetShown: true, renamed: "Main", moved: "A1,Main,T1", afterDelete: 2, afterUndo: 3 },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
