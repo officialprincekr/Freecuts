@@ -45,7 +45,7 @@ if [ ! -f "$WORK/freetype-prefix/lib/libfreetype.a" ]; then
 fi
 
 cd "$FFMPEG"
-./configure \
+PKG_CONFIG_PATH="$WORK/freetype-prefix/lib/pkgconfig" ./configure \
   --target-os=android --arch=aarch64 --enable-cross-compile \
   --cc="$CC" \
   --enable-static --disable-shared --enable-pic --enable-small \
@@ -55,9 +55,7 @@ cd "$FFMPEG"
   --enable-avcodec --enable-avformat --enable-avfilter \
   --enable-swresample --enable-swscale \
   --enable-ffmpeg --enable-ffprobe \
-  --enable-libfreetype \
-  --extra-cflags="-I$WORK/freetype-prefix/include" \
-  --extra-ldflags="-L$WORK/freetype-prefix/lib" \
+  --enable-libfreetype --pkg-config-flags="--static" \
   --enable-jni --enable-mediacodec \
   --enable-protocol=file \
   --enable-filter=testsrc,color,anullsrc,gradients,smptebars,nullsrc,geq,format,drawtext,trim,setpts,concat,fps,minterpolate,sine,atrim,asetpts,atempo,amix,aformat,aresample,anull,scale,null \
