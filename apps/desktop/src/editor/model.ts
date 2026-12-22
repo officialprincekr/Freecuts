@@ -139,6 +139,28 @@ export function moveClipToTrack(
   return next;
 }
 
+/** A clip copied out of the timeline, ready to paste elsewhere. */
+export interface ClipClipboard {
+  trackKind: string;
+  clip: Clip;
+}
+
+/** Pastes a copied clip at `at` on the first track of its kind. */
+export function pasteClip(project: Project, copied: ClipClipboard, at: number): Project | null {
+  const next = clone(project);
+  const track =
+    next.timeline.tracks.find((t) => t.kind === copied.trackKind && !t.locked) ??
+    next.timeline.tracks.find((t) => !t.locked);
+  if (!track) return null;
+  track.clips.push({
+    ...(JSON.parse(JSON.stringify(copied.clip)) as Clip),
+    id: nextClipId(next),
+    start: Math.max(0, Math.round(at)),
+  });
+  track.clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
 /** Sets the speed (milli) and rescales the timeline duration to match. */
 export function setSpeed(project: Project, trackId: number, clipId: number, speedMilli: number): Project | null {
   const next = clone(project);

@@ -4,6 +4,7 @@ import { Icon } from "../icons";
 import { mediaKind, pickFile } from "../importMedia";
 import { ClipPill, type DragMode } from "./ClipPill";
 import { ExportSheet } from "./ExportSheet";
+import { toast } from "../toast";
 import {
   EditHistory,
   addAnimationPreset,
@@ -20,6 +21,7 @@ import {
   setOpacity,
   keyframeCount,
   moveTrack,
+  pasteClip,
   setAudioStrip,
   setCanvasAspect,
   moveClipToTrack,
@@ -39,6 +41,7 @@ import {
   toggleReverse,
   totalFrames,
   type Clip,
+  type ClipClipboard,
   type Project,
 } from "./model";
 
@@ -106,6 +109,9 @@ export function EditorScreen({
   const [projectSheet, setProjectSheet] = useState(false);
   const [clipSheet, setClipSheet] = useState(false);
   const [trackSheet, setTrackSheet] = useState<number | null>(null);
+  /** Clip context menu opened by a long press. */
+  const [clipMenu, setClipMenu] = useState<{ trackId: number; clipId: number } | null>(null);
+  const [clipboard, setClipboard] = useState<ClipClipboard | null>(null);
   const [stickers, setStickers] = useState<
     { file: string; asset_url: string; preview_path: string | null }[]
   >([]);
@@ -162,6 +168,7 @@ export function EditorScreen({
     projectSheet ||
     clipSheet ||
     trackSheet !== null ||
+    clipMenu !== null ||
     toolPanel !== null;
   const anySheetRef = useRef(anySheet);
   anySheetRef.current = anySheet;
@@ -184,6 +191,7 @@ export function EditorScreen({
     setProjectSheet(false);
     setClipSheet(false);
     setTrackSheet(null);
+    setClipMenu(null);
     setToolPanel(null);
   };
 
@@ -621,6 +629,8 @@ export function EditorScreen({
     targetTrackId?: number;
   } | null>(null);
   const dragPreviewRef = useRef<typeof drag>(null);
+  const longPressRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
   const projectRef = useRef(project);
   projectRef.current = project;
 
@@ -690,6 +700,16 @@ export function EditorScreen({
           : null,
       };
       setSelection({ trackId, clipId: clip.id });
+      // A press that stays put opens the clip menu instead of dragging.
+      if (longPressRef.current !== null) window.clearTimeout(longPressRef.current);
+      longPressRef.current = window.setTimeout(() => {
+        longPressRef.current = null;
+        dragRef.current = null;
+        dragPreviewRef.current = null;
+        suppressClickRef.current = true;
+        setDrag(null);
+        setClipMenu({ trackId, clipId: clip.id });
+      }, 500);
     },
     [],
   );
@@ -697,6 +717,11 @@ export function EditorScreen({
   const moveDrag = useCallback((e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
+    // Moving cancels a pending long press.
+    if (longPressRef.current !== null && Math.abs(e.clientX - d.startX) > 6) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
     // Auto-scroll when the finger nears the timeline edge, and count that
     // scroll as movement so the clip stays under the finger.
     const scroller = scrollRef.current;
@@ -758,6 +783,10 @@ export function EditorScreen({
   }, []);
 
   const endDrag = useCallback(() => {
+    if (longPressRef.current !== null) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
     const d = dragRef.current;
     const preview = dragPreviewRef.current;
     dragRef.current = null;
@@ -778,6 +807,11 @@ export function EditorScreen({
 
   const selectClip = useCallback(
     (trackId: number, clip: Clip) => {
+      // The click that follows a long press must not seek.
+      if (suppressClickRef.current) {
+        suppressClickRef.current = false;
+        return;
+      }
       setSelection({ trackId, clipId: clip.id });
       seek(clip.start);
     },
@@ -1464,6 +1498,81 @@ export function EditorScreen({
                   Delete track
                 </button>
                 <button className="btn btn-accent" onClick={() => setTrackSheet(null)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {clipMenu !== null && (() => {
+        const track = project.timeline.tracks.find((t) => t.id === clipMenu.trackId);
+        const clip = track?.clips.find((c) => c.id === clipMenu.clipId);
+        if (!track || !clip) return null;
+        const close = () => setClipMenu(null);
+        return (
+          <div className="sheet-backdrop" onClick={close}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <strong>{clip.name}</strong>
+              <p className="hint" style={{ margin: "2px 0 10px" }}>
+                {track.name} · {clip.duration}f
+              </p>
+              <div className="menu-list">
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    setClipboard({
+                      trackKind: track.kind,
+                      clip: JSON.parse(JSON.stringify(clip)) as Clip,
+                    });
+                    close();
+                    toast("Clip copied");
+                  }}
+                >
+                  <Icon name="duplicate" /> Copy
+                </button>
+                <button
+                  className="menu-item"
+                  disabled={!clipboard}
+                  onClick={() => {
+                    if (clipboard) apply((p) => pasteClip(p, clipboard, playhead));
+                    close();
+                  }}
+                >
+                  <Icon name="plus" /> Paste at playhead
+                </button>
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    apply((p) => splitClip(p, track.id, clip.id, playhead));
+                    close();
+                  }}
+                >
+                  <Icon name="split" /> Split at playhead
+                </button>
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    apply((p) => duplicateClip(p, track.id, clip.id));
+                    close();
+                  }}
+                >
+                  <Icon name="duplicate" /> Duplicate
+                </button>
+                <button
+                  className="menu-item menu-item-danger"
+                  onClick={() => {
+                    apply((p) => deleteClip(p, track.id, clip.id));
+                    if (selection?.clipId === clip.id) setSelection(null);
+                    close();
+                  }}
+                >
+                  <Icon name="trash" /> Delete
+                </button>
+              </div>
+              <div className="row sheet-footer">
+                <button className="btn" onClick={close}>
                   Done
                 </button>
               </div>

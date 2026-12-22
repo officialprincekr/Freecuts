@@ -620,5 +620,36 @@ run(
   { chips: 3, thumbs: 1, added: true },
 );
 
+// 23. Long press opens the clip menu; copy then paste adds a clip.
+run(
+  "long-press clip menu",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(200);
+    const press = async () => {
+      const pill = document.querySelector(".tl-clip");
+      const r = pill.getBoundingClientRect();
+      const x = r.left + 10;
+      const y = r.top + 10;
+      const ev = (type) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: x, clientY: y, isPrimary: true });
+      pill.dispatchEvent(ev("pointerdown"));
+      await wait(650);
+      pill.dispatchEvent(ev("pointerup"));
+      pill.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    };
+    await press();
+    const menuShown = document.body.textContent.includes("Paste at playhead");
+    byText("button", "Copy")?.click();
+    await wait(120);
+    const clipsBefore = document.querySelectorAll(".tl-clip").length;
+    await press();
+    byText("button", "Paste at playhead")?.click();
+    await wait(150);
+    const clipsAfter = document.querySelectorAll(".tl-clip").length;
+    return JSON.stringify({ menuShown, pasted: clipsAfter > clipsBefore });
+  })()`,
+  { menuShown: true, pasted: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
