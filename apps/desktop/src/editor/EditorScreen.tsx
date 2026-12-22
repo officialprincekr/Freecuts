@@ -2094,6 +2094,42 @@ export function EditorScreen({
                       }
                     />
                   </label>
+                  {/* Shape geometry: normalized 0..1 sliders per parameter. */}
+                  {Object.entries(mask.shape).map(([kind, params]) => (
+                    <div key={kind} style={{ marginTop: 4 }}>
+                      {Object.entries(params as Record<string, number>).map(([param, value]) => (
+                        <label key={param} className="hint" style={{ display: "block" }}>
+                          {kind} {param} {(value * 100).toFixed(0)}%
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={value}
+                            aria-label={`${kind} ${param}`}
+                            style={{ width: "100%" }}
+                            onChange={(e) =>
+                              update(
+                                masks.map((m, i) =>
+                                  i === index
+                                    ? {
+                                        ...m,
+                                        shape: {
+                                          [kind]: {
+                                            ...(params as Record<string, number>),
+                                            [param]: Number(e.target.value),
+                                          },
+                                        },
+                                      }
+                                    : m,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  ))}
                 </div>
               ))}
               <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
@@ -2211,6 +2247,54 @@ export function EditorScreen({
                 />
               </label>
             </div>
+
+            <h3 className="section-title">Effects</h3>
+            {(() => {
+              const effects = (((selected.rich_text as { effects?: Record<string, unknown> } | undefined)
+                ?.effects ?? {}) as Record<string, unknown>);
+              const num = (key: string) => (typeof effects[key] === "number" ? (effects[key] as number) : 0);
+              const col = (key: string, fallback: string) =>
+                typeof effects[key] === "string" ? (effects[key] as string) : fallback;
+              const setEffect = (patch: Record<string, unknown>) =>
+                onChange(
+                  setRichText(project, selection.trackId, selection.clipId, {
+                    ...(selected.rich_text ?? { content: textContent }),
+                    effects: { ...effects, ...patch },
+                  }) ?? project,
+                );
+              return (
+                <>
+                  {(
+                    [
+                      ["Stroke", "stroke_px", "stroke_color", "#000000", 20],
+                      ["Shadow", "shadow_px", "shadow_color", "#000000", 24],
+                      ["Glow", "glow_radius", "glow_color", "#a78bfa", 30],
+                    ] as const
+                  ).map(([label, pxKey, colorKey, fallback, max]) => (
+                    <div key={pxKey} className="row" style={{ gap: 10, marginBottom: 6 }}>
+                      <span className="hint" style={{ minWidth: 46 }}>
+                        {label}
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={max}
+                        defaultValue={num(pxKey)}
+                        aria-label={`${label} amount`}
+                        style={{ flex: 1 }}
+                        onChange={(e) => setEffect({ [pxKey]: Number(e.target.value) })}
+                      />
+                      <input
+                        type="color"
+                        aria-label={`${label} color`}
+                        defaultValue={col(colorKey, fallback)}
+                        onChange={(e) => setEffect({ [colorKey]: e.target.value })}
+                      />
+                    </div>
+                  ))}
+                </>
+              );
+            })()}
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
               <button className="btn btn-accent" onClick={() => setTextSheet(false)}>
                 Done
