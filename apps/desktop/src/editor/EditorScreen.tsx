@@ -548,6 +548,31 @@ export function EditorScreen({
     if (mediaOpen) void refreshMedia();
   }, [mediaOpen]);
 
+  // One frame per media path, shared by the media sheet and the timeline
+  // pills. Failures are cached as empty so a path is only tried once.
+  const thumbPendingRef = useRef(new Set<string>());
+  useEffect(() => {
+    const paths = new Set<string>();
+    for (const track of project.timeline.tracks) {
+      for (const clip of track.clips) {
+        const path = clip.media_path;
+        if (typeof path === "string" && path) paths.add(path);
+      }
+    }
+    for (const path of paths) {
+      if (path in thumbs || thumbPendingRef.current.has(path)) continue;
+      thumbPendingRef.current.add(path);
+      invoke<string>("media_thumbnail", { path })
+        .then((thumb) => {
+          setThumbs((prev) => (path in prev ? prev : { ...prev, [path]: thumb }));
+        })
+        .catch(() => {
+          setThumbs((prev) => (path in prev ? prev : { ...prev, [path]: "" }));
+        })
+        .finally(() => thumbPendingRef.current.delete(path));
+    }
+  }, [project, thumbs]);
+
   useEffect(() => {
     invoke<string>("ai_catalog")
       .then((json) => setCatalog(JSON.parse(json) as Record<string, string[]>))
@@ -1053,6 +1078,11 @@ export function EditorScreen({
                           start={shown.start}
                           duration={shown.duration}
                           pxPerFrame={pxPerFrame}
+                          thumb={
+                            typeof clip.media_path === "string" && thumbs[clip.media_path]
+                              ? assetSrc(thumbs[clip.media_path])
+                              : undefined
+                          }
                           onStartDrag={startDrag}
                           onMoveDrag={moveDrag}
                           onEndDrag={endDrag}

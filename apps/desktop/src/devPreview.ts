@@ -177,9 +177,39 @@ export function installDevPreviewMock(): void {
     list_projects: () => JSON.stringify(readPreviewProjects()),
     default_project_path: (args) => `/data/app/${String(args?.name ?? "Untitled")}.fctsproj`,
     export_file: () => "/data/app/exports/export.json",
-    media_thumbnail: (args) => {
+    media_thumbnail: async (args) => {
       const path = String(args?.path ?? "");
-      return /\.(png|jpe?g|webp|gif|bmp)$/i.test(path) ? path : "";
+      if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(path)) return path;
+      // Videos in the preview: grab a frame from the bundled sample.
+      if (/\.(mp4|webm|mov)$/i.test(path)) {
+        return await new Promise<string>((resolve) => {
+          const video = document.createElement("video");
+          video.src = "/sample.mp4";
+          video.muted = true;
+          video.preload = "auto";
+          video.onloadeddata = () => {
+            video.currentTime = Math.min(1, (video.duration || 2) / 2);
+          };
+          video.onseeked = () => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 160;
+            canvas.height = Math.max(
+              1,
+              Math.round((160 * (video.videoHeight || 90)) / (video.videoWidth || 160)),
+            );
+            canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+            try {
+              resolve(canvas.toDataURL("image/png"));
+            } catch {
+              resolve("");
+            }
+          };
+          video.onerror = () => resolve("");
+          // Never hang a sheet on a browser that cannot decode.
+          setTimeout(() => resolve(""), 3000);
+        });
+      }
+      return "";
     },
     // Simulates a device render so the export flow is testable in a browser.
     render_project: async () => {

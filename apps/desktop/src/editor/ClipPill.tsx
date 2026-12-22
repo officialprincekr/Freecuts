@@ -22,6 +22,8 @@ export interface ClipPillProps {
   start: number;
   duration: number;
   pxPerFrame: number;
+  /** Optional media frame shown behind the clip label. */
+  thumb?: string;
   onStartDrag: (e: React.PointerEvent, trackId: number, clip: Clip, mode: DragMode) => void;
   onMoveDrag: (e: React.PointerEvent) => void;
   onEndDrag: () => void;
@@ -36,6 +38,7 @@ function ClipPillImpl({
   start,
   duration,
   pxPerFrame,
+  thumb,
   onStartDrag,
   onMoveDrag,
   onEndDrag,
@@ -53,7 +56,17 @@ function ClipPillImpl({
   return (
     <button
       className={`tl-clip${active ? " tl-clip-active" : ""} tl-clip-${trackKind.toLowerCase()}`}
-      style={{ left: start * pxPerFrame, width: Math.max(14, duration * pxPerFrame) }}
+      style={{
+        left: start * pxPerFrame,
+        width: Math.max(14, duration * pxPerFrame),
+        ...(thumb
+          ? {
+              backgroundImage: `linear-gradient(90deg, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.3)), url(${thumb})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }
+          : {}),
+      }}
       title={`${clip.name} [${clip.start}, ${clip.start + clip.duration})`}
       {...gesture("move")}
       onClick={(e) => {
