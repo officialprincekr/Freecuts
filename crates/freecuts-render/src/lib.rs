@@ -481,6 +481,25 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
     out
 }
 
+/// Keeps only the [start, end) frame range of the audio segments.
+fn slice_audio(segs: &[AudioSeg], start: Frame, end: Frame) -> Vec<AudioSeg> {
+    let (r0, r1) = (start.as_i64(), end.as_i64());
+    let mut out = Vec::new();
+    let mut cursor = 0i64;
+    for seg in segs {
+        let s0 = cursor;
+        let s1 = cursor + seg.frames;
+        cursor = s1;
+        let a = r0.max(s0);
+        let b = r1.min(s1);
+        if b <= a {
+            continue;
+        }
+        out.push(AudioSeg { frames: b - a, freq_hz: seg.freq_hz, speed_milli: seg.speed_milli });
+    }
+    out
+}
+
 fn fps_value(fps: &str) -> f64 {
     let (n, d) = fps.split_once('/').unwrap_or((fps, "1"));
     let n: f64 = n.parse().unwrap_or(30.0);
@@ -822,7 +841,7 @@ pub fn render_timeline_range(
     }
     let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
     let mut warnings = Vec::new();
-    let audio = audio_segments(timeline);
+    let audio = slice_audio(&audio_segments(timeline), range.start, range.end);
     render_segments(&clipped, &audio, &fps, None, out_path, settings, &mut warnings)?;
     let (encoder, _) = select_encoder(settings);
     Ok(RenderReport { encoder, warnings })
@@ -1227,6 +1246,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(probe_frames(&out).unwrap(), 60);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn range_export_keeps_audio_in_the_range() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        // 3 s timeline with a tone; exporting [30,60) must yield a 1 s file.
+        let mut tl = sample_timeline();
+        let audio = tl.add_track(TrackKind::Audio, "A1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(audio, "tone", Frame(0), Frame(90))), &mut tl)
+            .unwrap();
+        tl.track_mut(audio).unwrap().clips[0].generator = Some(Generator::Sine { freq_hz: 440 });
+        let out = tmp_out("freecuts-render-range-audio");
+        render_timeline_range(
+            &tl,
+            FrameRange::new(Frame(30), Frame(60)),
+            &out,
+            &RenderSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 30);
+        let secs = probe_duration_secs(&out).unwrap();
+        assert!((secs - 1.0).abs() < 0.2, "range export should be 1 s, got {secs}s");
         let _ = std::fs::remove_file(&out);
     }
 
