@@ -16,7 +16,7 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] Keyboard shortcuts in the editor (space, delete, undo/redo)
 - [x] Bottom nav with real home/library/sparkles/gear icons
 - [x] Ambient page background without radial accent washes
-- [ ] Safe-area insets on every fixed bar and sheet footer (notch/gesture)
+- [x] Safe-area insets on every fixed bar and sheet footer (notch/gesture)
 - [ ] Deep link `?screen=editor` only in dev; production always starts home
 
 ## B. Timeline editor (the heart)
@@ -27,8 +27,8 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] Long-press clip menu (copy, paste, split, duplicate, delete)
 - [x] Track sheet: rename, reorder, mute/lock, delete (undoable)
 - [x] Media frames on clips, kind-colored rail dots, textured pills
-- [ ] Empty-timeline state with quick add (video/audio/text)
-- [ ] Add-track button pinned in the rail
+- [x] Empty-timeline state with quick add (video/audio/text)
+- [x] Add-track button pinned in the rail
 - [ ] Track rail rows aligned pixel-exact with strip rows at all heights
 - [ ] Ripple delete / close gap (model op + toolbar)
 - [ ] Clip "split at playhead" affordance in the toolbar (exists) + keyboard
@@ -58,12 +58,12 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] Home: hero, quick tools, project cards, path disclosure
 - [x] Catalog: counts, grid, empty search state
 - [x] AI: tool cards
-- [ ] Settings: About section (name, local-first note), palette previews
+- [x] Settings: About section (name, local-first note), palette previews
 - [ ] Home: honest "no projects" state (done) + recent draft first
 
 ## F. Wiring audit (every control does its job)
-- [ ] Scripted scan of every `<button>` for a handler
-- [ ] Every slider updates its model field (and re-renders)
+- [x] Scripted scan of every `<button>` for a handler (all wired)
+- [x] Every slider updates its model field (and re-renders)
 - [ ] No dead dev-only controls outside DEV
 - [ ] Disabled states explain themselves (title/aria)
 
@@ -74,8 +74,8 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [ ] 4px grid sweep of inline styles
 - [ ] Contrast check of every text role on every theme (light/dark/amoled)
 - [ ] One motion curve and durations; no layout-property animations
-- [ ] Focus-visible ring everywhere
-- [ ] aria labels on every icon-only control
+- [x] Focus-visible ring everywhere
+- [x] aria labels on every icon-only control
 
 ## H. Verification loop
 - [x] E2E suite (75 checks) covering every screen and core gesture

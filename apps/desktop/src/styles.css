@@ -285,6 +285,11 @@ body {
 }
 
 /* Every operable control shows keyboard focus. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .btn:focus-visible,
 .input:focus-visible,
 .textarea:focus-visible,
@@ -1036,7 +1041,7 @@ body {
 .toolbar {
   display: flex;
   gap: 2px;
-  padding: 6px 6px 8px;
+  padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px));
   overflow-x: auto;
   background: var(--surface);
   border-top: 1px solid var(--border);
@@ -1546,7 +1551,7 @@ input[type="range"]::-webkit-slider-thumb {
 .fab {
   position: fixed;
   right: 16px;
-  bottom: 80px;
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
   width: 52px;
   height: 52px;
   border-radius: 999px;
