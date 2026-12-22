@@ -89,4 +89,4 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [ ] APK install + on-device render smoke test (needs the user)
 - [x] Project thumbnails rendered on Home (renderer frame + cache)
 - [ ] Waveform on audio clips (generator peak data)
-- [ ] Captions sheet: import SRT from file, not only paste
+- [x] Captions sheet: import SRT from file, not only paste

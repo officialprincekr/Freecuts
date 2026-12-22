@@ -291,10 +291,11 @@ run(
     await wait(400);
     const fillerText = [...document.querySelectorAll("p")].map((p) => p.textContent).find((t) => t?.includes("filler")) ?? "";
     const fillerCount = Number(fillerText.match(/^(\\d+)/)?.[1] ?? 0);
-    return JSON.stringify({ cueCount, fillerCount });
+    const fromFile = !!byText("button", "From file");
+    return JSON.stringify({ cueCount, fillerCount, fromFile });
   })()`,
   // SRT has no word timing, so the filler scan correctly finds none.
-  { cueCount: 300, fillerCount: 0 },
+  { cueCount: 300, fillerCount: 0, fromFile: true },
 );
 
 // 11. Large timeline is virtualized: mount count stays bounded, the window

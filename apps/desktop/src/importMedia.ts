@@ -41,6 +41,27 @@ export async function importFile(file: File): Promise<ImportedFile> {
   return { path, name: file.name };
 }
 
+/**
+ * Opens the file chooser and resolves the picked text file's contents.
+ * Resolves null when the user cancels.
+ */
+export function pickTextFile(accept: string): Promise<{ name: string; text: string } | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) {
+        resolve(null);
+        return;
+      }
+      void file.text().then((text) => resolve({ name: file.name, text }));
+    };
+    input.click();
+  });
+}
+
 /** Kind of media from a file name. */
 export function mediaKind(name: string): "audio" | "image" | "video" {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";

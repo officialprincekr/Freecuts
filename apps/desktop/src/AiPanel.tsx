@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { exportText } from "./exportFile";
 import { Icon } from "./icons";
+import { pickTextFile } from "./importMedia";
 
 interface AnimState {
   opacity: number;
@@ -143,6 +144,16 @@ export function AiPanel() {
             <option value="vtt">vtt</option>
             <option value="ass">ass</option>
           </select>
+          <button
+            className="btn"
+            onClick={() => {
+              void pickTextFile(".srt,.vtt,text/plain").then((picked) => {
+                if (picked) setSrt(picked.text);
+              });
+            }}
+          >
+            From file…
+          </button>
           <button
             className="btn"
             disabled={!cues || busy === "fillers"}

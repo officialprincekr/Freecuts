@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
-import { mediaKind, pickFile } from "../importMedia";
+import { mediaKind, pickFile, pickTextFile } from "../importMedia";
 import { ClipPill, type DragMode } from "./ClipPill";
 import { ExportSheet } from "./ExportSheet";
 import { toast } from "../toast";
@@ -1904,6 +1904,19 @@ export function EditorScreen({
         <div className="sheet-backdrop" onClick={() => setCaptionsSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <strong>Captions</strong>
+            <div className="row" style={{ margin: "8px 0 2px", justifyContent: "space-between" }}>
+              <span className="hint">Paste SRT/VTT or pick a file</span>
+              <button
+                className="btn"
+                onClick={() => {
+                  void pickTextFile(".srt,.vtt,text/plain").then((picked) => {
+                    if (picked) setCaptionsText(picked.text);
+                  });
+                }}
+              >
+                From file…
+              </button>
+            </div>
             <textarea
               className="textarea"
               rows={5}
