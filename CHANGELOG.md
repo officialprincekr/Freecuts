@@ -4,6 +4,68 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [Semantic Versioning](https://semver.org/). Releases are cut by release-please
 from Conventional Commits.
 
+## [0.6.0](https://github.com/officialprincekr/Freecuts/compare/v0.5.0...v0.6.0) (2026-12-22)
+
+
+### Features
+
+* **ai:** filler-word detection for caption cleanup ([570e81b](https://github.com/officialprincekr/Freecuts/commit/570e81b02d0c8e2ce056b2eaeba66ad6695b5917))
+* canvas aspect ratio on the project ([4f5cc13](https://github.com/officialprincekr/Freecuts/commit/4f5cc1301832a23dceea0a30bc4498df509faa84))
+* canvas background color ([4e56487](https://github.com/officialprincekr/Freecuts/commit/4e5648759e4ebfe11511ec5a0696d366473fd296))
+* **cli:** render-job consumes an exported export-job spec ([24b3816](https://github.com/officialprincekr/Freecuts/commit/24b38160b650b639d80178a452fcd94c1a158aa0))
+* **desktop:** animate sheet with keyframe presets ([74ef897](https://github.com/officialprincekr/Freecuts/commit/74ef897c11c0ebe11ef1b48d5ab3cdb5b18062dc))
+* **desktop:** audio sheet for the selected clip ([622de19](https://github.com/officialprincekr/Freecuts/commit/622de19584f26ef47392181b45a819c9ddb8c92f))
+* **desktop:** bottom navigation switches sections like tabs ([834018b](https://github.com/officialprincekr/Freecuts/commit/834018b477576e0cda7166a0596dfa08e661febb))
+* **desktop:** CapCut-style editor workspace ([9ef48a8](https://github.com/officialprincekr/Freecuts/commit/9ef48a87e8ac1a5b361907d1a618d4038dd0404c))
+* **desktop:** captions sheet ([bcd518e](https://github.com/officialprincekr/Freecuts/commit/bcd518ea40817521cbaf781100ca9502f05e91e7))
+* **desktop:** catalog auto-fetch and readable LUT previews ([8ecdce4](https://github.com/officialprincekr/Freecuts/commit/8ecdce499cfdbf599f88a5ab6403fe01f0eb5aba))
+* **desktop:** drag and trim gestures on the timeline ([8ca6bb1](https://github.com/officialprincekr/Freecuts/commit/8ca6bb11a442098821732a3cf95ae596a116ea09))
+* **desktop:** Edit tool selects the clip under the playhead ([8d19f29](https://github.com/officialprincekr/Freecuts/commit/8d19f29de49a2ffede78d16da2180c86254b11ce))
+* **desktop:** export-result screen ([6181dda](https://github.com/officialprincekr/Freecuts/commit/6181ddaf78a3fb41aa66773cf69f7ece9f1eea53))
+* **desktop:** filler-word scan from imported captions ([829a630](https://github.com/officialprincekr/Freecuts/commit/829a630c13e6141fb000c0848430905c0e41ec05))
+* **desktop:** filters sheet applying catalog looks to a clip ([3c9d9c7](https://github.com/officialprincekr/Freecuts/commit/3c9d9c7f5e65f6b52d9ae4c2b7253005f4202ec5))
+* **desktop:** in-app video render through the shared renderer ([5529e4d](https://github.com/officialprincekr/Freecuts/commit/5529e4dde407fe8d7518a7d90b86b78413fd7399))
+* **desktop:** mask sheet for the selected clip ([913364f](https://github.com/officialprincekr/Freecuts/commit/913364f452762bab6ff455e866fce1f28be83294))
+* **desktop:** media picker sheet with multi-select ([f032489](https://github.com/officialprincekr/Freecuts/commit/f0324892ef11f2c455dbb3b01861a639b815c840))
+* **desktop:** name the desktop render command in the export sheet ([6b23845](https://github.com/officialprincekr/Freecuts/commit/6b2384509d47e0a26ddeed2897e99b0a445ef787))
+* **desktop:** per-track mute and lock controls in the timeline rail ([83e4e12](https://github.com/officialprincekr/Freecuts/commit/83e4e12ffc6b9d1cc70a91283bcb802a118e3080))
+* **desktop:** phone-first import, new-project hero and animation previews ([cf35c5c](https://github.com/officialprincekr/Freecuts/commit/cf35c5c885e4e90e8bc4eb827ad386459a762fca))
+* **desktop:** project settings sheet ([6659de4](https://github.com/officialprincekr/Freecuts/commit/6659de47b074edf177af3e712273f8ff7dc56831))
+* **desktop:** quick-tools grid on the landing page ([c0e6143](https://github.com/officialprincekr/Freecuts/commit/c0e6143744739465e40933b49ebb7d9dabe1ba55))
+* **desktop:** real video preview in the editor canvas ([3b5f8c7](https://github.com/officialprincekr/Freecuts/commit/3b5f8c78b0816b66266f6c75faeaca4ee611ab79))
+* **desktop:** route every export through app storage ([5cd7248](https://github.com/officialprincekr/Freecuts/commit/5cd7248e6865d589343685308f7e9b12356132f8))
+* **desktop:** ruler seek, media thumbnails and sticker previews ([56e1a11](https://github.com/officialprincekr/Freecuts/commit/56e1a119c6f32298e4412cfc4c58e96f73a0bf47))
+* **desktop:** saved projects list on the landing page ([dcaed96](https://github.com/officialprincekr/Freecuts/commit/dcaed965e6d42c857a2b9574dd3f1fee8f60c528))
+* **desktop:** share action on the export-result screen ([0e3b31b](https://github.com/officialprincekr/Freecuts/commit/0e3b31bcd5820aba087f0f60006985ae7310dd47))
+* **desktop:** speed sheet with curve presets ([e86871c](https://github.com/officialprincekr/Freecuts/commit/e86871cc3b5d5faa5abcc90b5f38d079f5ef2030))
+* **desktop:** stickers sheet and image previews ([7c48f9f](https://github.com/officialprincekr/Freecuts/commit/7c48f9ff8cc15fa62d99c7393d7122b47822ec0e))
+* **desktop:** text style sheet for the selected text clip ([1db27cf](https://github.com/officialprincekr/Freecuts/commit/1db27cf427a69fb84474e59853415317d3ad7cd5))
+* **desktop:** time ruler ticks in the timeline ([55a77d9](https://github.com/officialprincekr/Freecuts/commit/55a77d9d23065eb3abae39a2769b49be4c4e11da))
+* **desktop:** timeline zoom controls ([d95a1ca](https://github.com/officialprincekr/Freecuts/commit/d95a1ca6165ab31ab5051e0d1c7e73d4ec948445))
+* **desktop:** trim handles on the selected timeline clip ([82c1786](https://github.com/officialprincekr/Freecuts/commit/82c1786102d144af210dcf9f20b9f79ce6e3ebe1))
+* **desktop:** trim, keyframe and export-sheet depth ([a03c263](https://github.com/officialprincekr/Freecuts/commit/a03c263509e4ffddc64d2df72182b7451fdd0ed2))
+* **desktop:** welcome gate, bottom nav, FAB and catalog search ([957edc3](https://github.com/officialprincekr/Freecuts/commit/957edc32deac2103d9c08c973d6cc5e82aaef4bc))
+* per-clip transition-in with a transitions sheet ([0e1c5c4](https://github.com/officialprincekr/Freecuts/commit/0e1c5c40a70071ac23d1edfba9430497b72eb769))
+* project cover frame ([81b43a0](https://github.com/officialprincekr/Freecuts/commit/81b43a01f03a3850121fac935a9819054e545eea))
+* **render:** composite overlapping clips instead of failing ([b517e9c](https://github.com/officialprincekr/Freecuts/commit/b517e9c206978edc33110c85a7844f4946213801))
+* storable text animation and a richer text sheet ([acbf825](https://github.com/officialprincekr/Freecuts/commit/acbf825464beb11ab0a8d0da93a1292c1455988f))
+
+
+### Bug Fixes
+
+* **desktop:** animation chips on their own non-wrapping row ([594fceb](https://github.com/officialprincekr/Freecuts/commit/594fcebfdcf0a45bfb84aba1e929e39b96302475))
+* **desktop:** bundle Inter and align the UI with the house rules ([3fcbc45](https://github.com/officialprincekr/Freecuts/commit/3fcbc4548916bc93ea355edd1a21ddb163762843))
+* **desktop:** guard the projects payload and mock the new commands in dev preview ([95d44b3](https://github.com/officialprincekr/Freecuts/commit/95d44b3ce6fa99475034d67f4d16ea63be435724))
+* **desktop:** timeline label rail and centered playhead ([74ceb9b](https://github.com/officialprincekr/Freecuts/commit/74ceb9b1ac7dc27ebf65d470fd2a23084a779265))
+* **render:** keep range exports audio inside the range ([0b813ff](https://github.com/officialprincekr/Freecuts/commit/0b813ff66d00fce32e72f732b036dae304977b46))
+* **render:** mix overlapping audio clips instead of dropping them ([d72cc8a](https://github.com/officialprincekr/Freecuts/commit/d72cc8afd1b69b4936374f6ec65931c39b5b922d))
+
+
+### Performance Improvements
+
+* **desktop:** imperative playback clock and memoized timeline clip pills ([e0f29a1](https://github.com/officialprincekr/Freecuts/commit/e0f29a10bb4550571c6417562fe863cf4dbcd4b0))
+* **desktop:** virtualize the timeline clip pills ([6632c61](https://github.com/officialprincekr/Freecuts/commit/6632c61a3bc2858364f108cd8d8baf3eb9090b27))
+
 ## [0.5.0](https://github.com/officialprincekr/Freecuts/compare/v0.4.0...v0.5.0) (2026-12-21)
 
 
