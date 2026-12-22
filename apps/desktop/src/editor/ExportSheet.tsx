@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { exportText } from "../exportFile";
+import { toast } from "../toast";
 import { fpsOf, type Project } from "./model";
 
 const RESOLUTIONS = [480, 720, 1080, 1440, 2160];
@@ -84,8 +85,10 @@ export function ExportSheet({
       setSavedKind("job");
       setSharedText(JSON.stringify(job, null, 2));
       setMsg(`Export job saved: ${path}`);
+      toast("Export job saved");
     } catch (e) {
       setMsg(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+      toast("Export failed");
     }
   };
 
@@ -102,8 +105,10 @@ export function ExportSheet({
       setSavedPath(path);
       setSavedKind("video");
       setMsg(`Rendered: ${path}`);
+      toast("Render finished");
     } catch (e) {
       setMsg(`Render failed: ${e instanceof Error ? e.message : String(e)}`);
+      toast("Render failed");
     } finally {
       setRendering(false);
     }
@@ -167,8 +172,10 @@ export function ExportSheet({
               <button
                 className="btn"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(savedPath);
-                  setMsg("Path copied to clipboard");
+                  navigator.clipboard
+                    ?.writeText(savedPath)
+                    .then(() => toast("Path copied"))
+                    .catch(() => toast("Copy failed"));
                 }}
               >
                 Copy path
@@ -275,8 +282,10 @@ export function ExportSheet({
             <button
               className="btn"
               onClick={() => {
-                void navigator.clipboard?.writeText(savedPath);
-                setMsg("Path copied to clipboard");
+                navigator.clipboard
+                  ?.writeText(savedPath)
+                  .then(() => toast("Path copied"))
+                  .catch(() => toast("Copy failed"));
               }}
             >
               Copy path

@@ -618,7 +618,30 @@ export function EditorScreen({
               style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 8 }}
             />
           ) : (
-            <span className="preview-hint">Preview · {project.timeline.tracks.length} tracks</span>
+            (() => {
+              const hasClips = project.timeline.tracks.some((t) => t.clips.length > 0);
+              return hasClips ? (
+                <span className="preview-hint">Preview · {project.timeline.tracks.length} tracks</span>
+              ) : (
+                <div className="preview-empty">
+                  <span className="preview-empty-icon" aria-hidden="true">
+                    <Icon name="overlay" size={26} />
+                  </span>
+                  <p className="preview-hint">Your canvas is empty</p>
+                  <div className="row" style={{ justifyContent: "center" }}>
+                    <button className="btn btn-accent" onClick={() => setMediaOpen(true)}>
+                      Add media
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() => onChange(addTextClip(project, playhead, "Title"))}
+                    >
+                      Add text
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
           )}
           <span className="preview-time">{timeLabel(playhead)}</span>
           <button className="icon-btn preview-fullscreen" aria-label="Fullscreen" onClick={fullscreen}>

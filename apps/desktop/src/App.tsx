@@ -14,6 +14,7 @@ interface ProjectRow {
   modified: number;
 }
 import { SettingsPanel } from "./SettingsPanel";
+import { toast } from "./toast";
 
 const phoneFrame = () =>
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("frame") === "phone";
@@ -142,8 +143,10 @@ export function App() {
       await invoke("save_project", { path, projectJson: json });
       setSavedJson(json);
       setError(null);
+      toast("Project saved");
     } catch (e) {
       setError(String(e));
+      toast("Save failed");
     }
   };
 

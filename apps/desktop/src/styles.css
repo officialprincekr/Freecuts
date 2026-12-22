@@ -128,11 +128,12 @@ body::before {
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
-  border-radius: 8px;
-  min-height: 34px;
+  border-radius: 10px;
+  min-height: 36px;
   padding: 6px 14px;
   font: inherit;
   font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
 }
@@ -316,6 +317,52 @@ body::before {
   color: var(--muted);
 }
 
+/* ---------- toasts ---------- */
+
+.toaster {
+  position: fixed;
+  left: 50%;
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(420px, 92vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 80;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 8px 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  animation: toast-in 0.18s ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* ---------- motion ---------- */
 
 @keyframes rise-in {
@@ -472,6 +519,31 @@ body::before {
   color: var(--muted);
 }
 
+.preview-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: center;
+}
+
+.preview-empty p {
+  margin: 0;
+}
+
+.preview-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .preview-fullscreen {
   position: absolute;
   right: 6px;
@@ -569,7 +641,7 @@ body::before {
 .tl-track {
   display: flex;
   align-items: center;
-  height: 34px;
+  height: 42px;
   margin-bottom: 4px;
 }
 
@@ -598,7 +670,7 @@ body::before {
 }
 
 .tl-label {
-  height: 34px;
+  height: 42px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -638,14 +710,16 @@ body::before {
 
 .tl-clip {
   position: absolute;
-  top: 3px;
-  height: 24px;
-  border-radius: 6px;
+  top: 4px;
+  height: 32px;
+  border-radius: 7px;
   border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
   color: var(--text);
   font-size: 10px;
-  padding: 0 6px;
+  font-weight: 600;
+  line-height: 30px;
+  padding: 0 8px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1280,7 +1354,7 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .tl-rail-row {
-  height: 34px;
+  height: 42px;
   display: flex;
   align-items: center;
   gap: 4px;

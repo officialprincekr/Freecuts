@@ -333,9 +333,10 @@ run(
     await wait(700);
     const path = document.querySelector(".pre")?.textContent ?? "";
     const done = document.body.textContent.includes("Video rendered");
-    return JSON.stringify({ clicked: !!renderBtn, done, path });
+    const toast = [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" ");
+    return JSON.stringify({ clicked: !!renderBtn, done, path, toast });
   })()`,
-  { clicked: true, done: true, path: "/data/app/exports/Preview project.mp4" },
+  { clicked: true, done: true, path: "/data/app/exports/Preview project.mp4", toast: "Render finished" },
 );
 
 // 13. Trim handles: the selected clip gets edge handles that resize it.
