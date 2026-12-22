@@ -660,6 +660,10 @@ body::before {
   padding-left: 50%;
 }
 
+.timeline-scroll:focus {
+  outline: none;
+}
+
 .timeline-content {
   position: relative;
   min-height: 100%;

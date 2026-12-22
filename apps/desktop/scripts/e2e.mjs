@@ -464,5 +464,24 @@ run(
   { zoomed: true },
 );
 
+// 17. Focus flow: opening a project focuses the timeline, closing leaves
+// the editor's focus behind.
+run(
+  "focus flow",
+  `${BASE}/?frame=phone`,
+  `(async () => { ${helpers}
+    await wait(200);
+    byText("button", "summer-reel")?.click();
+    await wait(500);
+    const inTimeline = document.activeElement?.classList?.contains("timeline-scroll") ?? false;
+    document.querySelector('button[aria-label="Close editor"]')?.click();
+    await wait(300);
+    const leftEditor = !document.querySelector(".editor");
+    const focusRestored = !document.activeElement?.closest?.(".editor");
+    return JSON.stringify({ inTimeline, leftEditor, focusRestored });
+  })()`,
+  { inTimeline: true, leftEditor: true, focusRestored: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

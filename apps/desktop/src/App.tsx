@@ -42,6 +42,32 @@ export function App() {
   const [tab, setTab] = useState<"home" | "catalog" | "ai" | "settings">("home");
   const dirty = project !== null && JSON.stringify(project) !== savedJson;
 
+  // Focus follows the flow: after the welcome gate the primary action gets
+  // focus, and closing the editor returns it to whatever opened it.
+  const heroRef = useRef<HTMLButtonElement>(null);
+  const prevWelcomed = useRef(welcomed);
+  useEffect(() => {
+    if (!prevWelcomed.current && welcomed) heroRef.current?.focus();
+    prevWelcomed.current = welcomed;
+  }, [welcomed]);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const hadProject = useRef(false);
+  // Capture the opener at the click, not in an effect: the editor focuses
+  // its timeline on mount and would otherwise become its own opener.
+  const showEditor = (next: Project) => {
+    openerRef.current = document.activeElement as HTMLElement | null;
+    setProject(next);
+  };
+  useEffect(() => {
+    if (project) {
+      hadProject.current = true;
+    } else if (hadProject.current) {
+      hadProject.current = false;
+      openerRef.current?.focus?.();
+      openerRef.current = null;
+    }
+  }, [project]);
+
   // One history entry marks "away from Home", so the system back button
   // returns to Home before it leaves the app. The editor adds its own
   // entries on top (see EditorScreen).
@@ -75,7 +101,7 @@ export function App() {
     invoke<string>("open_project", { path: "/preview.fctsproj" })
       .then((json) => {
         const parsed = JSON.parse(json) as Project;
-        setProject(parsed);
+        showEditor(parsed);
         setSavedJson(JSON.stringify(parsed));
       })
       .catch(() => {});
@@ -97,7 +123,7 @@ export function App() {
     try {
       const defaultPath: string = await invoke("default_project_path", { name });
       setPath(defaultPath);
-      setProject({ schema_version: 1, name, timeline: { fps: { num: 30, den: 1 }, tracks: [] } });
+      showEditor({ schema_version: 1, name, timeline: { fps: { num: 30, den: 1 }, tracks: [] } });
       setSavedJson("");
       setError(null);
     } catch (e) {
@@ -112,7 +138,7 @@ export function App() {
       setPath(picked.path);
       const json: string = await invoke("open_project", { path: picked.path });
       const parsed = JSON.parse(json) as Project;
-      setProject(parsed);
+      showEditor(parsed);
       setSavedJson(JSON.stringify(parsed));
       setError(null);
     } catch (e) {
@@ -125,7 +151,7 @@ export function App() {
     try {
       const json: string = await invoke("open_project", { path });
       const parsed = JSON.parse(json) as Project;
-      setProject(parsed);
+      showEditor(parsed);
       setSavedJson(JSON.stringify(parsed));
       setError(null);
     } catch (e) {
@@ -234,7 +260,7 @@ export function App() {
 
       {tab === "home" && (
         <>
-      <button type="button" className="hero-card" onClick={() => void newProject()}>
+      <button type="button" className="hero-card" ref={heroRef} onClick={() => void newProject()}>
         <span className="hero-plus">+</span>
         <span className="hero-copy">
           <strong>New project</strong>
@@ -282,7 +308,7 @@ export function App() {
                       try {
                         const json: string = await invoke("open_project", { path: row.path });
                         const parsed = JSON.parse(json) as Project;
-                        setProject(parsed);
+                        showEditor(parsed);
                         setSavedJson(JSON.stringify(parsed));
                         setError(null);
                       } catch (e) {

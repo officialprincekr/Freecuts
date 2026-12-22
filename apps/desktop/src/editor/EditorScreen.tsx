@@ -266,6 +266,12 @@ export function EditorScreen({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // The editor takes focus on open so keyboard scrolling and the editor
+  // shortcuts land inside it; closing returns focus to the opener (App).
+  useEffect(() => {
+    scrollRef.current?.focus();
+  }, []);
+
   const fps = fpsOf(project.timeline);
   const total = totalFrames(project);
   const totalRef = useRef(total);
@@ -783,6 +789,7 @@ export function EditorScreen({
           <div
             className="timeline-scroll"
             ref={scrollRef}
+            tabIndex={-1}
             onScroll={onScroll}
             onPointerDown={onTimelinePointerDown}
             onPointerMove={onTimelinePointerMove}
