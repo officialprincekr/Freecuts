@@ -17,7 +17,7 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] Bottom nav with real home/library/sparkles/gear icons
 - [x] Ambient page background without radial accent washes
 - [x] Safe-area insets on every fixed bar and sheet footer (notch/gesture)
-- [ ] Deep link `?screen=editor` only in dev; production always starts home
+- [x] Deep link `?screen=editor` only in dev; production always starts home
 
 ## B. Timeline editor (the heart)
 - [x] Virtualized pills, memoized ClipPill, stable callbacks
@@ -35,9 +35,9 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 
 ## C. Preview and playback
 - [x] Imperative clock, preview video follows playhead
-- [ ] Aspect-correct preview frame from the project canvas
+- [x] Aspect-correct preview frame from the project canvas
 - [ ] Fullscreen preview keeps controls reachable
-- [ ] Playhead follow: play scrolls the timeline, pause keeps position
+- [x] Playhead follow: play scrolls the timeline, pause keeps position
 
 ## D. Sheets (every one wired, consistent, professional)
 - [x] Shared sheet anatomy (grabber, swipe, focus, sticky footer)
@@ -50,8 +50,8 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] Filters: catalog filters + intensity
 - [x] Media: list, thumbnails, multi-select, add
 - [x] Project: name, canvas, background, cover, info
-- [ ] Every sheet has one primary action and closes with it
-- [ ] Sheet titles use the same anatomy everywhere (title row, sections)
+- [x] Every sheet has one primary action and closes with it
+- [x] Sheet titles use the same anatomy everywhere (title row, sections)
 
 ## E. Panels
 - [x] Welcome gate redesign
@@ -72,7 +72,7 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] 11px text floor, sentence-case labels, mono timecode signature
 - [x] Semantic track colors, one icon set
 - [ ] 4px grid sweep of inline styles
-- [ ] Contrast check of every text role on every theme (light/dark/amoled)
+- [x] Contrast check of every text role on every theme (light/dark/amoled)
 - [ ] One motion curve and durations; no layout-property animations
 - [x] Focus-visible ring everywhere
 - [x] aria labels on every icon-only control
