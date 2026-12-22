@@ -536,6 +536,9 @@ export function EditorScreen({
     mode: DragMode;
     /** Track rows captured at drag start, for cross-track drops. */
     rows: { id: number; locked: boolean; top: number; bottom: number }[];
+    /** Scroll position and viewport edges at drag start (auto-scroll). */
+    scrollStart: number;
+    scrollRect: { left: number; right: number } | null;
   } | null>(null);
   const [drag, setDrag] = useState<{
     clipId: number;
@@ -606,6 +609,13 @@ export function EditorScreen({
             bottom: r.bottom,
           };
         }),
+        scrollStart: scrollRef.current?.scrollLeft ?? 0,
+        scrollRect: scrollRef.current
+          ? (() => {
+              const r = scrollRef.current!.getBoundingClientRect();
+              return { left: r.left, right: r.right };
+            })()
+          : null,
       };
       setSelection({ trackId, clipId: clip.id });
     },
@@ -615,7 +625,16 @@ export function EditorScreen({
   const moveDrag = useCallback((e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
-    const delta = Math.round((e.clientX - d.startX) / pxRef.current);
+    // Auto-scroll when the finger nears the timeline edge, and count that
+    // scroll as movement so the clip stays under the finger.
+    const scroller = scrollRef.current;
+    if (scroller && d.scrollRect) {
+      const edge = 40;
+      if (e.clientX > d.scrollRect.right - edge) scroller.scrollLeft += 10;
+      else if (e.clientX < d.scrollRect.left + edge) scroller.scrollLeft -= 10;
+    }
+    const scrollDelta = scroller ? scroller.scrollLeft - d.scrollStart : 0;
+    const delta = Math.round((e.clientX - d.startX + scrollDelta) / pxRef.current);
     let next: {
       clipId: number;
       start: number;
@@ -865,7 +884,13 @@ export function EditorScreen({
             >
               <div
                 className="tl-ruler"
-                onClick={(e) => {
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  seek(Math.round((e.clientX - rect.left) / pxPerFrame));
+                }}
+                onPointerMove={(e) => {
+                  if (e.buttons === 0) return;
                   const rect = e.currentTarget.getBoundingClientRect();
                   seek(Math.round((e.clientX - rect.left) / pxPerFrame));
                 }}
