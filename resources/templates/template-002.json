@@ -1,0 +1,42 @@
+{
+  "id": "template-002",
+  "name": "CapCut Pro Template 2",
+  "description": "Clean social media template with text focus",
+  "duration": 10,
+  "resolution": "1080p",
+  "tags": ["clean", "social", "text"],
+  "previewUrl": "https://raw.githubusercontent.com/officialprincekr/FreeCuts/main/resources/templates/template-002-preview.png",
+  "slots": [
+    {
+      "id": "video-1",
+      "type": "video",
+      "label": "Background footage",
+      "duration": "full"
+    },
+    {
+      "id": "text-1",
+      "type": "text",
+      "label": "Main message",
+      "font": "font-sans",
+      "style": "bold",
+      "duration": "full"
+    },
+    {
+      "id": "text-2",
+      "type": "text",
+      "label": "Caption",
+      "font": "font-sans",
+      "style": "regular",
+      "duration": "full"
+    }
+  ],
+  "effects": [
+    "transition-soft",
+    "filter-warm"
+  ],
+  "colors": {
+    "primary": "#FF5722",
+    "secondary": "#2196F3",
+    "background": "#FFFFFF"
+  }
+}

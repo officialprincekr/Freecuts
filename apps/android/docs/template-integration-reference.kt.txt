@@ -1,0 +1,60 @@
+// Reference only - not compiled.
+// FreeCuts template-picker integration recovered during the project split.
+// The old host UI (toolbar, chat web view) is gone; wire these calls into
+// the FreeCuts editor screen instead.
+
+private lateinit var freecutsLoader: FreecutsTemplateLoader
+private lateinit var resourceManager: ResourceManager
+private val templateSelector = registerForActivityResult(
+    ActivityResultContracts.StartActivityForResult()
+) { result ->
+    if (result.resultCode == RESULT_OK) {
+        val templateId = result.data?.getStringExtra("template_id")
+        if (templateId != null) showTemplateApplyDialog(templateId)
+    }
+}
+
+private fun initTemplates() {
+    val cacheDir = File(filesDir, "resource_cache")
+    freecutsLoader = FreecutsTemplateLoader(this, cacheDir)
+    resourceManager = ResourceManager(this)
+    resourceManager.loadManifest()
+    loadFreecutsTemplates()
+}
+
+private fun loadFreecutsTemplates() {
+    lifecycleScope.launch {
+        val templates = freecutsLoader.loadFreecutsTemplates()
+        if (templates.isNotEmpty()) {
+            // Hand the template list to whatever view shows it.
+            updateTemplateList(templates)
+        }
+    }
+}
+
+private fun openTemplateSelector() {
+    templateSelector.launch(Intent(this, TemplateSelectorActivity::class.java))
+}
+
+private fun showTemplateApplyDialog(templateId: String) {
+    val template = resourceManager.getResource(templateId) ?: return
+    val mediaItems = listOf("Video 1", "Video 2", "Audio 1", "Text Overlay")
+    val dialog = TemplateApplyDialog(this, template, mediaItems,
+        object : TemplateApplyDialog.ApplyListener {
+            override fun onApply(template: Template?, mediaId: String?) {
+                if (template != null && mediaId != null) applyFreecutsTemplate(template, mediaId)
+            }
+            override fun onCancel() {}
+        })
+    dialog.show()
+}
+
+private fun applyFreecutsTemplate(template: Template, mediaId: String) {
+    val applier = TemplateApplier()
+    val mediaAssignments = mapOf(
+        "video-1" to mediaId,
+        "text-1" to "Headline",
+        "audio-1" to "Background music"
+    )
+    applier.applyTemplate(template, mediaAssignments, this)
+}

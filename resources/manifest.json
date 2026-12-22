@@ -1,0 +1,33 @@
+{
+  "version": "1.0.0",
+  "resources": [
+    {
+      "id": "template-001",
+      "type": "template",
+      "name": "CapCut Pro Template 1",
+      "url": "https://raw.githubusercontent.com/officialprincekr/FreeCuts/main/resources/templates/template-001.json",
+      "expectedHash": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+      "size": "50KB",
+      "previewUrl": "https://raw.githubusercontent.com/officialprincekr/FreeCuts/main/resources/templates/template-001-preview.png"
+    },
+    {
+      "id": "effect-001",
+      "type": "effect",
+      "name": "Transition Zoom",
+      "url": "https://raw.githubusercontent.com/officialprincekr/FreeCuts/main/resources/effects/transition-zoom.json",
+      "expectedHash": "b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4",
+      "size": "25KB",
+      "previewUrl": "https://raw.githubusercontent.com/officialprincekr/FreeCuts/main/resources/effects/transition-zoom-preview.gif"
+    },
+    {
+      "id": "font-sans",
+      "type": "font",
+      "name": "CapCut Sans Regular",
+      "url": "https://raw.githubusercontent.com/officialprincekr/FreeCuts/main/resources/fonts/sans-regular.ttf",
+      "expectedHash": "c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5",
+      "size": "45KB",
+      "previewUrl": "https://raw.githubusercontent.com/officialprincekr/FreeCuts/main/resources/fonts/sans-regular-sample.png"
+    }
+  ],
+  "lastUpdated": "2026-12-22T00:00:00Z"
+}

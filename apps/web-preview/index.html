@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FreeCuts - Desktop Preview</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        :root {
+            --bg: #0f1115;
+            --panel: #1a1d24;
+            --surface: #252933;
+            --on-surface: #f5f5f5;
+            --on-surface-variant: #a8a8a8;
+            --accent: #6366f1;
+            --border: #374151;
+        }
+        html, body {
+            background: var(--bg);
+            color: var(--on-surface);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #app { height: 100vh; display: flex; flex-direction: column; }
+
+        /* Toolbar */
+        .toolbar {
+            height: 56px;
+            background: var(--panel);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            padding: 0 16px;
+            gap: 16px;
+        }
+        .toolbar-title { font-size: 18px; font-weight: 600; letter-spacing: -0.5px; }
+        .toolbar-spacer { flex: 1; }
+        .btn-icon {
+            background: none;
+            border: none;
+            color: var(--on-surface);
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 8px;
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .btn-icon:hover { background: var(--surface); }
+
+        /* Tool Grid */
+        .tool-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            padding: 8px;
+            background: var(--panel);
+            border-bottom: 1px solid var(--border);
+        }
+        .tool-item {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px 8px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .tool-item:hover { background: var(--border); border-color: var(--accent); }
+        .tool-item.active { background: var(--accent); color: white; border-color: var(--accent); }
+        .tool-icon { font-size: 24px; margin-bottom: 6px; }
+        .tool-label { font-size: 11px; font-weight: 500; }
+
+        /* Editor Area */
+        .editor {
+            flex: 1;
+            padding: 8px;
+            background: var(--bg);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .editor-card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 12px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+        .timeline {
+            flex: 1;
+            min-height: 300px;
+            background: var(--surface);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .timeline-empty {
+            color: var(--on-surface-variant);
+            font-size: 14px;
+            text-align: center;
+        }
+        .timeline-tracks {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 16px;
+            flex: 1;
+        }
+        .track {
+            height: 60px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            position: relative;
+        }
+        .track-label {
+            position: absolute;
+            left: 8px;
+            top: 4px;
+            font-size: 11px;
+            color: var(--on-surface-variant);
+        }
+        .track-content {
+            position: absolute;
+            left: 40px;
+            top: 8px;
+            bottom: 8px;
+            right: 8px;
+            background: linear-gradient(135deg, var(--accent), #4f46e5);
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            padding: 0 8px;
+            font-size: 12px;
+            font-weight: 500;
+            color: white;
+            overflow: hidden;
+        }
+
+        /* Composer Bottom Bar */
+        .composer {
+            height: 64px;
+            background: var(--panel);
+            border-top: 1px solid var(--border);
+            padding: 8px 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .composer-input {
+            flex: 1;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 24px;
+            padding: 10px 16px;
+            color: var(--on-surface);
+            outline: none;
+            font-size: 14px;
+        }
+        .composer-input:focus { border-color: var(--accent); }
+        .btn-send {
+            background: var(--accent);
+            border: none;
+            color: white;
+            width: 48px;
+            height: 48px;
+            border-radius: 24px;
+            cursor: pointer;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .btn-send:hover { opacity: 0.9; }
+
+        /* Template Selector Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+            display: none;
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-overlay.open { display: flex; }
+        .modal {
+            background: var(--panel);
+            border-radius: 20px;
+            width: 90vw;
+            max-width: 500px;
+            max-height: 80vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .modal-header {
+            padding: 16px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .modal-title { font-size: 16px; font-weight: 600; }
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--on-surface-variant);
+            cursor: pointer;
+            font-size: 20px;
+        }
+        .modal-body {
+            padding: 16px;
+            overflow-y: auto;
+            flex: 1;
+        }
+        .template-list { display: flex; flex-direction: column; gap: 12px; }
+        .template-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            cursor: pointer;
+        }
+        .template-item:hover { border-color: var(--accent); }
+        .template-item.selected { border-color: var(--accent); background: rgba(99, 102, 241, 0.1); }
+        .template-preview {
+            width: 60px;
+            height: 60px;
+            border-radius: 8px;
+            background: var(--border);
+            flex-shrink: 0;
+            overflow: hidden;
+        }
+        .template-info { flex: 1; min-width: 0; }
+        .template-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .template-desc { font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* Apply Dialog */
+        .apply-dialog {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+            display: none;
+            z-index: 200;
+            justify-content: center;
+            align-items: center;
+        }
+        .apply-dialog.open { display: flex; }
+        .apply-card {
+            background: var(--panel);
+            border-radius: 20px;
+            width: 90vw;
+            max-width: 400px;
+            padding: 24px;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        .apply-title { font-size: 18px; font-weight: 600; margin-bottom: 16px; }
+        .media-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+        .media-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            cursor: pointer;
+        }
+        .media-item.selected { border-color: var(--accent); }
+        .media-icon { font-size: 24px; flex-shrink: 0; }
+        .media-name { font-size: 14px; font-weight: 500; flex: 1; }
+        .apply-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+        .btn-cancel {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--on-surface);
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .btn-apply {
+            background: var(--accent);
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .btn-apply:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-size: 14px;
+            display: none;
+            z-index: 300;
+        }
+
+        /* Status Banner */
+        .status-banner {
+            padding: 8px 16px;
+            background: var(--accent);
+            color: white;
+            font-size: 12px;
+            text-align: center;
+            border-bottom: 1px solid var(--border);
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="status-banner">🎬 FreeCuts Desktop Preview - CapCut Style UI</div>
+        <div class="toolbar">
+            <div class="toolbar-title">FreeCuts</div>
+            <div class="toolbar-spacer"></div>
+            <button class="btn-icon" title="Templates" onclick="openTemplateSelector()">📋</button>
+        </div>
+
+        <div class="tool-grid">
+            <div class="tool-item active" title="AutoCut">
+                <div class="tool-icon">✨</div>
+                <div class="tool-label">AutoCut</div>
+            </div>
+            <div class="tool-item" title="Text">
+                <div class="tool-icon">🅰️</div>
+                <div class="tool-label">Text</div>
+            </div>
+            <div class="tool-item" title="Filters">
+                <div class="tool-icon">🎞️</div>
+                <div class="tool-label">Filters</div>
+            </div>
+            <div class="tool-item" title="Audio">
+                <div class="tool-icon">🎵</div>
+                <div class="tool-label">Audio</div>
+            </div>
+            <div class="tool-item" title="Speed">
+                <div class="tool-icon">⚡</div>
+                <div class="tool-label">Speed</div>
+            </div>
+            <div class="tool-item" title="Transitions">
+                <div class="tool-icon">🔄</div>
+                <div class="tool-label">Transitions</div>
+            </div>
+            <div class="tool-item" title="Crop">
+                <div class="tool-icon">📐</div>
+                <div class="tool-label">Crop</div>
+            </div>
+            <div class="tool-item" title="Stickers">
+                <div class="tool-icon">😀</div>
+                <div class="tool-label">Stickers</div>
+            </div>
+        </div>
+
+        <div class="editor">
+            <div class="editor-card">
+                <div class="timeline" id="timeline">
+                    <div class="timeline-empty">No project loaded. Apply a template to start editing.</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="composer">
+            <input type="text" class="composer-input" placeholder="Add caption..." />
+            <button class="btn-send" onclick="sendCaption()">➤</button>
+        </div>
+    </div>
+
+    <!-- Template Selector Modal -->
+    <div class="modal-overlay" id="templateModal">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="modal-title">Templates</div>
+                <button class="modal-close" onclick="closeTemplateSelector()">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="template-list" id="templateList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Apply Dialog -->
+    <div class="apply-dialog" id="applyDialog">
+        <div class="apply-card">
+            <div class="apply-title" id="applyTitle">Apply Template</div>
+            <div class="media-list" id="mediaList"></div>
+            <div class="apply-actions">
+                <button class="btn-cancel" onclick="closeApplyDialog()">Cancel</button>
+                <button class="btn-apply" id="btnApply" onclick="applyTemplate()">Apply</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // Templates data from Freecuts catalog
+        const templates = [
+            {
+                id: 'template-001',
+                name: 'CapCut Pro Template 1',
+                previewUrl: 'https://via.placeholder.com/300x200.png?text=Template+1',
+                type: 'template'
+            },
+            {
+                id: 'template-002',
+                name: 'Clean Social Template',
+                previewUrl: 'https://via.placeholder.com/300x200.png?text=Template+2',
+                type: 'template'
+            }
+        ];
+
+        const mediaItems = [
+            { id: 'video-1', name: 'Video Clip 1', icon: '🎬' },
+            { id: 'video-2', name: 'Video Clip 2', icon: '🎬' },
+            { id: 'audio-1', name: 'Background Music', icon: '🎵' },
+            { id: 'text-1', name: 'Text Overlay', icon: '🅰️' }
+        ];
+
+        let selectedTemplate = null;
+        let selectedMedia = null;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            renderTemplates();
+        });
+
+        function renderTemplates() {
+            const list = document.getElementById('templateList');
+            list.innerHTML = templates.map(t => `
+                <div class="template-item ${selectedTemplate?.id === t.id ? 'selected' : ''}" onclick="selectTemplate('${t.id}')">
+                    <div class="template-preview" style="background-image: url('${t.previewUrl}')"></div>
+                    <div class="template-info">
+                        <div class="template-name">${t.name}</div>
+                        <div class="template-desc">${t.id}</div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function selectTemplate(id) {
+            selectedTemplate = templates.find(t => t.id === id);
+            renderTemplates();
+        }
+
+        function openTemplateSelector() {
+            if (!selectedTemplate) selectedTemplate = templates[0];
+            renderTemplates();
+            document.getElementById('templateModal').classList.add('open');
+        }
+
+        function closeTemplateSelector() {
+            document.getElementById('templateModal').classList.remove('open');
+        }
+
+        function openApplyDialog() {
+            closeTemplateSelector();
+            document.getElementById('applyTitle').textContent = `Apply: ${selectedTemplate.name}`;
+            renderMedia();
+            document.getElementById('applyDialog').classList.add('open');
+            document.getElementById('btnApply').disabled = true;
+            selectedMedia = null;
+        }
+
+        function closeApplyDialog() {
+            document.getElementById('applyDialog').classList.remove('open');
+        }
+
+        function renderMedia() {
+            const list = document.getElementById('mediaList');
+            list.innerHTML = mediaItems.map(m => `
+                <div class="media-item ${selectedMedia?.id === m.id ? 'selected' : ''}" onclick="selectMedia('${m.id}')">
+                    <div class="media-icon">${m.icon}</div>
+                    <div class="media-name">${m.name}</div>
+                </div>
+            `).join('');
+        }
+
+        function selectMedia(id) {
+            selectedMedia = mediaItems.find(m => m.id === id);
+            document.getElementById('btnApply').disabled = !selectedMedia;
+            renderMedia();
+        }
+
+        function applyTemplate() {
+            if (!selectedTemplate || !selectedMedia) return;
+            closeApplyDialog();
+            showToast(`Applied "${selectedTemplate.name}" with ${selectedMedia.name}`);
+
+            // Update timeline
+            const timeline = document.getElementById('timeline');
+            timeline.innerHTML = `
+                <div class="timeline-tracks">
+                    <div class="track">
+                        <div class="track-label">Video 1</div>
+                        <div class="track-content">${selectedMedia.icon} ${selectedMedia.name}</div>
+                    </div>
+                    <div class="track">
+                        <div class="track-label">Audio 1</div>
+                        <div class="track-content">🎵 Background Music</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function sendCaption() {
+            const input = document.querySelector('.composer-input');
+            if (input.value.trim()) {
+                showToast('Caption added');
+                input.value = '';
+            }
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.style.display = 'block';
+            setTimeout(() => { toast.style.display = 'none'; }, 3000);
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeTemplateSelector();
+                closeApplyDialog();
+            }
+        });
+    </script>
+</body>
+</html>
