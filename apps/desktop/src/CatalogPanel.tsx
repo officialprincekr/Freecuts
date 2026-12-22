@@ -113,7 +113,7 @@ export function CatalogPanel() {
       <input
         className="input"
         style={{ marginBottom: 8 }}
-        placeholder="Search assets…"
+        placeholder="Search"
         aria-label="Search assets"
         value={query}
         onChange={(e) => setQuery(e.target.value)}

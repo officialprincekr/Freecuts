@@ -65,12 +65,6 @@ body {
   letter-spacing: -0.01em;
 }
 
-.brand-dot {
-  color: var(--accent);
-  font-size: 12px;
-  display: none;
-}
-
 .brand-sub {
   font-size: 12px;
   font-weight: 400;
@@ -1018,6 +1012,12 @@ body {
   animation: sheet-in 0.18s ease-out;
 }
 
+.sheet > strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+
 @keyframes sheet-in {
   from {
     transform: translateY(24px);
@@ -1158,7 +1158,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 16px;
   color: var(--muted);
   background: var(--surface);
