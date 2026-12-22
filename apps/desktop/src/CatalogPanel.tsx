@@ -129,6 +129,9 @@ export function CatalogPanel() {
             aria-pressed={cat === category}
           >
             {cat}
+            <span className="chip-count">
+              {manifest?.items.filter((i) => i.category === cat).length ?? 0}
+            </span>
           </button>
         ))}
       </div>
@@ -160,67 +163,39 @@ export function CatalogPanel() {
         </div>
       )}
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
-          gap: 8,
-          maxHeight: 260,
-          overflowY: "auto",
-        }}
-      >
+      {items.length === 0 && (
+        <p className="hint">
+          No assets match{query ? ` "${query}"` : ""}
+          {query && (
+            <>
+              {" "}
+              <button type="button" className="btn btn-ghost" onClick={() => setQuery("")}>
+                Clear
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      <div className="catalog-grid">
         {items.map((item) => (
           <button
             key={item.id}
             type="button"
+            className="catalog-card"
             onClick={() => setSelected(item)}
             aria-pressed={selected?.id === item.id}
-            style={{
-              padding: 0,
-              overflow: "hidden",
-              textAlign: "left",
-              borderRadius: 8,
-              border: `1px solid ${selected?.id === item.id ? "var(--accent)" : "var(--border)"}`,
-              background: "var(--bg)",
-              color: "var(--text)",
-              cursor: "pointer",
-              transition: "border-color 0.15s ease",
-            }}
           >
             {item.preview_path ? (
               <img
+                className="catalog-thumb"
                 src={`./catalog/${item.preview_path}`}
                 alt={prettyName(item.file)}
                 loading="lazy"
-                style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", display: "block" }}
               />
             ) : (
-              <div
-                style={{
-                  width: "100%",
-                  aspectRatio: "16/9",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: "var(--surface-2)",
-                  fontSize: 10,
-                  color: "var(--muted)",
-                }}
-              >
-                {item.category}
-              </div>
+              <div className="catalog-fallback">{item.category}</div>
             )}
-            <div
-              style={{
-                padding: "5px 7px",
-                fontSize: 11,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-              }}
-            >
-              {prettyName(item.file)}
-            </div>
+            <div className="catalog-name">{prettyName(item.file)}</div>
           </button>
         ))}
       </div>

@@ -398,6 +398,67 @@ body {
   color: var(--muted);
 }
 
+/* ---------- catalog ---------- */
+
+.catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.catalog-card {
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.catalog-card:hover,
+.catalog-card[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.catalog-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+
+.catalog-fallback {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.catalog-name {
+  padding: 6px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip-count {
+  font-size: 10px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--muted);
+}
+
+.chip-active .chip-count {
+  color: var(--accent);
+}
+
 /* ---------- toasts ---------- */
 
 .toaster {
