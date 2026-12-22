@@ -297,5 +297,29 @@ run(
   { cueCount: 300, fillerCount: 0 },
 );
 
+// 11. Large timeline is virtualized: mount count stays bounded, the window
+// follows the scroll, and the mounted pills stay interactive.
+run(
+  "timeline virtualization",
+  `${BASE}/?screen=editor&stress=300`,
+  `(async () => { ${helpers}
+    await wait(300);
+    const mounted = document.querySelectorAll(".tl-clip").length;
+    const bounded = mounted > 0 && mounted < 300;
+    const scroller = document.querySelector(".timeline-scroll");
+    scroller.scrollLeft = 1600;
+    scroller.dispatchEvent(new Event("scroll"));
+    await wait(300);
+    const mountedAfter = document.querySelectorAll(".tl-clip").length;
+    const names = [...document.querySelectorAll(".tl-clip")].map((el) => el.textContent).join(" ");
+    const windowFollowed = /c0-(1[5-9]|2\\d)/.test(names);
+    document.querySelector(".tl-clip")?.click();
+    await wait(100);
+    const selected = !!document.querySelector(".tl-clip-active");
+    return JSON.stringify({ bounded, boundedAfterScroll: mountedAfter < 300, windowFollowed, selected });
+  })()`,
+  { bounded: true, boundedAfterScroll: true, windowFollowed: true, selected: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

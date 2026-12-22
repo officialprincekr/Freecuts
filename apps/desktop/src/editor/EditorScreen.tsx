@@ -45,6 +45,9 @@ interface Selection {
 
 const DEFAULT_PX_PER_FRAME = 2;
 
+/** Extra timeline rendered (and kept mounted) on each side of the viewport. */
+const TIMELINE_OVERSCAN_PX = 500;
+
 /** Webview URL for an on-device media path (asset protocol inside Tauri). */
 function assetSrc(path: string): string {
   const internals = (window as unknown as { __TAURI_INTERNALS__?: { convertFileSrc?: unknown } })
@@ -115,11 +118,29 @@ export function EditorScreen({
   // identity (a new callback would re-render every pill).
   const pxRef = useRef(pxPerFrame);
   pxRef.current = pxPerFrame;
+  // The visible slice of the timeline. Only clips near it are rendered:
+  // the layout cost of a timeline scales with the mounted pills, so a
+  // 1000-clip project would otherwise pay ~200 ms per layout pass.
+  const [view, setView] = useState({ left: 0, width: 0 });
+  const syncWindow = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const left = el.scrollLeft;
+    const width = el.clientWidth;
+    setView((v) =>
+      v.width === width && Math.abs(v.left - left) <= TIMELINE_OVERSCAN_PX
+        ? v
+        : { left, width },
+    );
+  };
 
   const fps = fpsOf(project.timeline);
   const total = totalFrames(project);
   const totalRef = useRef(total);
   totalRef.current = total;
+  // Frame range currently in (or near) the viewport, for clip virtualization.
+  const visStart = (view.left - TIMELINE_OVERSCAN_PX) / pxPerFrame;
+  const visEnd = (view.left + view.width + TIMELINE_OVERSCAN_PX) / pxPerFrame;
   const selected =
     selection &&
     project.timeline.tracks
@@ -181,6 +202,17 @@ export function EditorScreen({
     if (scrollRef.current) scrollRef.current.scrollLeft = playhead * pxPerFrame;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pxPerFrame]);
+
+  // Prime the virtual window and follow viewport resizes.
+  useEffect(() => {
+    syncWindow();
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(syncWindow);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Dev preview: ?sheet=text|mask opens that sheet on a suitable clip.
   useEffect(() => {
@@ -343,6 +375,8 @@ export function EditorScreen({
     } else {
       setPlayhead(frame);
     }
+    // Re-render only when the virtual window drifted past the overscan.
+    syncWindow();
   };
 
   const seek = useCallback((frame: number) => {
@@ -588,6 +622,11 @@ export function EditorScreen({
                       const active =
                         selection?.trackId === track.id && selection.clipId === clip.id;
                       const shown = drag && drag.clipId === clip.id ? drag : clip;
+                      // Virtualized: keep the selection and the clip being
+                      // dragged mounted even when they leave the window.
+                      const nearViewport =
+                        shown.start <= visEnd && shown.start + shown.duration >= visStart;
+                      if (!nearViewport && !active && drag?.clipId !== clip.id) return null;
                       return (
                         <ClipPill
                           key={clip.id}
