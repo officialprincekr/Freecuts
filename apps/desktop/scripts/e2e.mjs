@@ -674,5 +674,41 @@ run(
   { menuShown: true, pasted: true },
 );
 
+// 24. Close gap pulls later clips left; ripple delete also closes the hole.
+run(
+  "ripple and gap",
+  `${BASE}/?screen=editor&stress=100`,
+  `(async () => { ${helpers}
+    await wait(300);
+    const pillByText = (prefix) => [...document.querySelectorAll(".tl-clip")].find((el) => el.textContent.trim().startsWith(prefix));
+    const press = async () => {
+      const pill = document.querySelector(".tl-clip");
+      const r = pill.getBoundingClientRect();
+      const x = r.left + 10;
+      const y = r.top + 10;
+      const ev = (type) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: x, clientY: y, isPrimary: true });
+      pill.dispatchEvent(ev("pointerdown"));
+      await wait(650);
+      pill.dispatchEvent(ev("pointerup"));
+      pill.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    };
+    const secondStart = () => pillByText("c0-1")?.style.left;
+    const before = secondStart();
+    await press();
+    byText("button", "Close gap")?.click();
+    await wait(150);
+    const afterGapClose = secondStart();
+    await press();
+    byText("button", "Ripple delete")?.click();
+    await wait(150);
+    const afterRipple = secondStart();
+    const count = document.querySelectorAll(".tl-clip").length;
+    return JSON.stringify({ before, afterGapClose, afterRipple, count });
+  })()`,
+  // Clips sit every 40 frames with 38-frame length: a 2-frame gap -> 76px,
+  // then the 38-frame ripple delete lands the next clip at 0.
+  { before: "80px", afterGapClose: "76px", afterRipple: "0", count: 99 },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

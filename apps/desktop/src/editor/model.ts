@@ -161,6 +161,41 @@ export function pasteClip(project: Project, copied: ClipClipboard, at: number): 
   return next;
 }
 
+/** Deletes a clip and pulls everything after it back to close the hole. */
+export function rippleDeleteClip(project: Project, trackId: number, clipId: number): Project | null {
+  const next = clone(project);
+  const track = next.timeline.tracks.find((t) => t.id === trackId);
+  if (!track) return null;
+  const index = track.clips.findIndex((c) => c.id === clipId);
+  if (index < 0) return null;
+  const [removed] = track.clips.splice(index, 1);
+  const removedEnd = removed.start + removed.duration;
+  for (const c of track.clips) {
+    if (c.start >= removedEnd) c.start -= removed.duration;
+    else if (c.start >= removed.start) c.start = removed.start;
+  }
+  track.clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
+/** Pulls the clips after this one left so the gap behind it closes. */
+export function closeGap(project: Project, trackId: number, clipId: number): Project | null {
+  const next = clone(project);
+  const track = next.timeline.tracks.find((t) => t.id === trackId);
+  if (!track) return null;
+  const clip = track.clips.find((c) => c.id === clipId);
+  if (!clip) return null;
+  const end = clip.start + clip.duration;
+  const following = track.clips
+    .filter((c) => c.start >= end)
+    .sort((a, b) => a.start - b.start);
+  const nextStart = following[0]?.start;
+  if (nextStart === undefined || nextStart <= end) return null;
+  const gap = nextStart - end;
+  for (const c of following) c.start -= gap;
+  return next;
+}
+
 /** Sets the speed (milli) and rescales the timeline duration to match. */
 export function setSpeed(project: Project, trackId: number, clipId: number, speedMilli: number): Project | null {
   const next = clone(project);

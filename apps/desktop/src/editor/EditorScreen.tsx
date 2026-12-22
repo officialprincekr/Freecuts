@@ -18,8 +18,10 @@ import {
   deleteTrack,
   duplicateClip,
   fpsOf,
+  rippleDeleteClip,
   setOpacity,
   keyframeCount,
+  closeGap,
   moveTrack,
   pasteClip,
   setAudioStrip,
@@ -1638,6 +1640,25 @@ export function EditorScreen({
                   }}
                 >
                   <Icon name="duplicate" /> Duplicate
+                </button>
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    apply((p) => closeGap(p, track.id, clip.id));
+                    close();
+                  }}
+                >
+                  <Icon name="trim_right" /> Close gap
+                </button>
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    apply((p) => rippleDeleteClip(p, track.id, clip.id));
+                    if (selection?.clipId === clip.id) setSelection(null);
+                    close();
+                  }}
+                >
+                  <Icon name="trash" /> Ripple delete
                 </button>
                 <button
                   className="menu-item menu-item-danger"

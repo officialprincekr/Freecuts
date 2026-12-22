@@ -30,7 +30,7 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] Empty-timeline state with quick add (video/audio/text)
 - [x] Add-track button pinned in the rail
 - [ ] Track rail rows aligned pixel-exact with strip rows at all heights
-- [ ] Ripple delete / close gap (model op + toolbar)
+- [x] Ripple delete / close gap (clip menu, model ops)
 - [ ] Clip "split at playhead" affordance in the toolbar (exists) + keyboard
 
 ## C. Preview and playback
