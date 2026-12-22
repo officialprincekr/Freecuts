@@ -71,9 +71,9 @@ Status: `[ ]` todo · `[x]` done · `[~]` partially done
 - [x] Unslop pass: quiet chrome, one accent, no gradients/glows on chrome
 - [x] 11px text floor, sentence-case labels, mono timecode signature
 - [x] Semantic track colors, one icon set
-- [ ] 4px grid sweep of inline styles
+- [x] 4px grid sweep of inline styles
 - [x] Contrast check of every text role on every theme (light/dark/amoled)
-- [ ] One motion curve and durations; no layout-property animations
+- [x] One motion curve and durations; no layout-property animations
 - [x] Focus-visible ring everywhere
 - [x] aria labels on every icon-only control
 

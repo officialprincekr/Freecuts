@@ -9,6 +9,14 @@
   font-display: swap;
 }
 
+:root {
+  /* One motion language: short feedback, quick press, gentle enter. */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-press: 0.06s;
+  --motion-fast: 0.15s;
+  --motion-enter: 0.2s;
+}
+
 *,
 *::before,
 *::after {
@@ -34,7 +42,7 @@ body {
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
-  transition: background 0.2s ease, color 0.2s ease;
+  transition: background var(--motion-enter) var(--ease), color var(--motion-enter) var(--ease);
 }
 
 
@@ -216,7 +224,7 @@ body {
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+  transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), transform var(--motion-press) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
@@ -316,7 +324,7 @@ body {
   padding: 5px 12px;
   font-size: 12px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
 }
 
 .chip:hover {
@@ -345,7 +353,7 @@ body {
   padding: 8px 10px;
   cursor: pointer;
   font: inherit;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
 }
 
 .theme-card:hover {
@@ -437,7 +445,7 @@ body {
   background: var(--bg);
   color: var(--text);
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  transition: border-color var(--motion-fast) var(--ease);
 }
 
 .catalog-card:hover,
@@ -513,7 +521,7 @@ body {
   padding: 8px 16px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
   cursor: pointer;
-  animation: toast-in 0.18s ease-out;
+  animation: toast-in var(--motion-enter) var(--ease);
 }
 
 @keyframes toast-in {
@@ -592,7 +600,7 @@ body {
   justify-content: center;
   border-radius: 10px;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.06s ease;
+  transition: background var(--motion-fast) var(--ease), transform var(--motion-press) var(--ease);
 }
 .icon-btn:hover:not(:disabled) {
   background: var(--surface-2);
@@ -770,7 +778,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.08s ease, filter 0.15s ease;
+  transition: transform var(--motion-press) var(--ease), filter var(--motion-fast) var(--ease);
 }
 .play-btn:hover {
   filter: brightness(1.08);
@@ -949,7 +957,7 @@ body {
   white-space: nowrap;
   text-align: left;
   cursor: pointer;
-  transition: box-shadow 0.12s ease, border-color 0.12s ease, transform 0.05s ease;
+  transition: box-shadow var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), transform var(--motion-press) var(--ease);
 }
 
 .tl-clip:active {
@@ -1071,7 +1079,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.06s ease;
+  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease), transform var(--motion-press) var(--ease);
 }
 .tool:hover:not(:disabled) {
   background: var(--surface-2);
@@ -1111,7 +1119,7 @@ body {
   align-items: flex-end;
   justify-content: center;
   z-index: 60;
-  animation: backdrop-in 0.15s ease-out;
+  animation: backdrop-in var(--motion-fast) var(--ease)-out;
 }
 
 @keyframes backdrop-in {
@@ -1135,7 +1143,7 @@ body {
   color: var(--text);
   max-height: 80vh;
   overflow-y: auto;
-  animation: sheet-in 0.18s ease-out;
+  animation: sheet-in var(--motion-enter) var(--ease);
 }
 
 .sheet > strong {
@@ -1199,7 +1207,7 @@ body {
   align-items: center;
   gap: 12px;
   text-align: left;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
 }
 
 .hero-card:hover {
@@ -1265,7 +1273,7 @@ body {
   font-size: 13px;
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.15s ease, transform 0.06s ease;
+  transition: border-color var(--motion-fast) var(--ease), transform var(--motion-press) var(--ease);
 }
 
 .project-row:hover {
@@ -1394,7 +1402,7 @@ body {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
-  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  transition: border-color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
 }
 
 .quick-tile:hover .quick-icon {
@@ -1543,7 +1551,7 @@ input[type="range"]::-webkit-slider-thumb {
   padding: 6px 14px;
   border-radius: 12px;
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
 }
 
 .nav-item:hover {

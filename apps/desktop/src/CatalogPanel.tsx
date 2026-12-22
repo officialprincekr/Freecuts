@@ -143,7 +143,7 @@ export function CatalogPanel() {
             justifyContent: "space-between",
             alignItems: "center",
             gap: 8,
-            padding: "6px 10px",
+            padding: "8px 12px",
             marginBottom: 8,
             borderRadius: 8,
             border: `1px solid ${ready ? "var(--accent)" : "var(--border)"}`,

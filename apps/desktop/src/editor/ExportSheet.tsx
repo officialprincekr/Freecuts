@@ -267,7 +267,7 @@ export function ExportSheet({
           Smart HDR (if the device supports it)
         </label>
 
-        <p className="hint" style={{ textAlign: "center", margin: "10px 0" }}>
+        <p className="hint" style={{ textAlign: "center", margin: "12px 0" }}>
           Estimated file size: ~{estimatedMb.toFixed(1)} MB
         </p>
 

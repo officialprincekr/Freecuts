@@ -1358,7 +1358,7 @@ export function EditorScreen({
         <div className="sheet-backdrop" onClick={() => setClipSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <strong>Clip</strong>
-            <div className="row" style={{ margin: "10px 0" }}>
+            <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
                 aria-label="Clip name"
@@ -1428,7 +1428,7 @@ export function EditorScreen({
         <div className="sheet-backdrop" onClick={() => setProjectSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <strong>Project</strong>
-            <div className="row" style={{ margin: "10px 0" }}>
+            <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
                 aria-label="Project name"
@@ -1524,7 +1524,7 @@ export function EditorScreen({
           <div className="sheet-backdrop" onClick={() => setTrackSheet(null)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
               <strong>Track {track.name}</strong>
-              <div className="row" style={{ margin: "10px 0" }}>
+              <div className="row" style={{ margin: "12px 0" }}>
                 <input
                   className="input grow"
                   aria-label="Track name"
@@ -1596,7 +1596,7 @@ export function EditorScreen({
           <div className="sheet-backdrop" onClick={close}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
               <strong>{clip.name}</strong>
-              <p className="hint" style={{ margin: "2px 0 10px" }}>
+              <p className="hint" style={{ margin: "4px 0 12px" }}>
                 {track.name} · {clip.duration}f
               </p>
               <div className="menu-list">
@@ -1685,7 +1685,7 @@ export function EditorScreen({
         <div className="sheet-backdrop" onClick={() => setAspectSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <strong>Aspect ratio</strong>
-            <div className="row" style={{ gap: 6, margin: "10px 0" }}>
+            <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(
                 [
                   ["9:16", [1080, 1920]],
@@ -1732,7 +1732,7 @@ export function EditorScreen({
           <div className="sheet-backdrop" onClick={() => setFiltersSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
               <strong>Filters</strong>
-              <div className="row" style={{ gap: 6, margin: "10px 0", maxHeight: 200, overflowY: "auto" }}>
+              <div className="row" style={{ gap: 6, margin: "12px 0", maxHeight: 200, overflowY: "auto" }}>
                 {(catalog["color_filters"] ?? []).map((name) => (
                   <button
                     key={name}
@@ -1836,7 +1836,7 @@ export function EditorScreen({
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <strong>Animate</strong>
             <p className="hint">Keyframe presets, written into the clip's animation curves.</p>
-            <div className="row" style={{ gap: 6, margin: "10px 0" }}>
+            <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(
                 [
                   ["fadeIn", "Fade In"],
@@ -1872,7 +1872,7 @@ export function EditorScreen({
         <div className="sheet-backdrop" onClick={() => setStickersSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <strong>Stickers</strong>
-            <div className="row" style={{ gap: 6, margin: "10px 0", maxHeight: 220, overflowY: "auto" }}>
+            <div className="row" style={{ gap: 6, margin: "12px 0", maxHeight: 220, overflowY: "auto" }}>
               {stickers.length === 0 && <p className="hint">No stickers found in the catalog.</p>}
               {stickers.map((sticker) => (
                 <button
@@ -1920,7 +1920,7 @@ export function EditorScreen({
             <textarea
               className="textarea"
               rows={5}
-              style={{ margin: "10px 0" }}
+              style={{ margin: "12px 0" }}
               aria-label="SRT or VTT captions"
               value={captionsText}
               onChange={(e) => setCaptionsText(e.target.value)}
@@ -2031,7 +2031,7 @@ export function EditorScreen({
         <div className="sheet-backdrop" onClick={() => setTransitionSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <strong>Transition into this clip</strong>
-            <div className="row" style={{ gap: 6, margin: "10px 0" }}>
+            <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(catalog["transitions"] ?? []).map((kind) => (
                 <button
                   key={kind}
@@ -2108,7 +2108,7 @@ export function EditorScreen({
           <div className="sheet-backdrop" onClick={() => setMaskSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
               <strong>Mask</strong>
-              <div className="row" style={{ margin: "10px 0" }}>
+              <div className="row" style={{ margin: "12px 0" }}>
                 <button
                   className="chip"
                   onClick={() => addMask({ Rect: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } })}
@@ -2229,7 +2229,7 @@ export function EditorScreen({
         <div className="sheet-backdrop" onClick={() => setTextSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <strong>Text</strong>
-            <div className="row" style={{ margin: "10px 0" }}>
+            <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
                 value={textContent}
