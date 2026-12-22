@@ -1241,7 +1241,7 @@ mod tests {
         let png = std::env::temp_dir().join(format!("freecuts-thumb-{}.png", std::process::id()));
         extract_thumbnail(&video, &png, 96).unwrap();
         let bytes = std::fs::read(&png).unwrap();
-        assert!(bytes.len() > 0, "thumbnail should not be empty");
+        assert!(!bytes.is_empty(), "thumbnail should not be empty");
         assert_eq!(&bytes[..4], &[0x89, b'P', b'N', b'G']);
         let _ = std::fs::remove_file(&video);
         let _ = std::fs::remove_file(&png);
