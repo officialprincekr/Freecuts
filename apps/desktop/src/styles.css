@@ -637,7 +637,7 @@ body {
 /* preview */
 
 .preview {
-  flex: 0 0 34%;
+  flex: 1 1 auto;
   min-height: 120px;
   overflow: hidden;
   display: flex;
@@ -791,8 +791,8 @@ body {
 
 .timeline {
   position: relative;
-  flex: 1 1 auto;
-  min-height: 110px;
+  flex: 0 1 38%;
+  min-height: 132px;
   overflow: hidden;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
@@ -1367,6 +1367,61 @@ body {
 
 .editor-frame .editor {
   height: 100%;
+}
+
+/* ---------- asset strip (Home) ---------- */
+
+.strip-section {
+  margin-top: 18px;
+}
+
+.asset-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.asset-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.asset-card {
+  flex: 0 0 116px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--motion-fast) var(--ease), transform var(--motion-press) var(--ease);
+}
+
+.asset-card:hover {
+  border-color: var(--accent);
+}
+
+.asset-card:active {
+  transform: scale(0.97);
+}
+
+.asset-card img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  display: block;
+}
+
+.asset-card-name {
+  display: block;
+  padding: 6px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------- quick tools ---------- */
