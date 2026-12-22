@@ -162,17 +162,19 @@ export function App() {
     }
   };
 
-  const save = async () => {
-    if (!project || !path) return;
+  const save = async (): Promise<boolean> => {
+    if (!project || !path) return false;
     try {
       const json = JSON.stringify(project);
       await invoke("save_project", { path, projectJson: json });
       setSavedJson(json);
       setError(null);
       toast("Project saved");
+      return true;
     } catch (e) {
       setError(String(e));
       toast("Save failed");
+      return false;
     }
   };
 
@@ -238,7 +240,17 @@ export function App() {
         <EditorScreen
           project={project}
           onChange={setProject}
-          onClose={() => setProject(null)}
+          onClose={() => {
+            // Leaving keeps the work: unsaved edits become a draft you can
+            // resume from the projects list.
+            if (!dirty || !path) {
+              setProject(null);
+              return;
+            }
+            void save().then((ok) => {
+              if (ok) setProject(null);
+            });
+          }}
           onSave={() => void save()}
           canSave={path !== "" && dirty}
           projectPath={path}

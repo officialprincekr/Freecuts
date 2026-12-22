@@ -471,16 +471,39 @@ run(
   `${BASE}/?frame=phone`,
   `(async () => { ${helpers}
     await wait(200);
-    byText("button", "summer-reel")?.click();
-    await wait(500);
+    byText("button", "New project")?.click();
+    await wait(400);
     const inTimeline = document.activeElement?.classList?.contains("timeline-scroll") ?? false;
     document.querySelector('button[aria-label="Close editor"]')?.click();
-    await wait(300);
+    await wait(500);
     const leftEditor = !document.querySelector(".editor");
     const focusRestored = !document.activeElement?.closest?.(".editor");
     return JSON.stringify({ inTimeline, leftEditor, focusRestored });
   })()`,
   { inTimeline: true, leftEditor: true, focusRestored: true },
+);
+
+// 17b. Drafts: the projects list starts empty and a left project is kept,
+// listed and resumable.
+run(
+  "draft projects",
+  `${BASE}/?frame=phone`,
+  `(async () => { ${helpers}
+    await wait(300);
+    const emptyHint = document.body.textContent.includes("No saved projects yet");
+    byText("button", "New project")?.click();
+    await wait(400);
+    const inEditor = !!document.querySelector(".editor");
+    document.querySelector('button[aria-label="Close editor"]')?.click();
+    await wait(600);
+    const rows = [...document.querySelectorAll(".project-row")];
+    const draftName = rows[0]?.textContent?.trim() ?? "";
+    rows[0]?.click();
+    await wait(500);
+    const resumed = !!document.querySelector(".editor");
+    return JSON.stringify({ emptyHint, inEditor, draftCount: rows.length, isDraft: draftName.includes("Untitled"), resumed });
+  })()`,
+  { emptyHint: true, inEditor: true, draftCount: 1, isDraft: true, resumed: true },
 );
 
 // 18. Dragging a clip onto another track moves it there (cross-track drop).

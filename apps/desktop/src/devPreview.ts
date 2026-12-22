@@ -62,10 +62,33 @@ const mockProject: MockProject = {
   },
 };
 
+const PROJECTS_KEY = "freecuts-preview-projects";
+const PROJECT_KEY_PREFIX = "freecuts-preview-project:";
+
+/** Projects saved from the browser preview (stored like the app's files). */
+function readPreviewProjects(): { path: string; name: string; modified: number }[] {
+  try {
+    const raw = localStorage.getItem(PROJECTS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? (parsed as { path: string; name: string; modified: number }[])
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export function installDevPreviewMock(): void {
   if (!import.meta.env.DEV || "__TAURI_INTERNALS__" in window) return;
   const handlers: Record<string, (args?: Record<string, unknown>) => unknown> = {
-    open_project: () => {
+    open_project: (args) => {
+      const path = String(args?.path ?? "");
+      try {
+        const stored = localStorage.getItem(`${PROJECT_KEY_PREFIX}${path}`);
+        if (stored) return stored;
+      } catch {
+        // Storage is optional.
+      }
       const params = new URLSearchParams(window.location.search);
       if (params.get("empty") === "1") {
         return JSON.stringify({
@@ -101,7 +124,21 @@ export function installDevPreviewMock(): void {
       }
       return JSON.stringify(mockProject);
     },
-    save_project: () => null,
+    save_project: (args) => {
+      // Persist like the app: the project list only shows what was saved.
+      const path = String(args?.path ?? "");
+      if (!path) return null;
+      const name = path.split("/").pop()?.replace(/\.fctsproj$/, "") ?? "project";
+      try {
+        const rows = readPreviewProjects().filter((r) => r.path !== path);
+        rows.unshift({ path, name, modified: Math.floor(Date.now() / 1000) });
+        localStorage.setItem(PROJECTS_KEY, JSON.stringify(rows));
+        localStorage.setItem(`${PROJECT_KEY_PREFIX}${path}`, String(args?.projectJson ?? ""));
+      } catch {
+        // Storage is optional.
+      }
+      return null;
+    },
     ai_catalog: () =>
       JSON.stringify({
         color_filters: ["Vintage", "Noir", "Warm", "Cinematic"],
@@ -137,12 +174,8 @@ export function installDevPreviewMock(): void {
         { path: "/data/app/media/voice.wav", name: "voice.wav", size: 880000 },
         { path: "/data/app/media/logo.png", name: "logo.png", size: 24000 },
       ]),
-    list_projects: () =>
-      JSON.stringify([
-        { path: "/data/app/projects/summer-reel.fctsproj", name: "summer-reel", modified: 1766280000 },
-        { path: "/data/app/projects/tutorial-cut.fctsproj", name: "tutorial-cut", modified: 1766100000 },
-      ]),
-    default_project_path: () => "/data/app/Untitled.fctsproj",
+    list_projects: () => JSON.stringify(readPreviewProjects()),
+    default_project_path: (args) => `/data/app/${String(args?.name ?? "Untitled")}.fctsproj`,
     export_file: () => "/data/app/exports/export.json",
     media_thumbnail: (args) => {
       const path = String(args?.path ?? "");
