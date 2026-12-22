@@ -423,12 +423,14 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
 #[derive(Clone, Debug, PartialEq)]
 struct AudioSeg {
     frames: i64,
-    /// Sine frequency, or None for silence.
-    freq_hz: Option<u32>,
-    speed_milli: u32,
+    /// Layers active in this span: sine frequency (None = silent clip) and
+    /// playback speed. Empty means silence. Overlapping clips stack here
+    /// instead of being dropped.
+    layers: Vec<(Option<u32>, u32)>,
 }
 
-/// Covers [0, duration) with audio-track content (sine generators) and silence.
+/// Covers [0, duration) with audio-track content and silence, split at every
+/// clip boundary so overlaps become stacked layers of the same interval.
 /// Returns empty when the timeline has no audio content at all.
 fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
     let duration = timeline.duration();
@@ -453,30 +455,30 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
     if !any {
         return Vec::new();
     }
-    spans.sort_by_key(|(s, e, _, _)| (*s, *e));
-    let mut out = Vec::new();
-    let mut cursor = Frame::ZERO;
-    for (start, end, freq, speed) in spans {
-        let start = start.max(cursor);
-        if end <= start {
+    let mut cuts: Vec<Frame> = spans.iter().flat_map(|(s, e, _, _)| [*s, *e]).collect();
+    cuts.extend([Frame::ZERO, duration]);
+    cuts.sort();
+    cuts.dedup();
+    let mut out: Vec<AudioSeg> = Vec::new();
+    for pair in cuts.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if b <= a {
             continue;
         }
-        if start > cursor {
-            out.push(AudioSeg {
-                frames: (start - cursor).as_i64(),
-                freq_hz: None,
-                speed_milli: 1000,
-            });
+        let mut layers: Vec<(Option<u32>, u32)> = spans
+            .iter()
+            .filter(|(s, e, _, _)| *s <= a && *e >= b)
+            .map(|(_, _, f, sp)| (*f, *sp))
+            .collect();
+        layers.sort();
+        let seg = AudioSeg { frames: (b - a).as_i64(), layers };
+        if let Some(last) = out.last_mut()
+            && last.layers == seg.layers
+        {
+            last.frames += seg.frames;
+            continue;
         }
-        out.push(AudioSeg { frames: (end - start).as_i64(), freq_hz: freq, speed_milli: speed });
-        cursor = end;
-    }
-    if cursor < duration {
-        out.push(AudioSeg {
-            frames: (duration - cursor).as_i64(),
-            freq_hz: None,
-            speed_milli: 1000,
-        });
+        out.push(seg);
     }
     out
 }
@@ -495,7 +497,7 @@ fn slice_audio(segs: &[AudioSeg], start: Frame, end: Frame) -> Vec<AudioSeg> {
         if b <= a {
             continue;
         }
-        out.push(AudioSeg { frames: b - a, freq_hz: seg.freq_hz, speed_milli: seg.speed_milli });
+        out.push(AudioSeg { frames: b - a, layers: seg.layers.clone() });
     }
     out
 }
@@ -507,30 +509,48 @@ fn fps_value(fps: &str) -> f64 {
     if d == 0.0 { 30.0 } else { n / d }
 }
 
-/// Audio half of the graph: sine/silence sources, pitch-preserving atempo for
-/// speed changes, exact trim, then concat into [aout].
+/// Audio half of the graph: sine/silence sources per layer, pitch-preserving
+/// atempo for speed changes, exact trim, amix of stacked layers, then concat
+/// into [aout].
 fn audio_graph(segs: &[AudioSeg], fps: &str) -> String {
     let fps_v = fps_value(fps);
-    let mut parts = Vec::with_capacity(segs.len() + 1);
+    let mut parts = Vec::with_capacity(segs.len() * 2 + 1);
     for (i, seg) in segs.iter().enumerate() {
-        let speed = (seg.speed_milli as f64 / 1000.0).clamp(0.5, 100.0);
-        let tempo = if (speed - 1.0).abs() < f64::EPSILON {
-            String::new()
-        } else {
-            // atempo changes tempo without changing pitch: the point of #29.
-            format!(",atempo={speed}")
-        };
-        let source = match seg.freq_hz {
-            Some(f) => format!(
-                "sine=frequency={f}:sample_rate=48000:duration={}",
-                seg.frames as f64 * speed / fps_v + 1.0
-            ),
-            None => "anullsrc=r=48000:cl=mono".to_string(),
-        };
         let end_sample = (seg.frames as f64 * 48_000.0 / fps_v).round() as i64;
-        parts.push(format!(
-            "{source}{tempo},atrim=end_sample={end_sample},asetpts=PTS-STARTPTS[a{i}]"
-        ));
+        if seg.layers.is_empty() {
+            parts.push(format!(
+                "anullsrc=r=48000:cl=mono,atrim=end_sample={end_sample},asetpts=PTS-STARTPTS[a{i}]"
+            ));
+            continue;
+        }
+        let mut layer_labels = String::new();
+        for (k, (freq, speed_milli)) in seg.layers.iter().enumerate() {
+            let speed = (*speed_milli as f64 / 1000.0).clamp(0.5, 100.0);
+            let tempo = if (speed - 1.0).abs() < f64::EPSILON {
+                String::new()
+            } else {
+                // atempo changes tempo without changing pitch: the point of #29.
+                format!(",atempo={speed}")
+            };
+            let source = match freq {
+                Some(f) => format!(
+                    "sine=frequency={f}:sample_rate=48000:duration={}",
+                    seg.frames as f64 * speed / fps_v + 1.0
+                ),
+                None => "anullsrc=r=48000:cl=mono".to_string(),
+            };
+            let label = if seg.layers.len() == 1 { format!("a{i}") } else { format!("l{i}_{k}") };
+            parts.push(format!(
+                "{source}{tempo},atrim=end_sample={end_sample},asetpts=PTS-STARTPTS[{label}]"
+            ));
+            layer_labels.push_str(&format!("[{label}]"));
+        }
+        if seg.layers.len() > 1 {
+            parts.push(format!(
+                "{layer_labels}amix=inputs={}:duration=longest:normalize=0[a{i}]",
+                seg.layers.len()
+            ));
+        }
     }
     let labels: String = (0..segs.len()).map(|i| format!("[a{i}]")).collect();
     parts.push(format!("{labels}concat=n={}:v=0:a=1[aout]", segs.len()));
@@ -1155,6 +1175,41 @@ mod tests {
         assert_eq!(segs[1].frames, 15);
         assert_eq!(segs[2].frames, 45);
         assert_eq!(segs.iter().map(|s| s.frames).sum::<i64>(), 90);
+    }
+
+    #[test]
+    fn overlapping_audio_clips_mix_instead_of_dropping() {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let a = tl.add_track(TrackKind::Audio, "A1");
+        let b = tl.add_track(TrackKind::Audio, "A2");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(a, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(b, "b", Frame(10), Frame(20))), &mut tl).unwrap();
+        tl.track_mut(a).unwrap().clips[0].generator = Some(Generator::Sine { freq_hz: 440 });
+        tl.track_mut(b).unwrap().clips[0].generator = Some(Generator::Sine { freq_hz: 880 });
+        let segs = audio_segments(&tl);
+        // [0,10) only A1, [10,30) both stacked as layers.
+        assert_eq!(segs.len(), 2);
+        assert_eq!(segs[0].layers.len(), 1);
+        assert_eq!(segs[1].layers.len(), 2);
+        assert_eq!(segs.iter().map(|s| s.frames).sum::<i64>(), 30);
+    }
+
+    #[test]
+    fn overlapping_audio_renders_the_mix() {
+        if !ffmpeg_available() {
+            eprintln!("ffmpeg not available, skipping");
+            return;
+        }
+        let mut tl = audio_timeline(440, 90, 1000);
+        let b = tl.add_track(TrackKind::Audio, "A2");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(b, "tone2", Frame(10), Frame(40))), &mut tl).unwrap();
+        tl.track_mut(b).unwrap().clips[0].generator = Some(Generator::Sine { freq_hz: 880 });
+        let out = tmp_out("freecuts-render-audio-mix");
+        render_timeline(&tl, &out, &RenderSettings::default()).unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 90);
+        let _ = std::fs::remove_file(&out);
     }
 
     #[test]
