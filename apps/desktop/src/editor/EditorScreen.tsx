@@ -406,7 +406,12 @@ export function EditorScreen({
     (e: React.PointerEvent, trackId: number, clip: Clip, mode: DragMode) => {
       e.stopPropagation();
       e.preventDefault();
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic pointers (tests, automation) have no active pointer to
+        // capture; the gesture still works while events target this element.
+      }
       dragRef.current = {
         trackId,
         clipId: clip.id,

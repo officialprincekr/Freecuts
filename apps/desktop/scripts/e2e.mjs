@@ -338,5 +338,35 @@ run(
   { clicked: true, done: true, path: "/data/app/exports/Preview project.mp4" },
 );
 
+// 13. Trim handles: the selected clip gets edge handles that resize it.
+run(
+  "trim handles",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    const fire = (el, type, x) =>
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: x, clientY: 10, isPrimary: true }));
+    const pill = document.querySelector(".tl-clip");
+    pill.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await wait(100);
+    const handles = pill.querySelectorAll(".tl-handle").length;
+    const width = () => document.querySelector(".tl-clip-active").getBoundingClientRect().width;
+    const w0 = width();
+    const right = pill.querySelector(".tl-handle-right");
+    fire(right, "pointerdown", 150);
+    fire(right, "pointermove", 190);
+    fire(right, "pointerup", 190);
+    await wait(120);
+    const w1 = width();
+    const left = pill.querySelector(".tl-handle-left");
+    fire(left, "pointerdown", 200);
+    fire(left, "pointermove", 240);
+    fire(left, "pointerup", 240);
+    await wait(120);
+    const w2 = width();
+    return JSON.stringify({ handles, grew: w1 > w0, shrank: w2 < w1 });
+  })()`,
+  { handles: 2, grew: true, shrank: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

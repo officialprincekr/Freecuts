@@ -42,15 +42,20 @@ function ClipPillImpl({
   onSelect,
 }: ClipPillProps) {
   const keyframes = keyframeCount(clip);
+  // Every gesture surface (body + trim handles) needs the full pointer set:
+  // pointer capture retargets moves to the element that started the drag.
+  const gesture = (mode: DragMode) => ({
+    onPointerDown: (e: React.PointerEvent) => onStartDrag(e, trackId, clip, mode),
+    onPointerMove: onMoveDrag,
+    onPointerUp: onEndDrag,
+    onPointerCancel: onEndDrag,
+  });
   return (
     <button
       className={`tl-clip${active ? " tl-clip-active" : ""} tl-clip-${trackKind.toLowerCase()}`}
       style={{ left: start * pxPerFrame, width: Math.max(14, duration * pxPerFrame) }}
       title={`${clip.name} [${clip.start}, ${clip.start + clip.duration})`}
-      onPointerDown={(e) => onStartDrag(e, trackId, clip, "move")}
-      onPointerMove={onMoveDrag}
-      onPointerUp={onEndDrag}
-      onPointerCancel={onEndDrag}
+      {...gesture("move")}
       onClick={(e) => {
         e.stopPropagation();
         onSelect(trackId, clip);
@@ -62,6 +67,12 @@ function ClipPillImpl({
       {clip.speed_milli !== 1000 && ` ${clip.speed_milli / 1000}x`}
       {keyframes > 0 && ` kf${keyframes}`}
       {clip.transition_in ? ` t:${clip.transition_in.kind}` : ""}
+      {active && (
+        <>
+          <span className="tl-handle tl-handle-left" aria-hidden="true" {...gesture("left")} />
+          <span className="tl-handle tl-handle-right" aria-hidden="true" {...gesture("right")} />
+        </>
+      )}
     </button>
   );
 }
