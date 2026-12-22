@@ -71,6 +71,11 @@ jobs:
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
 
+      - name: Bundle ffmpeg for the APK
+        uses: ./.github/actions/bundle-ffmpeg
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+
       - name: Build APK
         run: npm run tauri android build -- --target aarch64
         env:

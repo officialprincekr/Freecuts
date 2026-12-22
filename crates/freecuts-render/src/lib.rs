@@ -136,6 +136,22 @@ fn ffmpeg_encoders() -> &'static Vec<String> {
     })
 }
 
+/// Next encoder to try when the chosen one fails at runtime.
+fn fallback_encoder(codec: VideoCodec, failed: &str, available: &[String]) -> Option<String> {
+    let candidates: &[&str] = match codec {
+        VideoCodec::H264 => &["libx264", "h264_mediacodec", "h264", "mpeg4"],
+        VideoCodec::Hevc => &["libx265", "hevc_mediacodec", "hevc"],
+        VideoCodec::Av1 => &["libsvtav1", "libaom-av1"],
+        VideoCodec::Vp9 => &["libvpx-vp9", "libvpx"],
+        VideoCodec::ProRes => &["prores_ks"],
+        VideoCodec::DnxHr => &["dnxhd"],
+    };
+    candidates
+        .iter()
+        .find(|c| **c != failed && available.iter().any(|a| a == *c))
+        .map(|c| c.to_string())
+}
+
 /// Picks the encoder for these settings. Returns the encoder name and any
 /// degradation warnings (e.g. requested hardware path missing).
 pub fn select_encoder(settings: &RenderSettings) -> (String, Vec<String>) {
@@ -679,26 +695,18 @@ fn render_segments(
     warnings.extend(selection_warnings);
     match run_ffmpeg(segments, audio, fps, chapters, out_path, settings, &encoder) {
         Ok(()) => Ok(()),
-        Err(first)
-            if settings.hw != HardwareAccel::None
-                && encoder != software_encoder(settings.codec) =>
-        {
-            warnings.push(format!(
-                "hardware encode with {encoder} failed; re-rendered with software {}",
-                software_encoder(settings.codec)
-            ));
-            run_ffmpeg(
-                segments,
-                audio,
-                fps,
-                chapters,
-                out_path,
-                settings,
-                software_encoder(settings.codec),
-            )
-            .map_err(|_| first)
+        Err(first) => {
+            // Runtime failure (e.g. MediaCodec not usable in this process):
+            // re-encode with the next available encoder instead of losing
+            // the whole render. The original error wins if that also fails.
+            let Some(fallback) = fallback_encoder(settings.codec, &encoder, ffmpeg_encoders())
+            else {
+                return Err(first);
+            };
+            warnings.push(format!("encoding with {encoder} failed; re-rendered with {fallback}"));
+            run_ffmpeg(segments, audio, fps, chapters, out_path, settings, &fallback)
+                .map_err(|_| first)
         }
-        Err(e) => Err(e),
     }
 }
 
@@ -1132,6 +1140,26 @@ mod tests {
         let (enc, warnings) = choose_encoder(&hw, &avail(&["libx264"]));
         assert_eq!(enc, "libx264");
         assert!(!warnings.is_empty());
+        // Runtime fallback skips the encoder that just failed.
+        let three = avail(&["libx264", "h264_mediacodec", "mpeg4"]);
+        assert_eq!(
+            fallback_encoder(VideoCodec::H264, "h264_mediacodec", &three),
+            Some("libx264".into())
+        );
+        assert_eq!(
+            fallback_encoder(VideoCodec::H264, "libx264", &three),
+            Some("h264_mediacodec".into())
+        );
+        let two = avail(&["h264_mediacodec", "mpeg4"]);
+        assert_eq!(
+            fallback_encoder(VideoCodec::H264, "h264_mediacodec", &two),
+            Some("mpeg4".into())
+        );
+        assert_eq!(
+            fallback_encoder(VideoCodec::H264, "mpeg4", &two),
+            Some("h264_mediacodec".into())
+        );
+        assert_eq!(fallback_encoder(VideoCodec::H264, "mpeg4", &[]), None);
     }
 
     fn sample_timeline() -> Timeline {

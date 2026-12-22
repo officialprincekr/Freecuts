@@ -1,0 +1,3 @@
+
+# Local ffmpeg build cache for the APK bundle step
+.ffbuild

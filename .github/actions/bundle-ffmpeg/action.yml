@@ -1,0 +1,53 @@
+name: Bundle ffmpeg
+description: >
+  Builds the minimal LGPL ffmpeg/ffprobe for arm64 and packages them into the
+  Android project as jniLibs entries (libffmpeg.so / libffprobe.so), which
+  Android executes from the native library dir.
+
+inputs:
+  ndk-version:
+    description: NDK version installed on the runner
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: apps/desktop/.ffbuild
+        key: ffmpeg-9.1-freetype-2.13.2-${{ runner.arch }}-${{ hashFiles('apps/desktop/scripts/bundle-ffmpeg.sh') }}
+
+    - name: Build and package ffmpeg
+      shell: bash
+      run: |
+        set -euo pipefail
+        NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+        TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        WORK="$GITHUB_WORKSPACE/apps/desktop/.ffbuild"
+        mkdir -p "$WORK"
+        cd "$WORK"
+        if [ ! -d ffmpeg-9.1 ]; then
+          curl -sL -o ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+          tar xJf ffmpeg.tar.xz
+        fi
+        if [ ! -d freetype-2.13.2 ]; then
+          curl -sL -o freetype.tar.xz https://download.savannah.gnu.org/releases/freetype/freetype-2.13.2.tar.xz
+          tar xJf freetype.tar.xz
+        fi
+        sh "$GITHUB_WORKSPACE/apps/desktop/scripts/bundle-ffmpeg.sh" "$WORK" "$TC/aarch64-linux-android24-clang"
+        JNI="$GITHUB_WORKSPACE/apps/desktop/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a"
+        mkdir -p "$JNI"
+        cp "$WORK/ffmpeg-9.1/ffmpeg" "$JNI/libffmpeg.so"
+        cp "$WORK/ffmpeg-9.1/ffprobe" "$JNI/libffprobe.so"
+        ls -la "$JNI"
+        # Executables only run from the native library dir: keep the legacy
+        # packaging that extracts them out of the APK.
+        GRADLE=$(ls "$GITHUB_WORKSPACE"/apps/desktop/src-tauri/gen/android/app/build.gradle* | head -1)
+        if ! grep -q useLegacyPackaging "$GRADLE"; then
+          case "$GRADLE" in
+            *.kts) printf '\nandroid {\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n}\n' >> "$GRADLE" ;;
+            *) printf '\nandroid {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging true\n        }\n    }\n}\n' >> "$GRADLE" ;;
+          esac
+        fi
+      env:
+        NDK_VERSION: ${{ inputs.ndk-version }}
