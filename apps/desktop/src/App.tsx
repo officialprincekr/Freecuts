@@ -334,7 +334,12 @@ export function App() {
             ))}
           </ul>
         )}
-        <details className="path-open">
+        <details
+          className="path-open"
+          onToggle={(e) => {
+            if (e.currentTarget.open) e.currentTarget.querySelector("input")?.focus();
+          }}
+        >
           <summary className="hint">Open from a file path</summary>
           <div className="row" style={{ marginTop: 8 }}>
             <input

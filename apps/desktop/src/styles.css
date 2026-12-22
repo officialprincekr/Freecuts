@@ -515,14 +515,19 @@ body::before {
   aspect-ratio: 16 / 9;
   border: 1px solid var(--border);
   border-radius: 12px;
+  /* The video canvas stays dark in every theme. */
   background:
-    radial-gradient(ellipse at center, var(--surface-2) 0%, #000 75%);
+    radial-gradient(ellipse at center, #262523 0%, #000 80%);
   box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   gap: 6px;
+}
+
+[data-theme="light"] .preview {
+  background: var(--surface-2);
 }
 
 .preview-time {
