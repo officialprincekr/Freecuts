@@ -1006,6 +1006,35 @@ export function EditorScreen({
                 </div>
               </div>
             ))}
+            <div className="tl-rail-add">
+              <button
+                type="button"
+                className="tl-mini"
+                title="Add video track"
+                aria-label="Add video track"
+                onClick={() => onChange(addTrack(project, "Video"))}
+              >
+                <Icon name="plus" size={14} />
+              </button>
+              <button
+                type="button"
+                className="tl-mini"
+                title="Add audio track"
+                aria-label="Add audio track"
+                onClick={() => onChange(addTrack(project, "Audio"))}
+              >
+                <Icon name="audio" size={14} />
+              </button>
+              <button
+                type="button"
+                className="tl-mini"
+                title="Add text track"
+                aria-label="Add text track"
+                onClick={() => onChange(addTrack(project, "Text"))}
+              >
+                <Icon name="text" size={14} />
+              </button>
+            </div>
           </div>
           <div
             className="timeline-scroll"
@@ -1100,6 +1129,22 @@ export function EditorScreen({
             </div>
           </div>
         </div>
+        {project.timeline.tracks.length === 0 && (
+          <div className="timeline-empty">
+            <p className="hint">No tracks yet</p>
+            <div className="row">
+              <button className="btn" onClick={() => onChange(addTrack(project, "Video"))}>
+                Video track
+              </button>
+              <button className="btn" onClick={() => onChange(addTrack(project, "Audio"))}>
+                Audio track
+              </button>
+              <button className="btn" onClick={() => onChange(addTrack(project, "Text"))}>
+                Text track
+              </button>
+            </div>
+          </div>
+        )}
         <div className="playhead" />
       </div>
 

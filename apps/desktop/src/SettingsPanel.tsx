@@ -62,29 +62,17 @@ export function SettingsPanel() {
         })}
       </div>
 
-      <div
-        style={{
-          marginTop: 12,
-          padding: 8,
-          borderRadius: 8,
-          border: "1px solid var(--border)",
-          background: "var(--bg)",
-          fontSize: 12,
-        }}
-      >
+      <div className="theme-preview">
         Preview: <span style={{ color: "var(--accent)", fontWeight: 600 }}>accent text</span> ·{" "}
         <span className="hint">muted text</span> ·{" "}
-        <span
-          style={{
-            background: "var(--accent)",
-            color: "var(--accent-text)",
-            padding: "1px 8px",
-            borderRadius: 999,
-          }}
-        >
-          button
-        </span>
+        <span className="theme-preview-btn">button</span>
       </div>
+
+      <h3 className="section-title">About</h3>
+      <p className="hint" style={{ margin: 0 }}>
+        FreeCuts · local-first video editor. Everything runs on this device -
+        no account, no upload. Themes are saved on this device only.
+      </p>
     </section>
   );
 }
