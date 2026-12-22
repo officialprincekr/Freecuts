@@ -134,6 +134,110 @@ export function EditorScreen({
     );
   };
 
+  // ---- back navigation + sheet focus ----
+  // The editor owns one history entry: back closes the open sheet first,
+  // then leaves the editor, matching the system back gesture. Sheets reuse
+  // that entry and re-arm it, so the stack never grows.
+  const anySheet =
+    showExport ||
+    mediaOpen ||
+    textSheet ||
+    maskSheet ||
+    transitionSheet ||
+    audioSheet ||
+    captionsSheet ||
+    stickersSheet ||
+    animateSheet ||
+    speedSheet ||
+    filtersSheet ||
+    aspectSheet ||
+    projectSheet ||
+    clipSheet ||
+    toolPanel !== null;
+  const anySheetRef = useRef(anySheet);
+  anySheetRef.current = anySheet;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const closeSheets = () => {
+    setShowExport(false);
+    setMediaOpen(false);
+    setTextSheet(false);
+    setMaskSheet(false);
+    setTransitionSheet(false);
+    setAudioSheet(false);
+    setCaptionsSheet(false);
+    setStickersSheet(false);
+    setAnimateSheet(false);
+    setSpeedSheet(false);
+    setFiltersSheet(false);
+    setAspectSheet(false);
+    setProjectSheet(false);
+    setClipSheet(false);
+    setToolPanel(null);
+  };
+
+  useEffect(() => {
+    const base = window.history.state;
+    window.history.pushState({ freecuts: "editor" }, "");
+    const onPop = () => {
+      if (anySheetRef.current) {
+        closeSheets();
+        window.history.pushState({ freecuts: "editor" }, ""); // re-arm for the next back
+        return;
+      }
+      onCloseRef.current();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      // Closed in-app: restore the entry this screen replaced so a dead
+      // history entry is not left behind.
+      if (window.history.state?.freecuts === "editor") window.history.replaceState(base, "");
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Move focus into the sheet when it opens, keep Tab inside it, return
+  // focus to the opener on close, and close on Escape.
+  useEffect(() => {
+    if (!anySheet) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const sheet = document.querySelector<HTMLElement>(".sheet");
+    if (sheet) {
+      sheet.tabIndex = -1;
+      sheet.focus();
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeSheets();
+        return;
+      }
+      if (e.key !== "Tab" || !sheet) return;
+      const focusables = [
+        ...sheet.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el) => !el.hasAttribute("disabled") && el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === sheet)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      opener?.focus?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anySheet]);
+
   const fps = fpsOf(project.timeline);
   const total = totalFrames(project);
   const totalRef = useRef(total);

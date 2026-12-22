@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
@@ -40,6 +40,32 @@ export function App() {
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [tab, setTab] = useState<"home" | "catalog" | "ai" | "settings">("home");
   const dirty = project !== null && JSON.stringify(project) !== savedJson;
+
+  // One history entry marks "away from Home", so the system back button
+  // returns to Home before it leaves the app. The editor adds its own
+  // entries on top (see EditorScreen).
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const projectOpenRef = useRef(false);
+  projectOpenRef.current = project !== null;
+  const switchTab = (id: typeof tab) => {
+    if (id === tab) return;
+    if (tab === "home") {
+      history.pushState({ freecuts: "tab" }, "");
+    } else if (id === "home" && history.state?.freecuts === "tab") {
+      history.back(); // popstate below switches the tab
+      return;
+    }
+    setTab(id);
+  };
+  useEffect(() => {
+    const onPop = () => {
+      if (projectOpenRef.current) return; // the editor handles its own layers
+      if (tabRef.current !== "home") setTab("home");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // Dev preview convenience: /?screen=editor opens the mock project.
   useEffect(() => {
@@ -137,20 +163,22 @@ export function App() {
     return (
       <main className="shell shell-phone">
         <section className="welcome">
-          <div className="brand-lg">
-            <span className="brand-dot">●</span> FreeCuts
+          <div className="brand-mark" aria-hidden="true">
+            <Icon name="play" size={26} />
           </div>
-          <h1>Welcome to FreeCuts</h1>
-          <p className="hint">
-            A local-first video editor: your footage never leaves the device.
-            Cut, caption, translate and matte without an account.
-          </p>
-          <p className="hint" style={{ fontSize: 11 }}>
-            By continuing you confirm you are 13 or older and accept the terms of use.
+          <div className="brand-lg">FreeCuts</div>
+          <p className="welcome-tagline">The local-first video editor.</p>
+          <div className="welcome-points">
+            <span className="welcome-point">Offline</span>
+            <span className="welcome-point">Private</span>
+            <span className="welcome-point">No account</span>
+          </div>
+          <p className="hint welcome-copy">
+            Cut, caption, translate and matte your footage - it never leaves the device.
           </p>
           <button
-            className="btn btn-accent"
-            style={{ width: "100%" }}
+            className="btn btn-accent welcome-cta"
+            autoFocus
             onClick={() => {
               try {
                 localStorage.setItem(WELCOME_KEY, "1");
@@ -162,6 +190,9 @@ export function App() {
           >
             Get started
           </button>
+          <p className="hint welcome-terms">
+            By continuing you confirm you are 13 or older and accept the terms of use.
+          </p>
         </section>
       </main>
     );
@@ -201,16 +232,20 @@ export function App() {
       {tab === "home" && (
         <>
       <button type="button" className="hero-card" onClick={() => void newProject()}>
-        <span className="hero-plus">+</span> New project
+        <span className="hero-plus">+</span>
+        <span className="hero-copy">
+          <strong>New project</strong>
+          <span className="hero-sub">Start editing in seconds</span>
+        </span>
       </button>
 
       <nav className="quick-grid" aria-label="Quick tools">
         {(
           [
             { icon: "plus", label: "New", action: () => void newProject() },
-            { icon: "text", label: "Captions", action: () => setTab("ai") },
-            { icon: "filters", label: "Catalog", action: () => setTab("catalog") },
-            { icon: "eye", label: "Themes", action: () => setTab("settings") },
+            { icon: "text", label: "Captions", action: () => switchTab("ai") },
+            { icon: "filters", label: "Catalog", action: () => switchTab("catalog") },
+            { icon: "eye", label: "Themes", action: () => switchTab("settings") },
           ] as const
         ).map((tool) => (
           <button key={tool.label} type="button" className="quick-tile" onClick={tool.action}>
@@ -222,28 +257,17 @@ export function App() {
         ))}
       </nav>
 
-      <div className="row" style={{ marginTop: 12 }}>
-        <input
-          className="input grow"
-          value={path}
-          placeholder="/path/to/project.fctsproj"
-          aria-label="Project file path"
-          onChange={(e) => setPath(e.target.value)}
-        />
-        <button className="btn" onClick={() => void open()} disabled={opening || path.trim() === ""}>
-          {opening ? "Opening…" : "Open"}
-        </button>
-        <button className="btn" onClick={() => void importProject()}>
-          Import…
-        </button>
-      </div>
-
-      {error && <pre className="error" style={{ marginTop: 12 }}>{error}</pre>}
-
-      {tab === "home" && projects.length > 0 && (
-        <section className="panel">
+      <section className="panel">
+        <div className="panel-head">
           <h2 className="panel-title">Projects</h2>
-          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          <button type="button" className="btn btn-ghost" onClick={() => void importProject()}>
+            Import…
+          </button>
+        </div>
+        {projects.length === 0 ? (
+          <p className="hint">No saved projects yet - create one above.</p>
+        ) : (
+          <ul className="project-list">
             {projects.map((row) => (
               <li key={row.path}>
                 <button
@@ -264,16 +288,41 @@ export function App() {
                     })();
                   }}
                 >
-                  <strong>{row.name}</strong>
-                  <span className="hint">
-                    {row.modified ? new Date(row.modified * 1000).toLocaleString() : ""}
+                  <span className="project-thumb" aria-hidden="true">
+                    {row.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="project-meta">
+                    <strong>{row.name}</strong>
+                    <span className="hint">
+                      {row.modified ? new Date(row.modified * 1000).toLocaleString() : ""}
+                    </span>
+                  </span>
+                  <span className="project-chevron" aria-hidden="true">
+                    <Icon name="back" size={14} />
                   </span>
                 </button>
               </li>
             ))}
           </ul>
-        </section>
-      )}
+        )}
+        <details className="path-open">
+          <summary className="hint">Open from a file path</summary>
+          <div className="row" style={{ marginTop: 8 }}>
+            <input
+              className="input grow"
+              value={path}
+              placeholder="/path/to/project.fctsproj"
+              aria-label="Project file path"
+              onChange={(e) => setPath(e.target.value)}
+            />
+            <button className="btn" onClick={() => void open()} disabled={opening || path.trim() === ""}>
+              {opening ? "Opening…" : "Open"}
+            </button>
+          </div>
+        </details>
+      </section>
+
+      {error && <pre className="error" style={{ marginTop: 12 }}>{error}</pre>}
 
         </>
       )}
@@ -308,7 +357,7 @@ export function App() {
             type="button"
             className={`nav-item${tab === item.id ? " nav-item-active" : ""}`}
             aria-current={tab === item.id ? "page" : undefined}
-            onClick={() => setTab(item.id)}
+            onClick={() => switchTab(item.id)}
           >
             <Icon name={item.icon} size={20} />
             {item.label}

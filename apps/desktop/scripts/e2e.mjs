@@ -368,5 +368,48 @@ run(
   { handles: 2, grew: true, shrank: true },
 );
 
+// 14. Back and focus layers: sheets take focus, Escape closes them, the
+// system back button closes the sheet, then the editor, then the tab.
+run(
+  "back and focus layers",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    document.querySelector(".tl-clip")?.click();
+    await wait(80);
+    byText("button", "Basic")?.click();
+    await wait(120);
+    const sheet = document.querySelector(".sheet");
+    const focusInSheet = !!sheet && sheet.contains(document.activeElement);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await wait(120);
+    const escapeClosed = !document.querySelector(".sheet");
+    byText("button", "Basic")?.click();
+    await wait(120);
+    const reopened = !!document.querySelector(".sheet");
+    history.back();
+    await wait(250);
+    const backClosedSheet = !document.querySelector(".sheet") && !!document.querySelector(".editor");
+    history.back();
+    await wait(250);
+    const backLeftEditor = !document.querySelector(".editor");
+    byText("button", "Catalog")?.click();
+    await wait(150);
+    const catalogShown = !!document.querySelector(".panel");
+    history.back();
+    await wait(250);
+    const backToHome = !!byText("button", "New project");
+    return JSON.stringify({ focusInSheet, escapeClosed, reopened, backClosedSheet, backLeftEditor, catalogShown, backToHome });
+  })()`,
+  {
+    focusInSheet: true,
+    escapeClosed: true,
+    reopened: true,
+    backClosedSheet: true,
+    backLeftEditor: true,
+    catalogShown: true,
+    backToHome: true,
+  },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

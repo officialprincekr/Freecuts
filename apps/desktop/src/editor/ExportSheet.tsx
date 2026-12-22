@@ -284,7 +284,7 @@ export function ExportSheet({
           </div>
         )}
 
-        <div className="row" style={{ justifyContent: "flex-end" }}>
+        <div className="row sheet-footer">
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
