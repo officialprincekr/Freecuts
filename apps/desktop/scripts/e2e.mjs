@@ -382,24 +382,28 @@ run(
     await wait(120);
     const sheet = document.querySelector(".sheet");
     const focusInSheet = !!sheet && sheet.contains(document.activeElement);
+    // Poll instead of fixed waits: the headless browser is slow and each
+    // run must give the same answer.
+    const until = async (predicate, ms = 4000) => {
+      const t0 = Date.now();
+      while (!predicate() && Date.now() - t0 < ms) await wait(50);
+      return !!predicate();
+    };
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await wait(120);
-    const escapeClosed = !document.querySelector(".sheet");
+    const escapeClosed = await until(() => !document.querySelector(".sheet"));
     byText("button", "Basic")?.click();
     await wait(120);
     const reopened = !!document.querySelector(".sheet");
     history.back();
-    await wait(250);
-    const backClosedSheet = !document.querySelector(".sheet") && !!document.querySelector(".editor");
+    const backClosedSheet = await until(
+      () => !document.querySelector(".sheet") && !!document.querySelector(".editor"),
+    );
     history.back();
-    await wait(250);
-    const backLeftEditor = !document.querySelector(".editor");
+    const backLeftEditor = await until(() => !document.querySelector(".editor"));
     byText("button", "Catalog")?.click();
-    await wait(150);
-    const catalogShown = !!document.querySelector(".panel");
+    const catalogShown = await until(() => document.querySelectorAll(".panel").length > 0);
     history.back();
-    await wait(250);
-    const backToHome = !!byText("button", "New project");
+    const backToHome = await until(() => !!byText("button", "New project"));
     return JSON.stringify({ focusInSheet, escapeClosed, reopened, backClosedSheet, backLeftEditor, catalogShown, backToHome });
   })()`,
   {

@@ -370,6 +370,51 @@ body {
   border-bottom-color: var(--accent);
 }
 
+/* Text style picker: cards sample the style's real look. */
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.style-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 74px;
+  padding: 10px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease), transform var(--motion-press) var(--ease);
+}
+
+.style-card:hover {
+  border-color: var(--text);
+}
+
+.style-card:active {
+  transform: scale(0.97);
+}
+
+.style-card-sample {
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.style-card-name {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
 .chip-dot {
   width: 12px;
   height: 12px;

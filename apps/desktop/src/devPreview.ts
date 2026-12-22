@@ -229,7 +229,16 @@ export function installDevPreviewMock(): void {
     },
     apply_text_style: (args) => {
       const text = JSON.parse(String(args?.richTextJson ?? "{}"));
-      return JSON.stringify({ ...text, font_size_px: 56, color: "#FFE066" });
+      const style = String(args?.style ?? "Clean");
+      const looks: Record<string, Record<string, unknown>> = {
+        Clean: { font_size_px: 48, color: "#E4E4E7", effects: {} },
+        "Bold Outline": {
+          font_size_px: 56,
+          color: "#FFFFFF",
+          effects: { stroke_px: 6, stroke_color: "#000000" },
+        },
+      };
+      return JSON.stringify({ ...text, ...(looks[style] ?? looks.Clean) });
     },
     sample_text_animation: (args) => {
       const frame = Number(args?.frame ?? 0);

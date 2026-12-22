@@ -100,6 +100,7 @@ export function EditorScreen({
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [textSheet, setTextSheet] = useState(false);
   const [textSheetTab, setTextSheetTab] = useState<"style" | "animate" | "look">("style");
+  const [stylePreviews, setStylePreviews] = useState<Record<string, Record<string, unknown>>>({});
   const [maskSheet, setMaskSheet] = useState(false);
   const [transitionSheet, setTransitionSheet] = useState(false);
   const [audioSheet, setAudioSheet] = useState(false);
@@ -355,6 +356,22 @@ export function EditorScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anySheet]);
+
+  // Resolve each text style once so the picker can show its real look.
+  useEffect(() => {
+    if (!textSheet || Object.keys(stylePreviews).length > 0) return;
+    for (const style of catalog["text_styles"] ?? []) {
+      invoke<string>("apply_text_style", {
+        richTextJson: JSON.stringify({ content: "Aa" }),
+        style,
+      })
+        .then((json) => {
+          const parsed = JSON.parse(json) as Record<string, unknown>;
+          setStylePreviews((prev) => ({ ...prev, [style]: parsed }));
+        })
+        .catch(() => {});
+    }
+  }, [textSheet, catalog, stylePreviews]);
 
   const fps = fpsOf(project.timeline);
   const total = totalFrames(project);
@@ -2274,26 +2291,54 @@ export function EditorScreen({
             </div>
 
             {textSheetTab === "style" && (
-              <div className="row" style={{ gap: 6 }}>
-                {(catalog["text_styles"] ?? []).map((style) => (
-                  <button
-                    key={style}
-                    className="chip"
-                    onClick={() =>
-                      void invoke<string>("apply_text_style", {
-                        richTextJson: JSON.stringify(
-                          selected.rich_text ?? { content: textContent },
-                        ),
-                        style,
-                      }).then((json) => {
-                        const parsed = JSON.parse(json) as unknown;
-                        onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
-                      })
-                    }
-                  >
-                    {style}
-                  </button>
-                ))}
+              <div className="style-grid">
+                {(catalog["text_styles"] ?? []).map((style) => {
+                  const preview = stylePreviews[style] ?? {};
+                  const size = Number(preview.font_size_px ?? 32);
+                  const color = String(preview.color ?? "var(--text)");
+                  const effects = (preview.effects ?? {}) as Record<string, unknown>;
+                  const px = (key: string) => Number(effects[key] ?? 0);
+                  const shadows = [
+                    px("stroke_px") > 0
+                      ? `0 0 ${px("stroke_px")}px ${String(effects.stroke_color ?? "#000")}`
+                      : "",
+                    px("shadow_px") > 0
+                      ? `${Math.round(px("shadow_px") / 2)}px ${Math.round(px("shadow_px") / 2)}px ${px("shadow_px")}px ${String(effects.shadow_color ?? "#000")}`
+                      : "",
+                    px("glow_radius") > 0
+                      ? `0 0 ${px("glow_radius")}px ${String(effects.glow_color ?? color)}`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ");
+                  return (
+                    <button
+                      key={style}
+                      className="style-card"
+                      onClick={() =>
+                        void invoke<string>("apply_text_style", {
+                          richTextJson: JSON.stringify(selected.rich_text ?? { content: textContent }),
+                          style,
+                        }).then((json) => {
+                          const parsed = JSON.parse(json) as unknown;
+                          onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
+                        })
+                      }
+                    >
+                      <span
+                        className="style-card-sample"
+                        style={{
+                          fontSize: Math.min(28, Math.max(14, size / 2)),
+                          color,
+                          textShadow: shadows || undefined,
+                        }}
+                      >
+                        Aa
+                      </span>
+                      <span className="style-card-name">{style}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
