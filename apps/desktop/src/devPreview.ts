@@ -65,7 +65,10 @@ const mockProject: MockProject = {
 export function installDevPreviewMock(): void {
   if (!import.meta.env.DEV || "__TAURI_INTERNALS__" in window) return;
   const handlers: Record<string, (args?: Record<string, unknown>) => unknown> = {
-    open_project: () => JSON.stringify(mockProject),
+    open_project: () =>
+      new URLSearchParams(window.location.search).get("empty") === "1"
+        ? JSON.stringify({ ...mockProject, name: "Empty project", timeline: { ...mockProject.timeline, tracks: [] } })
+        : JSON.stringify(mockProject),
     save_project: () => null,
     ai_catalog: () =>
       JSON.stringify({
@@ -75,7 +78,25 @@ export function installDevPreviewMock(): void {
         voice_effects: ["Robot", "Echo"],
         transitions: ["Dissolve", "Wipe", "Zoom", "Glitch", "Flash", "Burn"],
       }),
-    caption_import: () => JSON.stringify([]),
+    caption_import: (args) => {
+      // Minimal SRT/VTT parse so the browser preview behaves like the app.
+      const text = String(args?.text ?? "").replace(/\r/g, "");
+      const cues = [];
+      for (const block of text.split(/\n\n+/)) {
+        const lines = block.split("\n").filter((l) => l.trim() !== "");
+        const timing = lines.find((l) => l.includes("-->"));
+        if (!timing) continue;
+        const [a, b] = timing.split("-->").map((s) => s.trim());
+        const frames = (ts: string) => {
+          const [h, m, rest] = ts.split(":");
+          const [s, ms] = rest.replace(",", ".").split(".");
+          return Math.round((Number(h) * 3600 + Number(m) * 60 + Number(s) + Number(ms ?? 0) / 1000) * 30);
+        };
+        const body = lines.filter((l) => l !== timing && !/^\d+$/.test(l.trim())).join(" ");
+        cues.push({ start: frames(a), end: frames(b), text: body, secondary_text: null, words: [] });
+      }
+      return JSON.stringify(cues);
+    },
     caption_export: () => "WEBVTT\n\n",
     load_preset_packs: () => JSON.stringify([]),
     list_media: () =>

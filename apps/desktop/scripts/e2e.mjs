@@ -65,9 +65,13 @@ function run(name, url, script, assertions) {
 const helpers = `
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const byText = (sel, text) => [...document.querySelectorAll(sel)].find((el) => el.textContent.trim().includes(text));
+  // Walk the prototype chain: some webviews lack the accessor on the
+  // element's own prototype.
   const setValue = (el, value) => {
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
-      : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    let proto = Object.getPrototypeOf(el);
+    while (proto && !Object.getOwnPropertyDescriptor(proto, "value")?.set) {
+      proto = Object.getPrototypeOf(proto);
+    }
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -213,6 +217,84 @@ run(
     return JSON.stringify({ appeared: !!span, animated: first !== second && first.length > 0 });
   })()`,
   { appeared: true, animated: true },
+);
+
+// 8. Empty project: the editor renders its empty state and stays usable.
+run(
+  "empty project",
+  `${BASE}/?screen=editor&empty=1`,
+  `(async () => { ${helpers}
+    await wait(100);
+    const clips = document.querySelectorAll(".tl-clip").length;
+    const toolbar = !!byText("button", "Text") && !!byText("button", "Save");
+    const play = document.querySelector('button[aria-label="Play"]');
+    play?.click();
+    await wait(150);
+    const playing = document.querySelector('button[aria-label="Pause"]') !== null;
+    play && document.querySelector('button[aria-label="Pause"]')?.click();
+    byText("button", "Export")?.click();
+    await wait(100);
+    const sheet = !!document.querySelector(".sheet");
+    return JSON.stringify({ clips, toolbar, playing, sheet });
+  })()`,
+  { clips: 0, toolbar: true, playing: true, sheet: true },
+);
+
+// 9. Rapid clicks never break the editor.
+run(
+  "rapid clicks",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    const first = document.querySelector(".tl-clip");
+    first?.click();
+    await wait(50);
+    const split = byText("button", "Split");
+    for (let i = 0; i < 12; i++) split?.click(); // hammer
+    await wait(200);
+    const undo = document.querySelector('button[aria-label="Undo"]');
+    for (let i = 0; i < 25; i++) undo?.click(); // more undos than edits
+    await wait(200);
+    const clips = document.querySelectorAll(".tl-clip").length;
+    const appAlive = !!byText("button", "New project") || !!document.querySelector(".editor");
+    const boundary = document.body.textContent.includes("Something went wrong");
+    return JSON.stringify({ clips, appAlive, boundary });
+  })()`,
+  { clips: 4, appAlive: true, boundary: false },
+);
+
+// 10. Large caption import: 300 cues parse and scan for fillers.
+const bigSrt = (() => {
+  const ts = (ms) => {
+    const p = (n, w = 2) => String(n).padStart(w, "0");
+    return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
+  };
+  let out = "";
+  for (let i = 0; i < 300; i++) {
+    out += `${i + 1}\n${ts(i * 1000)} --> ${ts((i + 1) * 1000)}\n${i % 10 === 0 ? "um okay" : `line ${i}`}\n\n`;
+  }
+  return out;
+})();
+
+run(
+  "large caption import",
+  `${BASE}/?only=ai`,
+  `(async () => { ${helpers}
+    let area;
+    for (let i = 0; i < 50; i++) { area = document.querySelector("textarea"); if (area) break; await wait(100); }
+    setValue(area, ${JSON.stringify(bigSrt)});
+    await wait(50);
+    byText("button", "Import")?.click();
+    await wait(400);
+    const cues = document.querySelector(".pre")?.textContent ?? "";
+    const cueCount = cues ? JSON.parse(cues).length : 0;
+    byText("button", "Fillers")?.click();
+    await wait(400);
+    const fillerText = [...document.querySelectorAll("p")].map((p) => p.textContent).find((t) => t?.includes("filler")) ?? "";
+    const fillerCount = Number(fillerText.match(/^(\\d+)/)?.[1] ?? 0);
+    return JSON.stringify({ cueCount, fillerCount });
+  })()`,
+  // SRT has no word timing, so the filler scan correctly finds none.
+  { cueCount: 300, fillerCount: 0 },
 );
 
 console.log(`\n${passes} checks passed, ${failures} failed`);
