@@ -536,5 +536,36 @@ run(
   { left: "120px" }, // frame 60: snapped to the neighbouring clips' edge
 );
 
+// 20. Sheets dismiss with a downward swipe from their header.
+run(
+  "sheet swipe dismiss",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(200);
+    const ev = (type, x, y) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: x, clientY: y, isPrimary: true });
+    const openClip = async () => {
+      document.querySelector(".tl-clip")?.click();
+      await wait(80);
+      byText("button", "Basic")?.click();
+      await wait(120);
+    };
+    const swipe = async (dy) => {
+      const sheet = document.querySelector(".sheet");
+      const r = sheet.getBoundingClientRect();
+      const x = r.left + 150;
+      sheet.dispatchEvent(ev("pointerdown", x, r.top + 20));
+      document.dispatchEvent(ev("pointermove", x, r.top + 20 + dy));
+      document.dispatchEvent(ev("pointerup", x, r.top + 20 + dy));
+      await wait(350);
+      return !document.querySelector(".sheet");
+    };
+    await openClip();
+    const smallDragStaysOpen = !(await swipe(30));
+    const bigDragCloses = await swipe(140);
+    return JSON.stringify({ smallDragStaysOpen, bigDragCloses });
+  })()`,
+  { smallDragStaysOpen: true, bigDragCloses: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

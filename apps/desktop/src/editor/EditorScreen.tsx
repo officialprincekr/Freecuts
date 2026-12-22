@@ -275,6 +275,58 @@ export function EditorScreen({
     scrollRef.current?.focus();
   }, []);
 
+  // Swipe the sheet down (from its header) to dismiss it, like a native
+  // bottom sheet. Applies to every sheet through delegation.
+  useEffect(() => {
+    if (!anySheet) return;
+    let sheet: HTMLElement | null = null;
+    let startY = 0;
+    let dy = 0;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.closest?.("button, input, textarea, select, a")) return;
+      const candidate = target.closest?.<HTMLElement>(".sheet");
+      if (!candidate) return;
+      const rect = candidate.getBoundingClientRect();
+      if (e.clientY - rect.top > 56) return; // header area only
+      sheet = candidate;
+      startY = e.clientY;
+      dy = 0;
+      sheet.style.transition = "none";
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!sheet) return;
+      dy = Math.max(0, e.clientY - startY);
+      sheet.style.transform = `translateY(${dy}px)`;
+      sheet.style.opacity = String(Math.max(0.5, 1 - dy / 400));
+    };
+    const onUp = () => {
+      if (!sheet) return;
+      const el = sheet;
+      sheet = null;
+      el.style.transition = "transform 0.18s ease, opacity 0.18s ease";
+      if (dy > 90) {
+        el.style.transform = "translateY(110%)";
+        el.style.opacity = "0";
+        window.setTimeout(closeSheets, 170);
+      } else {
+        el.style.transform = "";
+        el.style.opacity = "";
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anySheet]);
+
   const fps = fpsOf(project.timeline);
   const total = totalFrames(project);
   const totalRef = useRef(total);
