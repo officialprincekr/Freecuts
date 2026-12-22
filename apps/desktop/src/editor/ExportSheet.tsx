@@ -232,6 +232,11 @@ export function ExportSheet({
         </p>
 
         {msg && <p className="hint" style={{ color: "var(--ok-text)" }}>{msg}</p>}
+
+        <p className="hint" style={{ margin: "4px 0" }}>
+          Full video render runs on a desktop: <code>freecuts render "{project.name}.fctsproj" "{project.name}.mp4"</code>
+          {" "}after saving the project.
+        </p>
         {savedPath && (
           <div className="row" style={{ justifyContent: "center", marginBottom: 8 }}>
             <button
