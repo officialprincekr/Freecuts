@@ -228,6 +228,10 @@ export function ExportSheet({
             ))}
           </div>
         </div>
+        <p className="hint" style={{ margin: "0 0 10px" }}>
+          {project.name} · {durationSecs.toFixed(1)}s · {project.timeline.tracks.length} tracks ·{" "}
+          {sourceFps.toFixed(2)} fps source
+        </p>
 
         {slider(
           "Resolution",
