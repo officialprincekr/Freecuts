@@ -1504,8 +1504,37 @@ body {
   gap: 4px;
 }
 
-.project-item .project-row {
+.project-swipe {
+  position: relative;
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.project-swipe-delete {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 88px;
+  border: 0;
+  background: #b91c1c;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.project-swipe .project-row {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  transition: transform var(--motion-fast) var(--ease);
+  touch-action: pan-y;
 }
 
 .project-kebab {

@@ -201,6 +201,49 @@ export function App() {
     }
   };
 
+  // Swipe-a-row-left to reveal its delete action (hold to confirm).
+  const SWIPE_W = 88;
+  const [swipeOpen, setSwipeOpen] = useState<string | null>(null);
+  const swipeDrag = useRef<{ path: string; startX: number; dx: number } | null>(null);
+  const lastSwipeDx = useRef(0);
+
+  const swipeStart = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    swipeDrag.current = { path, startX: e.clientX, dx: 0 };
+    lastSwipeDx.current = 0;
+  };
+  const swipeMove = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = swipeDrag.current;
+    if (!d || d.path !== path) return;
+    d.dx = e.clientX - d.startX;
+    lastSwipeDx.current = d.dx;
+    const base = swipeOpen === path ? -SWIPE_W : 0;
+    const x = Math.min(0, Math.max(-SWIPE_W, base + d.dx));
+    e.currentTarget.style.transition = "none";
+    e.currentTarget.style.transform = `translateX(${x}px)`;
+  };
+  const swipeEnd = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = swipeDrag.current;
+    swipeDrag.current = null;
+    if (!d || d.path !== path) return;
+    const base = swipeOpen === path ? -SWIPE_W : 0;
+    const open = base + d.dx < -SWIPE_W / 2;
+    e.currentTarget.style.transition = "";
+    e.currentTarget.style.transform = open ? `translateX(-${SWIPE_W}px)` : "";
+    setSwipeOpen(open ? path : null);
+  };
+
+  // Tapping elsewhere closes an open swipe row.
+  useEffect(() => {
+    if (swipeOpen === null) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.(".project-swipe")) return;
+      setSwipeOpen(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [swipeOpen]);
+
   // Releasing anywhere cancels the hold, even if the pointer left the button.
   useEffect(() => {
     if (holding === null) return;
@@ -680,10 +723,50 @@ export function App() {
                   </button>
                 ) : (
                   <div className="project-item">
-                    <button
+                    <div className="project-swipe">
+                      <button
+                        type="button"
+                        className={`project-swipe-delete project-menu-hold${holding === `swipe-${row.path}` ? " holding" : ""}`}
+                        aria-label={`Delete ${row.name}`}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          startHold(
+                            `swipe-${row.path}`,
+                            () => void removeProject(row.path),
+                            e.currentTarget,
+                            e.pointerId,
+                          );
+                        }}
+                        onPointerUp={cancelHold}
+                        onPointerCancel={cancelHold}
+                        onKeyDown={(e) => {
+                          if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
+                            startHold(`swipe-${row.path}`, () => void removeProject(row.path));
+                          }
+                        }}
+                        onKeyUp={cancelHold}
+                        onBlur={cancelHold}
+                      >
+                        <span>
+                          {holding === `swipe-${row.path}` ? "Hold…" : "Hold to delete"}
+                        </span>
+                      </button>
+                      <button
                       type="button"
                       className="project-row"
+                      onPointerDown={swipeStart(row.path)}
+                      onPointerMove={swipeMove(row.path)}
+                      onPointerUp={swipeEnd(row.path)}
+                      onPointerCancel={swipeEnd(row.path)}
+                      style={
+                        swipeOpen === row.path ? { transform: "translateX(-88px)" } : undefined
+                      }
                       onClick={() => {
+                        if (Math.abs(lastSwipeDx.current) > 8) return; // a swipe, not a tap
+                        if (swipeOpen === row.path) {
+                          setSwipeOpen(null);
+                          return;
+                        }
                         setPath(row.path);
                         void (async () => {
                           try {
@@ -715,7 +798,8 @@ export function App() {
                           {row.modified ? new Date(row.modified * 1000).toLocaleString() : ""}
                         </span>
                       </span>
-                    </button>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       className="project-kebab"
@@ -741,31 +825,6 @@ export function App() {
                         </button>
                         <button role="menuitem" onClick={() => void duplicateProject(row.path)}>
                           Duplicate
-                        </button>
-                        <button
-                          role="menuitem"
-                          className={`project-menu-danger project-menu-hold${holding === row.path ? " holding" : ""}`}
-                          onPointerDown={(e) => {
-                            e.preventDefault();
-                            startHold(
-                              row.path,
-                              () => void removeProject(row.path),
-                              e.currentTarget,
-                              e.pointerId,
-                            );
-                          }}
-                          onPointerUp={cancelHold}
-                          onPointerLeave={cancelHold}
-                          onPointerCancel={cancelHold}
-                          onKeyDown={(e) => {
-                            if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
-                              startHold(row.path, () => void removeProject(row.path));
-                            }
-                          }}
-                          onKeyUp={cancelHold}
-                          onBlur={cancelHold}
-                        >
-                          <span>{holding === row.path ? "Keep holding…" : "Hold to delete"}</span>
                         </button>
                       </div>
                     )}

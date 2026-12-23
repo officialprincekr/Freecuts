@@ -787,21 +787,27 @@ run(
     byText("button", "Duplicate")?.click();
     await wait(500);
     const afterDuplicate = rows();
-    // Delete is hold-to-confirm: a short press cancels, a full hold deletes.
-    document.querySelector('.project-kebab')?.click();
-    await wait(150);
-    const holdBtn = () => byText("button", "Hold to delete") ?? byText("button", "Keep holding");
-    holdBtn()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    // Delete lives behind a left swipe, then hold-to-confirm.
+    const row = document.querySelector(".project-swipe .project-row");
+    const rect = row.getBoundingClientRect();
+    const x0 = rect.left + rect.width / 2;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: x0 }));
+    row.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x0 - 100 }));
+    row.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: x0 - 100 }));
+    await wait(250);
+    const swiped = (document.querySelector(".project-swipe .project-row")?.style.transform ?? "").includes("-88");
+    const del = () => document.querySelector(".project-swipe-delete");
+    del()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await wait(300);
-    holdBtn()?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    del()?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
     await wait(900);
     const afterShortHold = rows();
-    holdBtn()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    del()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await wait(1200);
     const afterDelete = rows();
-    return JSON.stringify({ created, renamed, afterDuplicate, afterShortHold, afterDelete });
+    return JSON.stringify({ created, renamed, afterDuplicate, swiped, afterShortHold, afterDelete });
   })()`,
-  { created: 1, renamed: true, afterDuplicate: 2, afterShortHold: 2, afterDelete: 1 },
+  { created: 1, renamed: true, afterDuplicate: 2, swiped: true, afterShortHold: 2, afterDelete: 1 },
 );
 
 // 27. Repeat toggle: playback loops by default, stops at the end when off.
