@@ -2409,17 +2409,37 @@ export function EditorScreen({
                 />
               </label>
 
-              <label className="hint" style={{ display: "block", marginTop: 10 }}>
-                Pan {number("pan", 0).toFixed(2)}
-                <input
-                  type="range"
-                  min={-100}
-                  max={100}
-                  defaultValue={number("pan", 0) * 100}
-                  style={{ width: "100%" }}
-                  onChange={(e) => update({ pan: Number(e.target.value) / 100 })}
-                />
-              </label>
+              <h3 className="section-title">EQ</h3>
+              {(
+                [
+                  [200, "Low"],
+                  [1000, "Mid"],
+                  [6000, "High"],
+                ] as const
+              ).map(([freq, label]) => {
+                const bands = (strip.eq ?? []) as { freq_hz: number; gain_db: number; q: number }[];
+                const gain = bands.find((b) => Math.abs(b.freq_hz - freq) < 10)?.gain_db ?? 0;
+                return (
+                  <label key={label} className="hint" style={{ display: "block" }}>
+                    {label} {gain.toFixed(0)} dB
+                    <input
+                      type="range"
+                      min={-20}
+                      max={20}
+                      defaultValue={gain}
+                      aria-label={`${label} EQ`}
+                      style={{ width: "100%" }}
+                      onChange={(e) => {
+                        const g = Number(e.target.value);
+                        const rest = bands.filter((b) => Math.abs(b.freq_hz - freq) >= 10);
+                        update({
+                          eq: g === 0 ? rest : [...rest, { freq_hz: freq, gain_db: g, q: 1.0 }],
+                        });
+                      }}
+                    />
+                  </label>
+                );
+              })}
 
               {(
                 [

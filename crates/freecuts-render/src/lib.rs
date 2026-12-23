@@ -606,6 +606,8 @@ struct AudioLayer {
     /// Timeline span of the owning clip (fade positions are relative to it).
     clip_start: i64,
     clip_end: i64,
+    /// Parametric EQ bands.
+    eq: Vec<freecuts_core::audio::EqBand>,
 }
 
 /// One contiguous span of the audio timeline.
@@ -644,6 +646,7 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
         gain_db: f32,
         fade_in: i64,
         fade_out: i64,
+        eq: Vec<freecuts_core::audio::EqBand>,
     }
     let mut spans: Vec<ASpan> = Vec::new();
     let mut any = false;
@@ -687,6 +690,7 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
                 gain_db: clip.audio_strip.gain_db,
                 fade_in: clip.audio_strip.fades.fade_in.as_i64(),
                 fade_out: clip.audio_strip.fades.fade_out.as_i64(),
+                eq: clip.audio_strip.eq.clone(),
             });
         }
     }
@@ -724,6 +728,7 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
                     fade_out: s.fade_out,
                     clip_start: s.clip_start,
                     clip_end: s.end.as_i64(),
+                    eq: s.eq.clone(),
                 }
             })
             .collect();
@@ -857,6 +862,16 @@ fn audio_graph(
                         ",afade=t=out:st={:.4}:d={:.4}",
                         lo / fps_f,
                         (hi - lo) / fps_f
+                    ));
+                }
+            }
+            for band in &layer.eq {
+                if band.gain_db.abs() > 0.05 {
+                    strip.push_str(&format!(
+                        ",equalizer=f={:.1}:t=q:w={:.3}:g={:.1}",
+                        band.freq_hz.clamp(20.0, 20000.0),
+                        band.q.max(0.05),
+                        band.gain_db.clamp(-40.0, 40.0)
                     ));
                 }
             }
@@ -2786,6 +2801,17 @@ mod tests {
             (v0 - v12 - 12.0).abs() < 2.0,
             "gain should drop the mix ~12 dB, got {v0} dB -> {v12} dB"
         );
+
+        // EQ: a deep cut at the tone frequency drops the level.
+        let mut tl = audio_timeline(440, 60, 1000);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].audio_strip.eq =
+            vec![freecuts_core::audio::EqBand { freq_hz: 440.0, gain_db: -30.0, q: 1.0 }];
+        let oute = tmp_out("freecuts-render-eq");
+        render_timeline(&tl, &oute, &RenderSettings::default()).unwrap();
+        let ve = mean_volume(&oute, None);
+        assert!(v0 - ve > 12.0, "EQ cut should drop the tone, got {v0} dB -> {ve} dB");
+        let _ = std::fs::remove_file(&oute);
 
         // Fade in over the first second: the start is quieter than the middle.
         let mut tl = audio_timeline(440, 90, 1000);

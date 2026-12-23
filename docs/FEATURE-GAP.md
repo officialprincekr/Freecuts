@@ -38,7 +38,7 @@ Status: ✅ works end-to-end · 🟡 partial · ❌ missing
 |---|---|---|---|
 | Add music to timeline | ✅ | ✅ | ✅ |
 | Clip volume (dB) + fades | ✅ | ✅ | ✅ (volumedetect-tested) |
-| Pan / EQ / compressor | ✅ | ✅ | ❌ |
+| Pan / EQ / compressor | ✅ | ✅ | 🟡 (EQ renders; pan needs stereo; no compressor) |
 | Detach audio from video | ✅ | ✅ | ✅ |
 | Voiceover recording | ✅ | ✅ | ❌ (needs mic permission flow) |
 
