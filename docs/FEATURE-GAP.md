@@ -26,7 +26,7 @@ Status: ✅ works end-to-end · 🟡 partial · ❌ missing
 | Masks: rect / ellipse / luma / freeform / color | ✅ | ✅ | ✅ (pixel-tested) |
 | Chroma key (green screen) | ✅ | ✅ | ✅ (pixel-tested) |
 | Color looks (50 presets) | ✅ | ✅ | ✅ |
-| One-tap video effects (shake, glitch, …) | ✅ | ✅ | ❌ (filters only) |
+| One-tap video effects (shake, glitch, …) | ✅ | ✅ | ✅ (Shake/Glitch/Vignette/Blur) |
 | Flip H/V, crop | ✅ | ✅ | ✅ (pixel-tested) |
 | Rotation / scale / position | ✅ | ✅ | ✅ |
 | Collage / templates | ✅ | ✅ | 🟡 (2/3/4 tiles; no templates) |
@@ -39,7 +39,7 @@ Status: ✅ works end-to-end · 🟡 partial · ❌ missing
 | Add music to timeline | ✅ | ✅ | ✅ |
 | Clip volume (dB) + fades | ✅ | ✅ | ✅ (volumedetect-tested) |
 | Pan / EQ / compressor | ✅ | ✅ | ❌ |
-| Detach audio from video | ✅ | ✅ | ❌ |
+| Detach audio from video | ✅ | ✅ | ✅ |
 | Voiceover recording | ✅ | ✅ | ❌ (needs mic permission flow) |
 
 ## Text

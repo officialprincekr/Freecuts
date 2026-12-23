@@ -970,5 +970,29 @@ run(
   { listed: true, added: true },
 );
 
+// 31. Detach audio moves a video clip's sound onto an audio track.
+run(
+  "detach audio",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(400);
+    const clip = document.querySelector(".tl-clip");
+    const before = document.querySelectorAll(".tl-clip").length;
+    const rect = clip.getBoundingClientRect();
+    const x = rect.left + 20, y = rect.top + 10;
+    clip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: x, clientY: y }));
+    await wait(700);
+    clip.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: x, clientY: y }));
+    await wait(300);
+    const menuOpen = !!document.querySelector(".menu-item");
+    byText("button", "Detach audio")?.click();
+    await wait(400);
+    const after = document.querySelectorAll(".tl-clip").length;
+    const named = document.body.textContent.includes("(audio)");
+    return JSON.stringify({ menuOpen, grew: after > before, named });
+  })()`,
+  { menuOpen: true, grew: true, named: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

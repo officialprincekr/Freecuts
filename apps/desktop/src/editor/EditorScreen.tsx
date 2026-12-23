@@ -19,6 +19,7 @@ import {
   deleteClip,
   deleteTrack,
   duplicateClip,
+  detachAudio,
   fpsOf,
   rippleDeleteClip,
   setOpacity,
@@ -1974,6 +1975,15 @@ export function EditorScreen({
                   }}
                 >
                   <Icon name="duplicate" /> Duplicate
+                </button>
+                <button
+                  className="menu-item"
+                  onClick={() => {
+                    apply((p) => detachAudio(p, track.id, clip.id));
+                    close();
+                  }}
+                >
+                  <Icon name="audio" /> Detach audio
                 </button>
                 <button
                   className="menu-item"

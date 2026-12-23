@@ -657,6 +657,9 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
             continue;
         }
         for clip in &track.clips {
+            if clip.audio_muted {
+                continue;
+            }
             let src = match clip.generator {
                 Some(Generator::Sine { freq_hz }) => AudioSrc::Sine(freq_hz),
                 _ => match &clip.media_path {

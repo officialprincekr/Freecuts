@@ -119,6 +119,31 @@ export function duplicateClip(project: Project, trackId: number, clipId: number)
   return next;
 }
 
+/** Moves a clip's sound onto an audio track and mutes the original clip. */
+export function detachAudio(project: Project, trackId: number, clipId: number): Project | null {
+  const found = findClip(project, trackId, clipId);
+  if (!found) return null;
+  const [track, clip] = found;
+  if (track.kind === "Audio" || !clip.media_path) return null;
+  let next = project.timeline.tracks.some((t) => t.kind === "Audio")
+    ? clone(project)
+    : addTrack(project, "Audio");
+  const audioTrack = next.timeline.tracks.find((t) => t.kind === "Audio");
+  const target = findClip(next, trackId, clipId);
+  if (!audioTrack || !target) return null;
+  const [, source] = target;
+  audioTrack.clips.push({
+    ...(JSON.parse(JSON.stringify(source)) as Clip),
+    id: nextClipId(next),
+    name: `${source.name} (audio)`,
+    composite: undefined,
+    rich_text: null,
+  });
+  audioTrack.clips.sort((a, b) => a.start - b.start);
+  source.audio_muted = true;
+  return next;
+}
+
 /** Moves a clip onto another track, keeping its timing. */
 export function moveClipToTrack(
   project: Project,

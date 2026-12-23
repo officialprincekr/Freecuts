@@ -128,6 +128,10 @@ pub struct Clip {
     /// Optional transition from the previous clip into this one (#93).
     #[serde(default)]
     pub transition_in: Option<crate::template::Transition>,
+    /// Silences this clip's own audio in playback/export (e.g. after the
+    /// sound was detached onto an audio track).
+    #[serde(default)]
+    pub audio_muted: bool,
 }
 
 impl Clip {
@@ -163,6 +167,7 @@ impl Clip {
             motion_track: None,
             adjustment_layer: None,
             transition_in: None,
+            audio_muted: false,
         }
     }
 
