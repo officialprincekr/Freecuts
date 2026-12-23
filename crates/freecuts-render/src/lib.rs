@@ -346,6 +346,8 @@ struct Span {
     opacity: f32,
     masks: Vec<Mask>,
     transform: ClipTransform,
+    /// Incoming transition (kind, frames) at the clip head.
+    transition_in: Option<(freecuts_core::template::TransitionKind, i64)>,
 }
 
 struct Segment {
@@ -366,6 +368,8 @@ struct Segment {
     opacity: f32,
     masks: Vec<Mask>,
     transform: ClipTransform,
+    /// Incoming transition at this segment's head, if it starts a clip.
+    transition_in: Option<(freecuts_core::template::TransitionKind, i64)>,
 }
 
 /// What an imported file is, decided by extension for input wiring.
@@ -464,6 +468,10 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                     opacity: clip.composite.opacity,
                     masks: clip.composite.masks.clone(),
                     transform: clip.composite.transform,
+                    transition_in: clip
+                        .transition_in
+                        .as_ref()
+                        .map(|t| (t.kind, t.duration.as_i64())),
                 },
             ));
         }
@@ -501,6 +509,8 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 opacity: s.opacity,
                 masks: s.masks.clone(),
                 transform: s.transform,
+                // Only the elementary interval at the clip head carries it.
+                transition_in: if a.as_i64() == s.start.as_i64() { s.transition_in } else { None },
             },
             None => Segment {
                 start: a,
@@ -517,6 +527,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 opacity: 1.0,
                 masks: Vec::new(),
                 transform: ClipTransform::default(),
+                transition_in: None,
             },
         };
         // Merge neighbours only within one clip, or gap-to-gap: merging two
@@ -562,11 +573,20 @@ enum AudioSrc {
 struct AudioLayer {
     src: AudioSrc,
     speed_milli: u32,
+    gain_db: f32,
+    /// Clip fade lengths in timeline frames (0 = no fade).
+    fade_in: i64,
+    fade_out: i64,
+    /// Timeline span of the owning clip (fade positions are relative to it).
+    clip_start: i64,
+    clip_end: i64,
 }
 
 /// One contiguous span of the audio timeline.
 #[derive(Clone, Debug, PartialEq)]
 struct AudioSeg {
+    /// Timeline frame where this span starts.
+    start: i64,
     frames: i64,
     /// Layers active in this span. Empty means silence. Overlapping clips
     /// stack here instead of being dropped.
@@ -595,6 +615,9 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
         speed_milli: u32,
         clip_start: i64,
         source_in: i64,
+        gain_db: f32,
+        fade_in: i64,
+        fade_out: i64,
     }
     let mut spans: Vec<ASpan> = Vec::new();
     let mut any = false;
@@ -632,6 +655,9 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
                 speed_milli: clip.speed_milli,
                 clip_start: clip.start.as_i64(),
                 source_in: clip.source_in.as_i64(),
+                gain_db: clip.audio_strip.gain_db,
+                fade_in: clip.audio_strip.fades.fade_in.as_i64(),
+                fade_out: clip.audio_strip.fades.fade_out.as_i64(),
             });
         }
     }
@@ -661,11 +687,19 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
                     }
                     other => other.clone(),
                 };
-                AudioLayer { src, speed_milli: s.speed_milli }
+                AudioLayer {
+                    src,
+                    speed_milli: s.speed_milli,
+                    gain_db: s.gain_db,
+                    fade_in: s.fade_in,
+                    fade_out: s.fade_out,
+                    clip_start: s.clip_start,
+                    clip_end: s.end.as_i64(),
+                }
             })
             .collect();
         layers.sort_by_key(|l| l.speed_milli);
-        let seg = AudioSeg { frames: (b - a).as_i64(), layers };
+        let seg = AudioSeg { start: a.as_i64(), frames: (b - a).as_i64(), layers };
         if let Some(last) = out.last_mut()
             && last.layers == seg.layers
         {
@@ -705,10 +739,10 @@ fn slice_audio(segs: &[AudioSeg], start: Frame, end: Frame, fps_v: f64) -> Vec<A
                     },
                     other => other.clone(),
                 };
-                AudioLayer { src, speed_milli: l.speed_milli }
+                AudioLayer { src, ..l.clone() }
             })
             .collect();
-        out.push(AudioSeg { frames: b - a, layers });
+        out.push(AudioSeg { start: a, frames: b - a, layers });
     }
     out
 }
@@ -767,9 +801,39 @@ fn audio_graph(
                 }
                 AudioSrc::Silent => "anullsrc=r=48000:cl=mono".to_string(),
             };
+            // Channel strip: static gain plus clip fades as afade windows
+            // positioned on the segment's local timeline.
+            let mut strip = String::new();
+            if layer.gain_db.abs() > 1e-3 {
+                strip.push_str(&format!(",volume={}dB", layer.gain_db));
+            }
+            let fps_f = fps_v.max(1.0);
+            let len = seg.frames as f64;
+            if layer.fade_in > 0 {
+                let lo = (layer.clip_start - seg.start).max(0) as f64;
+                let hi = ((layer.clip_start + layer.fade_in - seg.start) as f64).min(len);
+                if hi > lo {
+                    strip.push_str(&format!(
+                        ",afade=t=in:st={:.4}:d={:.4}",
+                        lo / fps_f,
+                        (hi - lo) / fps_f
+                    ));
+                }
+            }
+            if layer.fade_out > 0 {
+                let lo = ((layer.clip_end - layer.fade_out - seg.start) as f64).max(0.0);
+                let hi = ((layer.clip_end - seg.start) as f64).min(len);
+                if hi > lo {
+                    strip.push_str(&format!(
+                        ",afade=t=out:st={:.4}:d={:.4}",
+                        lo / fps_f,
+                        (hi - lo) / fps_f
+                    ));
+                }
+            }
             let label = if seg.layers.len() == 1 { format!("a{i}") } else { format!("l{i}_{k}") };
             parts.push(format!(
-                "{source}{tempo},atrim=end_sample={end_sample},asetpts=PTS-STARTPTS[{label}]"
+                "{source}{tempo},atrim=end_sample={end_sample},asetpts=PTS-STARTPTS{strip}[{label}]"
             ));
             layer_labels.push_str(&format!("[{label}]"));
         }
@@ -1108,9 +1172,52 @@ fn filter_graph(
             seg.frames
         ));
     }
-    let labels: String = (0..segments.len()).map(|i| format!("[v{i}]")).collect();
-    parts.push(format!("{}concat=n={}:v=1:a=0[out]", labels, segments.len()));
+    // Splice the segments: a plain concat, except at clip heads that carry a
+    // transition. There the accumulated stream holds its last frame for the
+    // transition window while the incoming clip crossfades in over it (xfade
+    // needs overlapping inputs; the hold keeps the timeline length exact).
+    let mut acc = "v0".to_string();
+    let mut acc_frames = segments[0].frames;
+    for (i, seg) in segments.iter().enumerate().skip(1) {
+        match seg.transition_in {
+            Some((kind, d)) if d > 0 && d < acc_frames && d < seg.frames => {
+                let dur = d as f64 / fps_v.max(1.0);
+                let offset = acc_frames as f64 / fps_v.max(1.0);
+                parts.push(format!("[{acc}]tpad=stop_mode=clone:stop_duration={dur:.4}[accp{i}]"));
+                parts.push(format!(
+                    "[accp{i}][v{i}]xfade=transition={}:duration={dur:.4}:offset={offset:.4}[x{i}]",
+                    xfade_kind(kind)
+                ));
+                acc = format!("x{i}");
+            }
+            _ => {
+                parts.push(format!("[{acc}][v{i}]concat=n=2:v=1:a=0[c{i}]"));
+                acc = format!("c{i}");
+            }
+        }
+        acc_frames += seg.frames;
+    }
+    parts.push(format!("[{acc}]null[out]"));
     parts.join(";")
+}
+
+/// ffmpeg xfade transition for a template transition kind.
+fn xfade_kind(kind: freecuts_core::template::TransitionKind) -> &'static str {
+    use freecuts_core::template::TransitionKind::*;
+    match kind {
+        Dissolve => "fade",
+        Wipe => "wipeleft",
+        Zoom => "zoomin",
+        Glitch => "pixelize",
+        LightLeak => "fadegrays",
+        LumaWipe => "horzopen",
+        ClockWipe => "radial",
+        Flash => "fadewhite",
+        PushUp => "slideup",
+        Diamond => "circleopen",
+        Checker => "pixelize",
+        Burn => "hblur",
+    }
 }
 
 /// (contrast, brightness, saturation, gamma, hue degrees, shadow RGB tint)
@@ -1347,6 +1454,7 @@ fn overlay_clip_chain(
                 opacity: 1.0,
                 masks: Vec::new(),
                 transform: ClipTransform::default(),
+                transition_in: None,
             };
             let src = source_expr(&tmp, fps, width, height, font);
             format!(
@@ -2010,6 +2118,8 @@ pub fn render_timeline_range(
                 opacity: s.opacity,
                 masks: s.masks.clone(),
                 transform: s.transform,
+                // A windowed export starts mid-stream: no head transition.
+                transition_in: None,
             })
         })
         .collect();
@@ -2515,6 +2625,68 @@ mod tests {
     }
 
     #[test]
+    fn audio_gain_and_fades_shape_the_export() {
+        if !ffmpeg_available() {
+            return;
+        }
+        // Mean volume in dB over an optional [ss, t] window.
+        let mean_volume = |path: &Path, window: Option<(f64, f64)>| -> f64 {
+            let mut cmd = Command::new(ffmpeg_bin());
+            cmd.args(["-v", "info"]);
+            if let Some((ss, t)) = window {
+                cmd.args(["-ss", &format!("{ss}"), "-t", &format!("{t}")]);
+            }
+            let out = cmd
+                .arg("-i")
+                .arg(path)
+                .args(["-af", "volumedetect", "-f", "null", "-"])
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stderr).into_owned();
+            let line = text.lines().find(|l| l.contains("mean_volume")).expect("mean_volume");
+            line.split("mean_volume:")
+                .nth(1)
+                .unwrap()
+                .trim()
+                .trim_end_matches(" dB")
+                .trim()
+                .parse()
+                .unwrap()
+        };
+
+        // Gain: -12 dB on the strip drops the rendered mix by ~12 dB.
+        let mut tl = audio_timeline(440, 60, 1000);
+        let out0 = tmp_out("freecuts-render-gain0");
+        render_timeline(&tl, &out0, &RenderSettings::default()).unwrap();
+        let v0 = mean_volume(&out0, None);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].audio_strip.gain_db = -12.0;
+        let out12 = tmp_out("freecuts-render-gain12");
+        render_timeline(&tl, &out12, &RenderSettings::default()).unwrap();
+        let v12 = mean_volume(&out12, None);
+        assert!(
+            (v0 - v12 - 12.0).abs() < 2.0,
+            "gain should drop the mix ~12 dB, got {v0} dB -> {v12} dB"
+        );
+
+        // Fade in over the first second: the start is quieter than the middle.
+        let mut tl = audio_timeline(440, 90, 1000);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].audio_strip.fades.fade_in = Frame(30);
+        let outf = tmp_out("freecuts-render-fadein");
+        render_timeline(&tl, &outf, &RenderSettings::default()).unwrap();
+        let start = mean_volume(&outf, Some((0.0, 0.25)));
+        let middle = mean_volume(&outf, Some((1.5, 1.0)));
+        assert!(
+            start < middle - 6.0,
+            "the fade-in start should be much quieter, got {start} dB vs {middle} dB"
+        );
+        for f in [out0, out12, outf] {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+
+    #[test]
     fn extracts_a_thumbnail_from_a_rendered_video() {
         if !ffmpeg_available() {
             eprintln!("ffmpeg not available, skipping");
@@ -2801,6 +2973,46 @@ mod tests {
             }
         }
         assert!(saw_on && saw_off, "the sample set should hit both dither states");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn transition_crossfades_between_clips() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "a", Frame(0), Frame(30))), &mut tl).unwrap();
+        h.execute(Box::new(InsertClipCmd::new(track, "b", Frame(30), Frame(30))), &mut tl).unwrap();
+        {
+            let clips = &mut tl.track_mut(track).unwrap().clips;
+            clips[0].generator = Some(Generator::Solid { r: 255, g: 0, b: 0 });
+            clips[1].generator = Some(Generator::Solid { r: 0, g: 0, b: 255 });
+            clips[1].transition_in = Some(
+                freecuts_core::template::Transition::new(
+                    freecuts_core::template::TransitionKind::Dissolve,
+                    Frame(15),
+                )
+                .unwrap(),
+            );
+        }
+        let out = tmp_out("freecuts-render-transition");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        // Length stays exact: the hold offsets the xfade overlap.
+        assert_eq!(probe_frames(&out).unwrap(), 60);
+        // Mid-transition the frame is a red/blue blend.
+        let (r, g, b) = pixel_at_frame(&out, 37, 0.5, 0.5);
+        assert!(
+            r > 60 && b > 60 && g < 80,
+            "mid-transition should blend red and blue, got ({r}, {g}, {b})"
+        );
+        // Well before/after the window the clips are pure.
+        let (r, _, b) = pixel_at_frame(&out, 5, 0.5, 0.5);
+        assert!(r > 200 && b < 60, "before the transition should be red, got ({r}, _, {b})");
+        let (r, _, b) = pixel_at_frame(&out, 55, 0.5, 0.5);
+        assert!(b > 200 && r < 60, "after the transition should be blue, got ({r}, _, {b})");
         let _ = std::fs::remove_file(&out);
     }
 
