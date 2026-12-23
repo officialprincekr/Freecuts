@@ -1665,6 +1665,28 @@ export function EditorScreen({
                     />
                   </label>
                   <div className="row" style={{ gap: 6, marginTop: 8 }}>
+                    {(
+                      [
+                        ["Key X", "position_x", pos[0]],
+                        ["Key Y", "position_y", pos[1]],
+                        ["Key scale", "scale", scale],
+                      ] as const
+                    ).map(([label, prop, value]) => (
+                      <button
+                        key={prop}
+                        className="chip"
+                        title={`Add a ${prop} keyframe at the playhead`}
+                        onClick={() =>
+                          apply((p) =>
+                            addKeyframe(p, selection.trackId, selection.clipId, prop, playhead, value),
+                          )
+                        }
+                      >
+                        <Icon name="diamond" size={12} /> {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="row" style={{ gap: 6, marginTop: 8 }}>
                     <button
                       className={`chip${tr.flip_h ? " chip-active" : ""}`}
                       aria-pressed={!!tr.flip_h}

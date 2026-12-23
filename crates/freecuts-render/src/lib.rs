@@ -1773,37 +1773,41 @@ fn overlay_chain(
                     }
                     None => {
                         let pos = clip.composite.transform.position;
-                        // With an animated scale the overlay size changes per
-                        // frame, so the centring math must too (overlay_w is
-                        // fixed at init).
                         let t = clip.composite.transform;
                         let sw = (width as f64 * t.size[0] as f64 * t.scale as f64).round();
                         let sh = (height as f64 * t.size[1] as f64 * t.scale as f64).round();
                         let elapsed = (win_start - clip.start.as_i64()).max(0);
-                        let anim =
-                            clip.animations.curve("scale").filter(|c| !c.is_empty()).map(|c| {
+                        // Per-frame keyframed scale / position, when present.
+                        let key_curve = |prop: &str| -> Option<String> {
+                            clip.animations.curve(prop).filter(|c| !c.is_empty()).map(|c| {
                                 let keys: Vec<(i64, f32)> = c
                                     .keys()
                                     .iter()
                                     .map(|k| (k.frame.as_i64(), k.value as f32))
                                     .collect();
                                 key_expr(&keys, elapsed, "n")
-                            });
-                        let (x, y) = match anim {
-                            Some(e) => (
-                                format!("({:.0}-({sw}*({e}))/2)", pos[0] as f64 * width as f64),
-                                format!("({:.0}-({sh}*({e}))/2)", pos[1] as f64 * height as f64),
-                            ),
-                            None => (
-                                format!(
-                                    "({:.0}-(overlay_w/2))",
-                                    (pos[0] as f64 * width as f64).round()
-                                ),
-                                format!(
-                                    "({:.0}-(overlay_h/2))",
-                                    (pos[1] as f64 * height as f64).round()
-                                ),
-                            ),
+                            })
+                        };
+                        let scale_anim = key_curve("scale");
+                        let x_anim = key_curve("position_x");
+                        let y_anim = key_curve("position_y");
+                        // overlay_w/h are fixed at init, so an animated scale
+                        // must feed the centring math itself.
+                        let w_expr = match &scale_anim {
+                            Some(e) => format!("({sw}*({e}))"),
+                            None => "overlay_w".to_string(),
+                        };
+                        let h_expr = match &scale_anim {
+                            Some(e) => format!("({sh}*({e}))"),
+                            None => "overlay_h".to_string(),
+                        };
+                        let x = match &x_anim {
+                            Some(e) => format!("(({e})*{width}-{w_expr}/2)"),
+                            None => format!("({:.1}-{w_expr}/2)", pos[0] as f64 * width as f64),
+                        };
+                        let y = match &y_anim {
+                            Some(e) => format!("(({e})*{height}-{h_expr}/2)"),
+                            None => format!("({:.1}-{h_expr}/2)", pos[1] as f64 * height as f64),
                         };
                         graph.push(format!(
                             "{cur}[{label}]overlay=x='{x}':y='{y}':eof_action=pass{}[vout{layer_no}]",
@@ -3189,6 +3193,33 @@ mod tests {
         assert!(r0 < 40, "frame 0 should be transparent (black), got {r0}");
         assert!(r8 > 80 && r8 < 220, "frame 8 should be mid fade, got {r8}");
         assert!(r20 > 200, "frame 20 should be fully opaque, got {r20}");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn position_keyframes_slide_the_overlay() {
+        if !ffmpeg_available() {
+            return;
+        }
+        use freecuts_core::keyframe::{Interpolation, Keyframe};
+        let mut tl = solid_timeline((255, 0, 0), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (255, 255, 255), 0, 30);
+        {
+            let curve = tl.track_mut(top).unwrap().clips[0].animations.curve_mut("position_x");
+            curve.insert(Keyframe::new(Frame(0), 0.25, Interpolation::Linear));
+            curve.insert(Keyframe::new(Frame(29), 0.75, Interpolation::Linear));
+        }
+        let out = tmp_out("freecuts-render-posanim");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        // The green channel tells the white overlay from the red base.
+        // Frame 0: centred at 0.25 -> covers the left, not the right.
+        let (_, l0, _) = pixel_at_frame(&out, 0, 0.1, 0.5);
+        let (_, r0, _) = pixel_at_frame(&out, 0, 0.9, 0.5);
+        assert!(l0 > 200 && r0 < 90, "frame 0 should sit left, got g ({l0}, {r0})");
+        // Frame 29: centred at 0.75 -> covers the right, not the left.
+        let (_, l1, _) = pixel_at_frame(&out, 29, 0.1, 0.5);
+        let (_, r1, _) = pixel_at_frame(&out, 29, 0.9, 0.5);
+        assert!(r1 > 200 && l1 < 90, "frame 29 should sit right, got g ({l1}, {r1})");
         let _ = std::fs::remove_file(&out);
     }
 
