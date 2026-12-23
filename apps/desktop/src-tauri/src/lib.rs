@@ -27,6 +27,31 @@ fn save_project(path: String, project_json: String) -> Result<(), String> {
     project.save_atomic(std::path::Path::new(&path)).map_err(|e| e.to_string())
 }
 
+/// Copies a picked project into app storage (unique name) so it shows in
+/// the Projects list, and returns its new path. A file already inside the
+/// projects dir is returned unchanged.
+#[tauri::command]
+fn import_project(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let src = std::path::Path::new(&path);
+    if !src.is_file() {
+        return Err(format!("not a file: {path}"));
+    }
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("projects");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if src.parent() == Some(dir.as_path()) {
+        return Ok(path);
+    }
+    let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or("Imported".into());
+    let mut candidate = dir.join(format!("{stem}.fctsproj"));
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = dir.join(format!("{stem} {n}.fctsproj"));
+        n += 1;
+    }
+    std::fs::copy(src, &candidate).map_err(|e| e.to_string())?;
+    Ok(candidate.display().to_string())
+}
+
 /// Writes imported media bytes into the app data dir and returns the path.
 ///
 /// The frontend sends the picked file as base64; nothing leaves the device.
@@ -491,6 +516,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_project,
             save_project,
+            import_project,
             caption_import,
             caption_export,
             ai_catalog,

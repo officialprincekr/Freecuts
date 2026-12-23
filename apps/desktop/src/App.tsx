@@ -235,8 +235,10 @@ export function App() {
     try {
       const picked = await pickFile(".fctsproj,.zip,application/zip");
       if (!picked) return;
-      setPath(picked.path);
-      const json: string = await invoke("open_project", { path: picked.path });
+      // Copy into app storage first so the project also appears in the list.
+      const target: string = await invoke("import_project", { path: picked.path });
+      setPath(target);
+      const json: string = await invoke("open_project", { path: target });
       const parsed = JSON.parse(json) as Project;
       showEditor(parsed);
       setSavedJson(JSON.stringify(parsed));

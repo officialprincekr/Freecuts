@@ -175,6 +175,7 @@ export function installDevPreviewMock(): void {
         { path: "/data/app/media/logo.png", name: "logo.png", size: 24000 },
       ]),
     list_projects: () => JSON.stringify(readPreviewProjects()),
+    import_project: (args) => String(args?.path ?? ""),
     default_project_path: (args) => `/data/app/${String(args?.name ?? "Untitled")}.fctsproj`,
     rename_project: (args) => {
       const path = String(args?.path ?? "");

@@ -750,6 +750,10 @@ body {
 .icon-btn:hover:not(:disabled) {
   background: var(--surface-2);
 }
+
+.icon-btn-active {
+  color: var(--accent);
+}
 .icon-btn:active:not(:disabled) {
   transform: scale(0.92);
 }

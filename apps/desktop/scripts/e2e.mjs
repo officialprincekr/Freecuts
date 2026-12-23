@@ -800,5 +800,38 @@ run(
   { created: 1, renamed: true, afterDuplicate: 2, afterShortHold: 2, afterDelete: 1 },
 );
 
+// 27. Repeat toggle: playback loops by default, stops at the end when off.
+run(
+  "repeat toggle",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(400);
+    const scroller = document.querySelector(".timeline-scroll");
+    const play = () => document.querySelector('button[aria-label="Play"], button[aria-label="Pause"]');
+    const seekEnd = () => {
+      scroller.scrollLeft = scroller.scrollWidth;
+      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+    };
+    // Repeat on (default): after the end, playback continues (still Pause).
+    seekEnd();
+    await wait(100);
+    play()?.click();
+    await wait(1500);
+    const looping = play()?.getAttribute("aria-label") === "Pause";
+    play()?.click();
+    await wait(100);
+    // Repeat off: playback stops at the end (label returns to Play).
+    document.querySelector('button[aria-label="Repeat is on"]')?.click();
+    await wait(100);
+    seekEnd();
+    await wait(100);
+    play()?.click();
+    await wait(1500);
+    const stopped = play()?.getAttribute("aria-label") === "Play";
+    return JSON.stringify({ looping, stopped });
+  })()`,
+  { looping: true, stopped: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

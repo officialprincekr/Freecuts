@@ -89,6 +89,8 @@ export function EditorScreen({
   const liveFrame = useRef(0);
   const timecodeRef = useRef<HTMLSpanElement>(null);
   const [playing, setPlaying] = useState(false);
+  /** Repeat playback at the end of the timeline (off = stop at the end). */
+  const [loopPlayback, setLoopPlayback] = useState(true);
   const [pxPerFrame, setPxPerFrame] = useState(DEFAULT_PX_PER_FRAME);
   const initialSheet = import.meta.env.DEV
     ? new URLSearchParams(window.location.search).get("sheet")
@@ -152,6 +154,8 @@ export function EditorScreen({
   pxRef.current = pxPerFrame;
   const playheadRef = useRef(0);
   playheadRef.current = playhead;
+  const loopRef = useRef(loopPlayback);
+  loopRef.current = loopPlayback;
   // The visible slice of the timeline. Only clips near it are rendered:
   // the layout cost of a timeline scales with the mounted pills, so a
   // 1000-clip project would otherwise pay ~200 ms per layout pass.
@@ -450,13 +454,32 @@ export function EditorScreen({
     let raf = 0;
     const tick = (now: number) => {
       const advanced = Math.floor(((now - t0) / 1000) * fps);
-      const wrapped = total > 0 ? (base + advanced) % total : base + advanced;
-      liveFrame.current = wrapped;
-      if (scrollRef.current) scrollRef.current.scrollLeft = wrapped * pxPerFrame;
-      if (timecodeRef.current) {
-        timecodeRef.current.textContent = `${timeLabel(wrapped)} / ${timeLabel(total)}`;
+      const raw = base + advanced;
+      if (loopRef.current || total <= 0) {
+        const wrapped = total > 0 ? raw % total : raw;
+        liveFrame.current = wrapped;
+        if (scrollRef.current) scrollRef.current.scrollLeft = wrapped * pxPerFrame;
+        if (timecodeRef.current) {
+          timecodeRef.current.textContent = `${timeLabel(wrapped)} / ${timeLabel(total)}`;
+        }
+        raf = requestAnimationFrame(tick);
+      } else if (raw >= total) {
+        // Repeat off: stop at the end.
+        liveFrame.current = total;
+        if (scrollRef.current) scrollRef.current.scrollLeft = total * pxPerFrame;
+        if (timecodeRef.current) {
+          timecodeRef.current.textContent = `${timeLabel(total)} / ${timeLabel(total)}`;
+        }
+        setPlayhead(total);
+        setPlaying(false);
+      } else {
+        liveFrame.current = raw;
+        if (scrollRef.current) scrollRef.current.scrollLeft = raw * pxPerFrame;
+        if (timecodeRef.current) {
+          timecodeRef.current.textContent = `${timeLabel(raw)} / ${timeLabel(total)}`;
+        }
+        raf = requestAnimationFrame(tick);
       }
-      raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => {
@@ -1025,6 +1048,15 @@ export function EditorScreen({
         <span className="transport-side">
           <button className="icon-btn" aria-label="Fullscreen" onClick={fullscreen}>
             <Icon name="expand" />
+          </button>
+          <button
+            className={`icon-btn${loopPlayback ? " icon-btn-active" : ""}`}
+            aria-label={loopPlayback ? "Repeat is on" : "Repeat is off"}
+            aria-pressed={loopPlayback}
+            title={loopPlayback ? "Repeat: on (loops)" : "Repeat: off (stops at the end)"}
+            onClick={() => setLoopPlayback((v) => !v)}
+          >
+            <Icon name="repeat" />
           </button>
         </span>
         <button
