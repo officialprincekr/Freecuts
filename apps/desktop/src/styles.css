@@ -1512,7 +1512,7 @@ body {
   border-radius: 12px;
 }
 
-.project-swipe-delete {
+.project-swipe .project-swipe-delete {
   position: absolute;
   top: 0;
   right: 0;
