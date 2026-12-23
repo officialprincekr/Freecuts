@@ -475,6 +475,22 @@ pub struct CompositeState {
     /// Visible part of the source frame (fractions); None shows all of it.
     #[serde(default)]
     pub crop: Option<Crop>,
+    /// One-tap visual effects applied at render time.
+    #[serde(default)]
+    pub effects: Vec<ClipEffect>,
+}
+
+/// One-tap visual effects applied to a clip at render time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClipEffect {
+    /// Camera shake (jittering crop window).
+    Shake,
+    /// RGB split / glitch.
+    Glitch,
+    /// Darkened corners.
+    Vignette,
+    /// Soft blur.
+    Blur,
 }
 
 /// Source rectangle kept by a crop, as fractions of the frame (0..1).
@@ -520,6 +536,7 @@ impl Default for CompositeState {
             background_removal: None,
             transform: ClipTransform::default(),
             crop: None,
+            effects: Vec::new(),
         }
     }
 }

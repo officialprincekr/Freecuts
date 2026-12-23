@@ -355,6 +355,8 @@ struct Span {
     opacity_keys: Option<Vec<(i64, f32)>>,
     /// Visible source rectangle (fractions); None = whole frame.
     crop: Option<freecuts_core::compositing::Crop>,
+    /// One-tap visual effects.
+    effects: Vec<freecuts_core::compositing::ClipEffect>,
 }
 
 struct Segment {
@@ -381,6 +383,8 @@ struct Segment {
     opacity_keys: Option<Vec<(i64, f32)>>,
     /// Visible source rectangle (fractions); None = whole frame.
     crop: Option<freecuts_core::compositing::Crop>,
+    /// One-tap visual effects.
+    effects: Vec<freecuts_core::compositing::ClipEffect>,
 }
 
 /// What an imported file is, decided by extension for input wiring.
@@ -487,6 +491,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                         |c| c.keys().iter().map(|k| (k.frame.as_i64(), k.value as f32)).collect(),
                     ),
                     crop: clip.composite.crop,
+                    effects: clip.composite.effects.clone(),
                 },
             ));
         }
@@ -528,6 +533,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 transition_in: if a.as_i64() == s.start.as_i64() { s.transition_in } else { None },
                 opacity_keys: s.opacity_keys.clone(),
                 crop: s.crop,
+                effects: s.effects.clone(),
             },
             None => Segment {
                 start: a,
@@ -547,6 +553,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 transition_in: None,
                 opacity_keys: None,
                 crop: None,
+                effects: Vec::new(),
             },
         };
         // Merge neighbours only within one clip, or gap-to-gap: merging two
@@ -1041,6 +1048,31 @@ fn mask_alpha_expr(masks: &[Mask], width: u32, height: u32) -> Option<String> {
     }
 }
 
+/// ffmpeg filters for a clip's one-tap effects. Applied on a full frame of
+/// `width`x`height`; Shake jitters a slightly-smaller crop window in time.
+fn effect_filters(
+    effects: &[freecuts_core::compositing::ClipEffect],
+    width: u32,
+    height: u32,
+) -> String {
+    use freecuts_core::compositing::ClipEffect::*;
+    let mut out = String::new();
+    for e in effects {
+        match e {
+            Shake => {
+                let (w, h) = (width.saturating_sub(24).max(2), height.saturating_sub(24).max(2));
+                out.push_str(&format!(
+                    ",crop={w}:{h}:12+10*sin(t*45):12+10*cos(t*33),scale={width}:{height}"
+                ));
+            }
+            Glitch => out.push_str(",rgbashift=rh=8:bh=-8"),
+            Vignette => out.push_str(",vignette=PI/5"),
+            Blur => out.push_str(",gblur=sigma=10"),
+        }
+    }
+    out
+}
+
 /// Fit chain for a base segment: rotation, then scale/position into the
 /// export frame (pad to an oversized canvas, crop back — offsets stay
 /// non-negative even when the clip center sits at a frame edge).
@@ -1065,7 +1097,8 @@ fn fit_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
         && (t.size[1] - 1.0).abs() < f32::EPSILON
     {
         return format!(
-            "{rot}scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
+            "{rot}scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1{effects},fps={fps}",
+            effects = effect_filters(&seg.effects, width, height)
         );
     }
     let sw = ((width as f64 * t.size[0] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
@@ -1073,11 +1106,12 @@ fn fit_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
     let px = (t.position[0] as f64 * width as f64).clamp(0.0, width as f64);
     let py = (t.position[1] as f64 * height as f64).clamp(0.0, height as f64);
     format!(
-        "{rot}scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1,pad={}:{}:({px:.0}-(iw/2)+({sw}/2)):({py:.0}-(ih/2)+({sh}/2)),crop={width}:{height}:{}:{},fps={fps}",
+        "{rot}scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1,pad={}:{}:({px:.0}-(iw/2)+({sw}/2)):({py:.0}-(ih/2)+({sh}/2)),crop={width}:{height}:{}:{}{effects},fps={fps}",
         width as i64 + sw,
         height as i64 + sh,
         sw / 2,
-        sh / 2
+        sh / 2,
+        effects = effect_filters(&seg.effects, width, height)
     )
 }
 
@@ -1508,6 +1542,7 @@ fn overlay_clip_chain(
                 transition_in: None,
                 opacity_keys: None,
                 crop: None,
+                effects: Vec::new(),
             };
             let src = source_expr(&tmp, fps, width, height, font);
             format!(
@@ -1538,6 +1573,7 @@ fn overlay_clip_chain(
     if blend_mode_name(clip.composite.blend_mode).is_some() || is_hsl_blend {
         chain.push_str(&format!(",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"));
     }
+    chain.push_str(&effect_filters(&clip.composite.effects, width, height));
     // Chroma key: punch the key colour out (alpha) before opacity/mask compose.
     let ck = &clip.composite.chroma_key;
     if ck.enabled {
@@ -2198,6 +2234,7 @@ pub fn render_timeline_range(
                 transition_in: None,
                 opacity_keys: s.opacity_keys.clone(),
                 crop: s.crop,
+                effects: s.effects.clone(),
             })
         })
         .collect();
@@ -3089,6 +3126,54 @@ mod tests {
         assert!(r0 < 40, "frame 0 should be transparent (black), got {r0}");
         assert!(r8 > 80 && r8 < 220, "frame 8 should be mid fade, got {r8}");
         assert!(r20 > 200, "frame 20 should be fully opaque, got {r20}");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn effect_presets_render() {
+        if !ffmpeg_available() {
+            return;
+        }
+        use freecuts_core::compositing::ClipEffect;
+        // Vignette darkens the corners of a white frame.
+        let mut tl = solid_timeline((255, 255, 255), 30);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].composite.effects = vec![ClipEffect::Vignette];
+        let out = tmp_out("freecuts-render-vignette");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (c, _, _) = pixel_at(&out, 0.5, 0.5);
+        let (k, _, _) = pixel_at(&out, 0.03, 0.03);
+        assert!(c > 200 && k + 50 < c, "vignette: centre {c} should beat corner {k}");
+        let _ = std::fs::remove_file(&out);
+
+        // Shake moves a gradient between frames (a static clip would not).
+        let mut tl = solid_timeline((0, 0, 0), 30);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].generator =
+            Some(Generator::Gradient { from: (0, 0, 0), to: (255, 255, 255), angle_deg: 0 });
+        tl.track_mut(track).unwrap().clips[0].composite.effects = vec![ClipEffect::Shake];
+        let out = tmp_out("freecuts-render-shake");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        // Sum over three probes: the shift is small per pixel but consistent.
+        let drift: i32 = [(0.3, 0.5), (0.5, 0.5), (0.7, 0.5)]
+            .iter()
+            .map(|(fx, fy)| {
+                let (a, _, _) = pixel_at_frame(&out, 0, *fx, *fy);
+                let (b, _, _) = pixel_at_frame(&out, 10, *fx, *fy);
+                (a as i32 - b as i32).abs()
+            })
+            .sum();
+        assert!(drift > 8, "shake should move content between frames, got total drift {drift}");
+        let _ = std::fs::remove_file(&out);
+
+        // Glitch and Blur at least render without error.
+        let mut tl = solid_timeline((200, 40, 40), 30);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].composite.effects =
+            vec![ClipEffect::Glitch, ClipEffect::Blur];
+        let out = tmp_out("freecuts-render-glitchblur");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 30);
         let _ = std::fs::remove_file(&out);
     }
 

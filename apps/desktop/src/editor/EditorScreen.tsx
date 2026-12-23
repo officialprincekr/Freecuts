@@ -2099,6 +2099,37 @@ export function EditorScreen({
                   />
                 </label>
               )}
+              <h3 className="section-title">Video effects</h3>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {["Shake", "Glitch", "Vignette", "Blur"].map((effect) => {
+                  const active = (
+                    ((selected.composite ?? {}) as { effects?: string[] }).effects ?? []
+                  ).includes(effect);
+                  return (
+                    <button
+                      key={effect}
+                      className={`chip${active ? " chip-active" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        const composite = (selected.composite ?? {}) as {
+                          effects?: string[];
+                        } & Record<string, unknown>;
+                        const list = composite.effects ?? [];
+                        onChange(
+                          setComposite(project, selection.trackId, selection.clipId, {
+                            ...composite,
+                            effects: active
+                              ? list.filter((e) => e !== effect)
+                              : [...list, effect],
+                          }) ?? project,
+                        );
+                      }}
+                    >
+                      {effect}
+                    </button>
+                  );
+                })}
+              </div>
               <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
                 <button
                   className="btn"
