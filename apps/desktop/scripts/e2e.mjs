@@ -994,5 +994,20 @@ run(
   { menuOpen: true, grew: true, named: true },
 );
 
+// 32. New project opens the media picker with an import action.
+run(
+  "new project opens the media picker",
+  `${BASE}/?frame=phone`,
+  `(async () => { ${helpers}
+    await wait(500);
+    byText("button", "New project")?.click();
+    await wait(700);
+    const picker = !!document.querySelector(".sheet-media");
+    const importBtn = !!document.querySelector('.sheet-media button[aria-label="Import media"]');
+    return JSON.stringify({ picker, importBtn });
+  })()`,
+  { picker: true, importBtn: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

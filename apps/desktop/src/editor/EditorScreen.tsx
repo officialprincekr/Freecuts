@@ -99,7 +99,16 @@ export function EditorScreen({
   const [showExport, setShowExport] = useState(
     initialSheet === "export" || initialSheet === "export-result",
   );
-  const [mediaOpen, setMediaOpen] = useState(initialSheet === "media");
+  // A project with no visual media opens the picker straight away, so
+  // adding a video is the first thing offered (CapCut's new-project flow).
+  const [mediaOpen, setMediaOpen] = useState(
+    initialSheet === "media" ||
+      !project.timeline.tracks.some(
+        (t) =>
+          t.kind === "Video" &&
+          t.clips.some((c) => c.media_path || (c as { generator?: unknown }).generator),
+      ),
+  );
   const [mediaItems, setMediaItems] = useState<{ path: string; name: string; size: number }[]>([]);
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
   const [mediaTab, setMediaTab] = useState<"videos" | "photos" | "audio">("videos");
@@ -3238,6 +3247,19 @@ export function EditorScreen({
                 Library
               </button>
               <span className="media-head-spacer" aria-hidden="true" />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Import media"
+                title="Import media from this device"
+                onClick={() => {
+                  void pickFile("video/*,audio/*,image/*").then((picked) => {
+                    if (picked) void refreshMedia();
+                  });
+                }}
+              >
+                <Icon name="plus" size={20} />
+              </button>
             </div>
             <div className="media-tabs" role="tablist" aria-label="Media type">
               {(
