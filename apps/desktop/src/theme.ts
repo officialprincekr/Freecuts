@@ -19,7 +19,7 @@ export const PALETTES: PaletteDef[] = [
   { id: "ocean", name: "Ocean", dark: "#22d3ee", light: "#0891b2" },
   { id: "ember", name: "Ember", dark: "#fb923c", light: "#ea580c" },
   { id: "emerald", name: "Emerald", dark: "#34d399", light: "#059669" },
-  { id: "sunset", name: "Sunset", dark: "#f472b6", light: "#db2777" },
+  { id: "sunset", name: "Sunset", dark: "#ec4899", light: "#db2777" },
   { id: "clay", name: "Clay", dark: "#d97757", light: "#b4552f" },
   { id: "sky", name: "Sky", dark: "#6a9bcc", light: "#3a6ea5" },
   { id: "sage", name: "Sage", dark: "#8fa36b", light: "#5f7340" },
@@ -89,15 +89,17 @@ export function themeVars(mode: ThemeMode, palette: Palette): Record<string, str
             "--ok-text": "#6ee7b7",
           }
         : {
-            "--bg": "#101010",
-            "--surface": "#1a1918",
-            "--surface-2": "#262523",
-            "--border": "#2b2925",
-            "--text": "#e8e6e1",
-            "--muted": "#a5a29a",
+            // "Video pink on dark + timeline blue" system: navy-slate dark
+            // surfaces, soft white text, hairline borders.
+            "--bg": "#0f172a",
+            "--surface": "#192134",
+            "--surface-2": "#201a32",
+            "--border": "rgba(255, 255, 255, 0.08)",
+            "--text": "#ffffff",
+            "--muted": "#94a3b8",
             "--danger-bg": "#450a0a",
             "--danger-text": "#fca5a5",
-            "--ok-text": "#67e8f9",
+            "--ok-text": "#6ee7b7",
           };
   const accent = mode === "light" ? def.light : def.dark;
   return {
@@ -133,8 +135,9 @@ export function saveTheme(mode: ThemeMode, palette: Palette): void {
 /** Applies the stored selection (or the dark default) at startup. */
 export function applySavedTheme(): { mode: ThemeMode; palette: Palette } {
   let mode: ThemeMode = "dark";
-  // Ocean is the cyan accent the reference editor uses for Export/selection.
-  let palette: Palette = "ocean";
+  // Video-editor default: pink primary on navy-slate dark (design-system
+  // match for a short video editor).
+  let palette: Palette = "sunset";
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {

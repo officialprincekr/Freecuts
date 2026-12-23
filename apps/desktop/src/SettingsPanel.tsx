@@ -38,9 +38,6 @@ export function SettingsPanel() {
           saveUserName(e.target.value);
         }}
       />
-      <p className="hint" style={{ marginTop: 4 }}>
-        New projects start with an “Edited by {name.trim() || "…"}” title clip.
-      </p>
 
       <h3 className="section-title" style={{ marginTop: 4 }}>Theme</h3>
       <div className="row">

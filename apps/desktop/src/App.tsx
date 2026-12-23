@@ -51,6 +51,26 @@ export function App() {
   const [tab, setTab] = useState<"home" | "catalog" | "settings">("home");
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // The hamburger menu closes on outside tap and Escape.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.(".app-menu, .home-topbar")) return;
+      setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [menuOpen]);
   const filteredProjects = query.trim()
     ? projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
     : projects;
@@ -448,10 +468,18 @@ export function App() {
   }
 
   return (
-    <main className={`shell shell-with-nav${phoneFrame() ? " shell-phone" : ""}`}>
+    <main className={`shell${phoneFrame() ? " shell-phone" : ""}`}>
       <h1 className="sr-only">FreeCuts</h1>
       <div className="home-topbar">
-        <span />
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((v) => !v)}
+        >
+          <Icon name="menu" size={22} />
+        </button>
         <span className="home-top-actions">
           <button
             type="button"
@@ -478,6 +506,29 @@ export function App() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+      )}
+
+      {menuOpen && (
+        <div className="app-menu" role="menu">
+          {(
+            [
+              { id: "home", icon: "home", label: "Home" },
+              { id: "settings", icon: "settings", label: "Settings" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              role="menuitem"
+              aria-current={tab === item.id ? "page" : undefined}
+              onClick={() => {
+                switchTab(item.id);
+                setMenuOpen(false);
+              }}
+            >
+              <Icon name={item.icon} size={16} /> {item.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {tab === "home" && (
@@ -759,26 +810,6 @@ export function App() {
           <SettingsPanel />
         </ErrorBoundary>
       )}
-
-      <nav className="bottom-nav" aria-label="Sections">
-        {(
-          [
-            { id: "home", icon: "home", label: "Home" },
-            { id: "settings", icon: "settings", label: "Settings" },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`nav-item${tab === item.id ? " nav-item-active" : ""}`}
-            aria-current={tab === item.id ? "page" : undefined}
-            onClick={() => switchTab(item.id)}
-          >
-            <Icon name={item.icon} size={20} />
-            {item.label}
-          </button>
-        ))}
-      </nav>
     </main>
   );
 }

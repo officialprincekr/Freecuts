@@ -47,6 +47,7 @@ const PATHS: Record<string, string> = {
   image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M8.5 9a1.5 1.5 0 1 0 .01 0z",
   chevron_down: "M6 9l6 6 6-6",
   collage: "M4 4h16v16H4zM4 12h16M12 12v8",
+  menu: "M3 6h18M3 12h18M3 18h18",
   repeat: "M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
 };
 

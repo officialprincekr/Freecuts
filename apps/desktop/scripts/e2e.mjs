@@ -738,19 +738,23 @@ run(
     await wait(700);
     const catalogTabs = document.querySelectorAll(".tab-row .tab").length;
     const assetCards = document.querySelectorAll(".asset-card").length;
-    const nav = [...document.querySelectorAll(".nav-item")].map((n) => n.textContent.trim());
+    const bottomNav = document.querySelectorAll(".nav-item").length;
     const quick = [...document.querySelectorAll(".quick-tile")].map((n) => n.textContent.trim());
     document.querySelector('button[aria-label="Search projects"]')?.click();
     await wait(200);
     const searchInput = !!document.querySelector('input[aria-label="Search projects"]');
+    document.querySelector('button[aria-label="Menu"]')?.click();
+    await wait(200);
+    const menuItems = [...document.querySelectorAll(".app-menu button")].map((b) => b.textContent.trim());
     return JSON.stringify({
       noCatalog: catalogTabs === 0 && assetCards === 0,
-      nav,
+      noBottomNav: bottomNav === 0,
+      menuItems,
       quick,
       searchInput,
     });
   })()`,
-  { noCatalog: true, nav: ["Home", "Settings"], quick: [], searchInput: true },
+  { noCatalog: true, noBottomNav: true, menuItems: ["Home", "Settings"], quick: [], searchInput: true },
 );
 
 // 26. Project rows: create + save, then rename / duplicate / delete via the kebab.
@@ -903,12 +907,16 @@ run(
   `${BASE}/?frame=phone`,
   `(async () => { ${helpers}
     await wait(500);
+    document.querySelector('button[aria-label="Menu"]')?.click();
+    await wait(200);
     byText("button", "Settings")?.click();
     await wait(300);
     const nameInput = document.querySelector('input[aria-label="Your name"]');
     setValue(nameInput, "Prince");
     await wait(150);
     const stored = localStorage.getItem("freecuts-user-name");
+    document.querySelector('button[aria-label="Menu"]')?.click();
+    await wait(200);
     byText("button", "Home")?.click();
     await wait(300);
     byText("button", "New project")?.click();
