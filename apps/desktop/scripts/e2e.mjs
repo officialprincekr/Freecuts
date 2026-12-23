@@ -1009,5 +1009,33 @@ run(
   { picker: true, importBtn: true },
 );
 
+// 33. The real file-picker path: injecting a File into the input the app
+// clicks must import it and list it in the picker.
+run(
+  "importing a file from the picker",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(400);
+    const realClick = HTMLInputElement.prototype.click;
+    HTMLInputElement.prototype.click = function () {
+      if (this.type === "file") {
+        const file = new File([new Uint8Array([0, 1, 2, 3])], "e2e-import.mp4", { type: "video/mp4" });
+        Object.defineProperty(this, "files", { value: [file], configurable: true });
+        this.dispatchEvent(new Event("change"));
+        return;
+      }
+      return realClick.call(this);
+    };
+    byText("button", "Media")?.click();
+    await wait(400);
+    document.querySelector('.sheet-media button[aria-label="Import media"]')?.click();
+    await wait(700);
+    HTMLInputElement.prototype.click = realClick;
+    const names = [...document.querySelectorAll(".media-tile-name")].map((t) => t.textContent);
+    return JSON.stringify({ listed: names.includes("e2e-import.mp4") });
+  })()`,
+  { listed: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

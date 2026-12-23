@@ -3144,9 +3144,11 @@ export function EditorScreen({
                   type="button"
                   className="btn btn-accent"
                   onClick={() => {
-                    void pickFile("video/*,image/*").then((picked) => {
-                      if (picked) void refreshMedia();
-                    });
+                    void pickFile("video/*,image/*")
+                        .then((picked) => {
+                          if (picked) void refreshMedia();
+                        })
+                        .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
                   }}
                 >
                   <Icon name="plus" size={14} /> Import from device
@@ -3233,9 +3235,11 @@ export function EditorScreen({
                 type="button"
                 className="media-source"
                 onClick={() => {
-                  void pickFile("video/*,audio/*,image/*").then((picked) => {
-                    if (picked) void refreshMedia();
-                  });
+                  void pickFile("video/*,audio/*,image/*")
+                      .then((picked) => {
+                        if (picked) void refreshMedia();
+                      })
+                      .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
                 }}
               >
                 Albums
@@ -3253,9 +3257,11 @@ export function EditorScreen({
                 aria-label="Import media"
                 title="Import media from this device"
                 onClick={() => {
-                  void pickFile("video/*,audio/*,image/*").then((picked) => {
-                    if (picked) void refreshMedia();
-                  });
+                  void pickFile("video/*,audio/*,image/*")
+                      .then((picked) => {
+                        if (picked) void refreshMedia();
+                      })
+                      .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
                 }}
               >
                 <Icon name="plus" size={20} />
@@ -3293,9 +3299,11 @@ export function EditorScreen({
                     type="button"
                     className="media-banner-link"
                     onClick={() => {
-                      void pickFile("video/*,audio/*,image/*").then((picked) => {
-                        if (picked) void refreshMedia();
-                      });
+                      void pickFile("video/*,audio/*,image/*")
+                          .then((picked) => {
+                            if (picked) void refreshMedia();
+                          })
+                          .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
                     }}
                   >
                     Import
@@ -3328,9 +3336,11 @@ export function EditorScreen({
                       type="button"
                       className="btn btn-accent"
                       onClick={() => {
-                        void pickFile("video/*,audio/*,image/*").then((picked) => {
-                          if (picked) void refreshMedia();
-                        });
+                        void pickFile("video/*,audio/*,image/*")
+                            .then((picked) => {
+                              if (picked) void refreshMedia();
+                            })
+                            .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
                       }}
                     >
                       Import from device
