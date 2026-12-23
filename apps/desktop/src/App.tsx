@@ -628,13 +628,14 @@ export function App() {
               <button
                 type="button"
                 className="btn btn-ghost"
-                onClick={() =>
+                onClick={() => {
+                  const clearing =
+                    checkedPaths.size === filteredProjects.length && filteredProjects.length > 0;
                   setCheckedPaths(
-                    checkedPaths.size === filteredProjects.length
-                      ? new Set()
-                      : new Set(filteredProjects.map((r) => r.path)),
-                  )
-                }
+                    clearing ? new Set() : new Set(filteredProjects.map((r) => r.path)),
+                  );
+                  if (clearing) setSelectMode(false);
+                }}
               >
                 {checkedPaths.size === filteredProjects.length && filteredProjects.length > 0
                   ? "Clear"
@@ -653,11 +654,6 @@ export function App() {
             </span>
           ) : (
             <span className="row" style={{ gap: 6 }}>
-              {projects.length > 0 && (
-                <span className="hint" aria-hidden="true">
-                  Hold a project to select
-                </span>
-              )}
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -739,6 +735,8 @@ export function App() {
                         const next = new Set(prev);
                         if (next.has(row.path)) next.delete(row.path);
                         else next.add(row.path);
+                        // Nothing selected: the selection bar closes.
+                        if (next.size === 0) setSelectMode(false);
                         return next;
                       })
                     }
