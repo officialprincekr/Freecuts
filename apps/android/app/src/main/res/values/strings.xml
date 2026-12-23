@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">FreeCuts</string>
+    <string name="tool_import">Import</string>
+    <string name="tool_text">Text</string>
+    <string name="tool_filters">Filters</string>
+    <string name="tool_audio">Audio</string>
+    <string name="tool_speed">Speed</string>
+    <string name="tool_transitions">Transitions</string>
+    <string name="tool_crop">Crop</string>
+    <string name="tool_stickers">Stickers</string>
+    <string name="action_import">Import Video</string>
+    <string name="action_export">Export Video</string>
+    <string name="action_templates">Templates</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="tool_icon">Tool Icon</string>
+    <string name="timeline_info">Clips: %1$d | Duration: %2$ds</string>
+</resources>
