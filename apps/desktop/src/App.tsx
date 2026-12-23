@@ -341,12 +341,7 @@ export function App() {
 
       <nav className="quick-grid" aria-label="Quick tools">
         {(
-          [
-            { icon: "captions", label: "Auto captions", action: () => switchTab("catalog") },
-            { icon: "library", label: "Catalog", action: () => switchTab("catalog") },
-            { icon: "settings", label: "Themes", action: () => switchTab("settings") },
-            { icon: "plus", label: "Import", action: () => void importProject() },
-          ] as const
+          [{ icon: "plus", label: "Import", action: () => void importProject() }] as const
         ).map((tool) => (
           <button key={tool.label} type="button" className="quick-tile" onClick={tool.action}>
             <span className="quick-icon">
@@ -467,7 +462,6 @@ export function App() {
         {(
           [
             { id: "home", icon: "home", label: "Home" },
-            { id: "catalog", icon: "library", label: "Catalog" },
             { id: "settings", icon: "settings", label: "Settings" },
           ] as const
         ).map((item) => (
