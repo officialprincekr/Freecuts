@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// Per-clip or per-track fade lengths in integer frames (#62).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AudioFades {
     pub fade_in: Frame,
     pub fade_out: Frame,
@@ -14,14 +15,22 @@ pub struct AudioFades {
 
 /// Parametric EQ band (#64).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EqBand {
     pub freq_hz: f32,
     pub gain_db: f32,
     pub q: f32,
 }
 
+impl Default for EqBand {
+    fn default() -> Self {
+        EqBand { freq_hz: 1000.0, gain_db: 0.0, q: 1.0 }
+    }
+}
+
 /// Dynamics processor settings (#65–#68).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Compressor {
     pub enabled: bool,
     pub threshold_db: f32,
@@ -43,6 +52,7 @@ impl Default for Compressor {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Limiter {
     pub enabled: bool,
     /// True-peak ceiling in dBTP (default -1.0 dBTP, #66/#75).
@@ -56,6 +66,7 @@ impl Default for Limiter {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NoiseGate {
     pub enabled: bool,
     pub threshold_db: f32,
@@ -68,6 +79,7 @@ impl Default for NoiseGate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DeEsser {
     pub enabled: bool,
     pub freq_hz: f32,
@@ -90,6 +102,7 @@ pub enum HumRemoval {
 
 /// Sidechain ducking against a voice track (#73).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DuckingConfig {
     pub enabled: bool,
     pub duck_db: f32,
@@ -117,6 +130,7 @@ pub enum LoudnessTarget {
 
 /// Full per-track/bus audio channel strip (#60–#79).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AudioChannelStrip {
     pub gain_db: f32,
     /// Pan in `[-1.0, 1.0]` (-1 = hard left, 1 = hard right, #63).

@@ -1,0 +1,93 @@
+//! Demo render: trimmed video -> held photo (Vintage filter) -> title text.
+//! Writes sources and `final.mp4` under the system temp dir and prints paths.
+//!
+//! Run: cargo run -p freecuts-render --example demo_render
+
+use freecuts_core::color::ColorFilter;
+use freecuts_core::command::History;
+use freecuts_core::commands::InsertClipCmd;
+use freecuts_core::model::TrackKind;
+use freecuts_core::time::{Fps, Frame};
+use freecuts_core::{RichText, Timeline};
+use std::path::PathBuf;
+use std::process::Command;
+
+fn run_ffmpeg(args: &[std::ffi::OsString]) {
+    let status = Command::new(freecuts_render::ffmpeg_bin()).args(args).status().unwrap();
+    assert!(status.success(), "ffmpeg failed");
+}
+
+fn main() {
+    let dir: PathBuf = std::env::temp_dir().join("freecuts-demo-project");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let video = dir.join("clip.mp4");
+    run_ffmpeg(&[
+        "-y".into(),
+        "-v".into(),
+        "error".into(),
+        "-f".into(),
+        "lavfi".into(),
+        "-i".into(),
+        "testsrc=size=640x360:rate=30:duration=4".into(),
+        "-f".into(),
+        "lavfi".into(),
+        "-i".into(),
+        "sine=frequency=440:sample_rate=48000:duration=4".into(),
+        "-shortest".into(),
+        "-c:v".into(),
+        "libx264".into(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+        "-c:a".into(),
+        "aac".into(),
+        video.clone().into_os_string(),
+    ]);
+    let photo = dir.join("photo.png");
+    run_ffmpeg(&[
+        "-y".into(),
+        "-v".into(),
+        "error".into(),
+        "-f".into(),
+        "lavfi".into(),
+        "-i".into(),
+        "color=c=orange:s=640x360".into(),
+        "-frames:v".into(),
+        "1".into(),
+        photo.clone().into_os_string(),
+    ]);
+
+    let mut tl = Timeline::new(Fps::FPS_30);
+    let v1 = tl.add_track(TrackKind::Video, "V1");
+    let t1 = tl.add_track(TrackKind::Text, "T1");
+    let mut h = History::new();
+    h.execute(Box::new(InsertClipCmd::new(v1, "video", Frame(0), Frame(60))), &mut tl).unwrap();
+    h.execute(Box::new(InsertClipCmd::new(v1, "photo", Frame(60), Frame(60))), &mut tl).unwrap();
+    h.execute(Box::new(InsertClipCmd::new(t1, "Title", Frame(30), Frame(90))), &mut tl).unwrap();
+    {
+        let clips = &mut tl.track_mut(v1).unwrap().clips;
+        clips[0].media_path = Some(video.display().to_string());
+        clips[0].source_in = Frame(30);
+        clips[1].media_path = Some(photo.display().to_string());
+        clips[1].color_grade.filter = Some(ColorFilter::Vintage);
+        clips[1].color_grade.filter_strength = 1.0;
+    }
+    let mut rich = RichText::plain("HELLO ALPHA");
+    rich.font_size_px = 120;
+    tl.track_mut(t1).unwrap().clips[0].rich_text = Some(rich);
+
+    let out = dir.join("final.mp4");
+    let settings =
+        freecuts_render::RenderSettings { width: 640, height: 360, ..Default::default() };
+    let report = freecuts_render::render_timeline(&tl, &out, &settings).unwrap();
+    println!(
+        "rendered {} (encoder {}, warnings: {:?})",
+        out.display(),
+        report.encoder,
+        report.warnings
+    );
+    println!("frames: {}", freecuts_render::probe_frames(&out).unwrap());
+    println!("duration_sec: {:.2}", freecuts_render::probe_duration_secs(&out).unwrap());
+    println!("audio_codec: {:?}", freecuts_render::probe_audio_codec(&out).unwrap());
+}

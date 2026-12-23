@@ -725,4 +725,29 @@ mod tests {
         }
         assert_eq!(tl.validate(), Ok(()));
     }
+
+    /// The desktop frontend edits clips with partial objects (it spreads
+    /// `{}` and sets one field). Those JSON shapes must deserialize with
+    /// Rust-side defaults, or Save/Load/Export fail on edited projects.
+    #[test]
+    fn partial_frontend_objects_deserialize_with_defaults() {
+        let composite: crate::compositing::CompositeState =
+            serde_json::from_str(r#"{"opacity":0.5}"#).unwrap();
+        assert_eq!(composite.opacity, 0.5);
+
+        let grade: crate::color::ColorGrade =
+            serde_json::from_str(r#"{"filter":"Noir","filter_strength":0.7}"#).unwrap();
+        assert_eq!(grade.filter, Some(crate::color::ColorFilter::Noir));
+        assert_eq!(grade.filter_strength, 0.7);
+
+        let text: crate::text::RichText = serde_json::from_str(r#"{"content":"Hello"}"#).unwrap();
+        assert_eq!(text.content, "Hello");
+        assert_eq!(text.font_size_px, 48);
+
+        let strip: crate::audio::AudioChannelStrip =
+            serde_json::from_str(r#"{"gain_db":-3.0,"fades":{"fade_in":10}}"#).unwrap();
+        assert_eq!(strip.gain_db, -3.0);
+        assert_eq!(strip.fades.fade_in, Frame(10));
+        assert_eq!(strip.fades.fade_out, Frame(0));
+    }
 }

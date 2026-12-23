@@ -21,6 +21,7 @@ impl Default for SafeAreaGuide {
 
 /// Optional text decoration layers (#81).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TextEffects {
     pub stroke_px: u16,
     pub stroke_color: Option<String>,
@@ -31,7 +32,8 @@ pub struct TextEffects {
 }
 
 /// Per-glyph style span `[char_start, char_end)` (#80).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GlyphSpan {
     pub char_start: usize,
     pub char_end: usize,
@@ -47,6 +49,7 @@ fn default_font_fallbacks() -> Vec<String> {
 
 /// Rich text element with optional curve path (#80–#82).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RichText {
     pub content: String,
     pub font_family: String,
@@ -63,6 +66,12 @@ pub struct RichText {
     /// Optional in/loop animation preset.
     #[serde(default)]
     pub animation: Option<TextAnimation>,
+}
+
+impl Default for RichText {
+    fn default() -> Self {
+        RichText::plain("")
+    }
 }
 
 impl RichText {

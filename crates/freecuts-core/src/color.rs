@@ -503,6 +503,7 @@ pub fn compute_histogram(rgb_pixels: &[[u8; 3]]) -> Histogram256 {
 
 /// Lift/gamma/gain color wheels (#54).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ColorWheels {
     pub lift: [f32; 4],  // RGB + luma
     pub gamma: [f32; 4], // RGB + luma
@@ -517,6 +518,7 @@ impl Default for ColorWheels {
 
 /// RGB + luma curve control points in `[0.0, 1.0]` (#55).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ColorCurves {
     pub luma: Vec<(f32, f32)>,
     pub r: Vec<(f32, f32)>,
@@ -533,6 +535,7 @@ impl Default for ColorCurves {
 
 /// HSL + white balance + LOG->Rec.709 conversion settings (#56–#58).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct HslAdjust {
     pub hue_deg: f32,
     pub saturation: f32,
@@ -540,6 +543,7 @@ pub struct HslAdjust {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WhiteBalance {
     pub temperature_k: u32,
     pub tint: f32,
@@ -561,6 +565,7 @@ pub struct Hdr10Metadata {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ColorGrade {
     pub wheels: ColorWheels,
     pub curves: ColorCurves,

@@ -156,6 +156,7 @@ impl Mask {
 
 /// Chroma key and despill matte edge parameters (#49, #50).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ChromaKey {
     pub enabled: bool,
     pub key_rgb: [f32; 3],
@@ -351,6 +352,7 @@ impl PerFrameMaskEdit {
 
 /// AI background removal, hair refinement, and per-frame mask editing state (#51).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BackgroundRemovalState {
     pub enabled: bool,
     pub model_id: String,
@@ -405,6 +407,7 @@ impl BackgroundRemovalState {
 
 /// Full clip compositing state (#38–#51).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CompositeState {
     pub blend_mode: BlendMode,
     /// Layer opacity in `[0.0, 1.0]` (#39).

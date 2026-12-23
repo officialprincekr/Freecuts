@@ -1,10 +1,14 @@
 //! freecuts-render: renders a [`Timeline`] to an MP4 through the FFmpeg CLI.
 //!
-//! First working pipeline (W1): every video-track clip becomes a deterministic
-//! solid-color segment (color derived from the clip name), gaps render black.
-//! Overlapping clips composite painter-style: the first track wins, matching
-//! the editor preview. Segments are spliced with an exact-frame `concat`, so
-//! the output frame count always equals the timeline duration in frames.
+//! Every video-track clip becomes one segment: imported media files are
+//! decoded, trimmed to their source-in window at playback speed and fitted
+//! to the export frame; generator clips render their lavfi source; anything
+//! else falls back to a deterministic solid color (from the clip name), and
+//! gaps render black. Overlapping clips composite painter-style: the first
+//! track wins, matching the editor preview. Segments are spliced with an
+//! exact-frame `concat`, so the output frame count always equals the
+//! timeline duration in frames. Audio comes from audio tracks and from
+//! video clips' own soundtracks.
 //!
 //! The wgpu compositor replaces the solid segments later; the CLI contract
 //! (timeline in, file out) stays the same.
@@ -14,6 +18,7 @@ pub mod gpu_bridge;
 pub mod sequence;
 pub mod stabilize;
 
+use freecuts_core::color::ColorFilter;
 use freecuts_core::time::{Fps, Frame};
 use freecuts_core::{Generator, Timeline};
 use std::fmt;
@@ -329,6 +334,14 @@ struct Span {
     color: (u8, u8, u8),
     generator: Option<Generator>,
     speed_milli: u32,
+    /// Owning clip (merging only ever joins spans of one clip, or two gaps).
+    clip_id: Option<u64>,
+    /// Imported media file for a media clip (video or image).
+    media_path: Option<String>,
+    /// First source frame of the clip (its trim-in point).
+    source_in: i64,
+    reversed: bool,
+    freeze_frame: Option<i64>,
 }
 
 struct Segment {
@@ -338,6 +351,31 @@ struct Segment {
     generator: Option<Generator>,
     /// Playback speed in milli-multiples (1000 = 1x).
     speed_milli: u32,
+    clip_id: Option<u64>,
+    media_path: Option<String>,
+    source_in: i64,
+    /// Timeline frames already elapsed inside the owning clip at `start`
+    /// (range exports advance this when they slice a segment).
+    clip_offset: i64,
+    reversed: bool,
+    freeze_frame: Option<i64>,
+}
+
+/// What an imported file is, decided by extension for input wiring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MediaKind {
+    Video,
+    Image,
+    Audio,
+}
+
+fn media_kind(path: &str) -> MediaKind {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "avif" => MediaKind::Image,
+        "mp3" | "wav" | "aac" | "ogg" | "flac" | "m4a" | "opus" => MediaKind::Audio,
+        _ => MediaKind::Video,
+    }
 }
 
 /// Deterministic palette pick: hash the clip name, index a fixed palette.
@@ -384,6 +422,11 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                     color: clip_color(&clip.name),
                     generator: clip.generator,
                     speed_milli: clip.speed_milli,
+                    clip_id: Some(clip.id.0),
+                    media_path: clip.media_path.clone(),
+                    source_in: clip.source_in.as_i64(),
+                    reversed: clip.reversed,
+                    freeze_frame: clip.freeze_frame.map(|f| f.as_i64()),
                 },
             ));
         }
@@ -412,6 +455,12 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                 color: s.color,
                 generator: s.generator,
                 speed_milli: s.speed_milli,
+                clip_id: s.clip_id,
+                media_path: s.media_path.clone(),
+                source_in: s.source_in,
+                clip_offset: (a.as_i64() - s.start.as_i64()).max(0),
+                reversed: s.reversed,
+                freeze_frame: s.freeze_frame,
             },
             None => Segment {
                 start: a,
@@ -419,15 +468,33 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                 color: (0, 0, 0),
                 generator: None,
                 speed_milli: 1000,
+                clip_id: None,
+                media_path: None,
+                source_in: 0,
+                clip_offset: 0,
+                reversed: false,
+                freeze_frame: None,
             },
         };
-        if let Some(last) = out.last_mut()
-            && last.start.as_i64() + last.frames == a.as_i64()
-            && last.color == seg.color
-            && last.generator == seg.generator
-            && last.speed_milli == seg.speed_milli
-        {
-            last.frames += seg.frames;
+        // Merge neighbours only within one clip, or gap-to-gap: merging two
+        // different media clips would strand the second one's source offset.
+        let mergeable = match (out.last(), &seg) {
+            (Some(last), seg) => {
+                last.start.as_i64() + last.frames == a.as_i64()
+                    && match (last.clip_id, seg.clip_id) {
+                        (Some(x), Some(y)) => x == y,
+                        (None, None) => {
+                            last.color == seg.color
+                                && last.generator == seg.generator
+                                && last.speed_milli == seg.speed_milli
+                        }
+                        _ => false,
+                    }
+            }
+            _ => false,
+        };
+        if mergeable {
+            out.last_mut().expect("checked above").frames += seg.frames;
             continue;
         }
         out.push(seg);
@@ -435,14 +502,32 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
     Ok(out)
 }
 
+/// One audio layer in a span: a sine generator, a span of an imported
+/// media file, or silence from a clip with no usable audio.
+#[derive(Clone, Debug, PartialEq)]
+enum AudioSrc {
+    Silent,
+    Sine(u32),
+    /// `start_sec` is the source time at this span's first frame.
+    Media {
+        path: String,
+        start_sec: f64,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct AudioLayer {
+    src: AudioSrc,
+    speed_milli: u32,
+}
+
 /// One contiguous span of the audio timeline.
 #[derive(Clone, Debug, PartialEq)]
 struct AudioSeg {
     frames: i64,
-    /// Layers active in this span: sine frequency (None = silent clip) and
-    /// playback speed. Empty means silence. Overlapping clips stack here
-    /// instead of being dropped.
-    layers: Vec<(Option<u32>, u32)>,
+    /// Layers active in this span. Empty means silence. Overlapping clips
+    /// stack here instead of being dropped.
+    layers: Vec<AudioLayer>,
 }
 
 /// Covers [0, duration) with audio-track content and silence, split at every
@@ -453,25 +538,64 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
     if duration.as_i64() == 0 {
         return Vec::new();
     }
-    let mut spans: Vec<(Frame, Frame, Option<u32>, u32)> = Vec::new();
+    let fps_v = {
+        let r = timeline.fps.rational();
+        if r.den() == 0 { 30.0 } else { r.num() as f64 / r.den() as f64 }
+    };
+    // Span: (start, end, layer template, clip start, source-in, speed).
+    // The media start time is resolved per elementary interval below.
+    #[derive(Clone)]
+    struct ASpan {
+        start: Frame,
+        end: Frame,
+        src: AudioSrc,
+        speed_milli: u32,
+        clip_start: i64,
+        source_in: i64,
+    }
+    let mut spans: Vec<ASpan> = Vec::new();
     let mut any = false;
     for track in &timeline.tracks {
-        if !matches!(track.kind, freecuts_core::TrackKind::Audio) || track.muted {
+        if track.muted || track.hidden {
+            continue;
+        }
+        let is_audio_track = matches!(track.kind, freecuts_core::TrackKind::Audio);
+        let is_video_track = matches!(track.kind, freecuts_core::TrackKind::Video);
+        if !is_audio_track && !is_video_track {
             continue;
         }
         for clip in &track.clips {
-            let freq = match clip.generator {
-                Some(Generator::Sine { freq_hz }) => Some(freq_hz),
-                _ => None,
+            let src = match clip.generator {
+                Some(Generator::Sine { freq_hz }) => AudioSrc::Sine(freq_hz),
+                _ => match &clip.media_path {
+                    // Audio tracks carry any file; video tracks only contribute
+                    // sound when the file is actually a video. Reversed and
+                    // frozen clips stay silent rather than playing wrong audio.
+                    Some(path)
+                        if (is_audio_track || media_kind(path) == MediaKind::Video)
+                            && !clip.reversed
+                            && clip.freeze_frame.is_none() =>
+                    {
+                        AudioSrc::Media { path: path.clone(), start_sec: 0.0 }
+                    }
+                    _ => AudioSrc::Silent,
+                },
             };
-            any |= freq.is_some();
-            spans.push((clip.start, clip.end(), freq, clip.speed_milli));
+            any |= !matches!(src, AudioSrc::Silent);
+            spans.push(ASpan {
+                start: clip.start,
+                end: clip.end(),
+                src,
+                speed_milli: clip.speed_milli,
+                clip_start: clip.start.as_i64(),
+                source_in: clip.source_in.as_i64(),
+            });
         }
     }
     if !any {
         return Vec::new();
     }
-    let mut cuts: Vec<Frame> = spans.iter().flat_map(|(s, e, _, _)| [*s, *e]).collect();
+    let mut cuts: Vec<Frame> = spans.iter().flat_map(|s| [s.start, s.end]).collect();
     cuts.extend([Frame::ZERO, duration]);
     cuts.sort();
     cuts.dedup();
@@ -481,12 +605,23 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
         if b <= a {
             continue;
         }
-        let mut layers: Vec<(Option<u32>, u32)> = spans
+        let mut layers: Vec<AudioLayer> = spans
             .iter()
-            .filter(|(s, e, _, _)| *s <= a && *e >= b)
-            .map(|(_, _, f, sp)| (*f, *sp))
+            .filter(|s| s.start <= a && s.end >= b)
+            .map(|s| {
+                let src = match &s.src {
+                    AudioSrc::Media { path, .. } => {
+                        let elapsed = (a.as_i64() - s.clip_start).max(0) as f64;
+                        let src_frame =
+                            s.source_in as f64 + elapsed * (s.speed_milli as f64 / 1000.0);
+                        AudioSrc::Media { path: path.clone(), start_sec: src_frame / fps_v }
+                    }
+                    other => other.clone(),
+                };
+                AudioLayer { src, speed_milli: s.speed_milli }
+            })
             .collect();
-        layers.sort();
+        layers.sort_by_key(|l| l.speed_milli);
         let seg = AudioSeg { frames: (b - a).as_i64(), layers };
         if let Some(last) = out.last_mut()
             && last.layers == seg.layers
@@ -499,8 +634,9 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
     out
 }
 
-/// Keeps only the [start, end) frame range of the audio segments.
-fn slice_audio(segs: &[AudioSeg], start: Frame, end: Frame) -> Vec<AudioSeg> {
+/// Keeps only the [start, end) frame range of the audio segments, advancing
+/// media layers' source times by the frames cut from the left.
+fn slice_audio(segs: &[AudioSeg], start: Frame, end: Frame, fps_v: f64) -> Vec<AudioSeg> {
     let (r0, r1) = (start.as_i64(), end.as_i64());
     let mut out = Vec::new();
     let mut cursor = 0i64;
@@ -513,7 +649,23 @@ fn slice_audio(segs: &[AudioSeg], start: Frame, end: Frame) -> Vec<AudioSeg> {
         if b <= a {
             continue;
         }
-        out.push(AudioSeg { frames: b - a, layers: seg.layers.clone() });
+        let cut = (a - s0) as f64;
+        let layers = seg
+            .layers
+            .iter()
+            .map(|l| {
+                let src = match &l.src {
+                    AudioSrc::Media { path, start_sec } => AudioSrc::Media {
+                        path: path.clone(),
+                        start_sec: start_sec
+                            + cut * (l.speed_milli as f64 / 1000.0) / fps_v.max(1.0),
+                    },
+                    other => other.clone(),
+                };
+                AudioLayer { src, speed_milli: l.speed_milli }
+            })
+            .collect();
+        out.push(AudioSeg { frames: b - a, layers });
     }
     out
 }
@@ -525,10 +677,16 @@ fn fps_value(fps: &str) -> f64 {
     if d == 0.0 { 30.0 } else { n / d }
 }
 
-/// Audio half of the graph: sine/silence sources per layer, pitch-preserving
-/// atempo for speed changes, exact trim, amix of stacked layers, then concat
-/// into [aout].
-fn audio_graph(segs: &[AudioSeg], fps: &str) -> String {
+/// Audio half of the graph: sine/silence/media sources per layer, pitch-
+/// preserving atempo for speed changes, exact trim, amix of stacked layers,
+/// then concat into [aout]. `media_index` maps a file path to its ffmpeg
+/// input number; layers whose file has no audio stream read as silence.
+fn audio_graph(
+    segs: &[AudioSeg],
+    fps: &str,
+    media_index: &std::collections::HashMap<String, usize>,
+    media_has_audio: &std::collections::HashMap<String, bool>,
+) -> String {
     let fps_v = fps_value(fps);
     let mut parts = Vec::with_capacity(segs.len() * 2 + 1);
     for (i, seg) in segs.iter().enumerate() {
@@ -540,20 +698,31 @@ fn audio_graph(segs: &[AudioSeg], fps: &str) -> String {
             continue;
         }
         let mut layer_labels = String::new();
-        for (k, (freq, speed_milli)) in seg.layers.iter().enumerate() {
-            let speed = (*speed_milli as f64 / 1000.0).clamp(0.5, 100.0);
+        for (k, layer) in seg.layers.iter().enumerate() {
+            let speed = (layer.speed_milli as f64 / 1000.0).clamp(0.5, 100.0);
             let tempo = if (speed - 1.0).abs() < f64::EPSILON {
                 String::new()
             } else {
                 // atempo changes tempo without changing pitch: the point of #29.
                 format!(",atempo={speed}")
             };
-            let source = match freq {
-                Some(f) => format!(
+            let source = match &layer.src {
+                AudioSrc::Sine(f) => format!(
                     "sine=frequency={f}:sample_rate=48000:duration={}",
                     seg.frames as f64 * speed / fps_v + 1.0
                 ),
-                None => "anullsrc=r=48000:cl=mono".to_string(),
+                AudioSrc::Media { path, start_sec } => {
+                    match (media_index.get(path), media_has_audio.get(path)) {
+                        (Some(idx), Some(true)) => {
+                            let end_sec = start_sec + seg.frames as f64 * speed / fps_v + 0.1;
+                            format!(
+                                "[{idx}:a]atrim=start={start_sec:.3}:end={end_sec:.3},asetpts=PTS-STARTPTS,aresample=48000"
+                            )
+                        }
+                        _ => "anullsrc=r=48000:cl=mono".to_string(),
+                    }
+                }
+                AudioSrc::Silent => "anullsrc=r=48000:cl=mono".to_string(),
             };
             let label = if seg.layers.len() == 1 { format!("a{i}") } else { format!("l{i}_{k}") };
             parts.push(format!(
@@ -642,14 +811,18 @@ fn filter_graph(
     width: u32,
     height: u32,
     font: Option<&std::path::Path>,
+    media_index: &std::collections::HashMap<String, usize>,
 ) -> String {
+    let fps_v = fps_value(fps);
+    let scale_pad = format!(
+        "scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
+    );
     let mut parts = Vec::with_capacity(segments.len() + 1);
     for (i, seg) in segments.iter().enumerate() {
-        let source = source_expr(seg, fps, width, height, font);
+        let speed = seg.speed_milli as f64 / 1000.0;
         // Speed: advance source time by the speed factor, then resample back
         // to project fps. Slowing down interpolates frames optically
         // (minterpolate); speeding up drops frames.
-        let speed = seg.speed_milli as f64 / 1000.0;
         let retime = if (speed - 1.0).abs() < f64::EPSILON {
             String::new()
         } else if speed < 1.0 {
@@ -659,14 +832,357 @@ fn filter_graph(
         } else {
             format!(",setpts=PTS/{speed},fps={fps}")
         };
+        let chain = match (
+            &seg.media_path,
+            media_index.get(seg.media_path.as_deref().unwrap_or("")),
+        ) {
+            (Some(path), Some(idx)) => {
+                let idx = *idx;
+                if let Some(frozen) =
+                    seg.freeze_frame.filter(|_| media_kind(path) == MediaKind::Video)
+                {
+                    // Hold one source frame for the whole segment.
+                    format!(
+                        "[{idx}:v]trim=start_frame={frozen}:end_frame={},setpts=PTS-STARTPTS,{scale_pad},loop=loop=-1:size=1:start=0",
+                        frozen + 1
+                    )
+                } else if media_kind(path) == MediaKind::Image {
+                    // Looped image input: one still, held for the segment.
+                    format!("[{idx}:v]setpts=PTS-STARTPTS,{scale_pad}")
+                } else {
+                    // Video: trim the window this segment plays (source-in plus
+                    // frames already elapsed in the clip, at playback speed),
+                    // optionally reverse it, then fit the export frame.
+                    let src_start =
+                        (seg.source_in as f64 + seg.clip_offset as f64 * speed).round() as i64;
+                    let src_frames = ((seg.frames as f64 * speed).round() as i64).max(1);
+                    let reverse = if seg.reversed { ",reverse" } else { "" };
+                    let pad_secs = seg.frames as f64 / fps_v.max(1.0) + 1.0;
+                    format!(
+                        "[{idx}:v]trim=start_frame={src_start}:end_frame={}{reverse},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={pad_secs:.3},{scale_pad}",
+                        src_start + src_frames
+                    )
+                }
+            }
+            _ => source_expr(seg, fps, width, height, font),
+        };
+        // Retime applies to generator and video-media segments; a frozen
+        // frame and a still image have no frame rate to remap.
+        let is_still = seg.freeze_frame.is_some()
+            || matches!(&seg.media_path, Some(p) if media_kind(p) == MediaKind::Image);
+        let retime = if is_still { String::new() } else { retime };
         parts.push(format!(
-            "{source}{retime},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]",
+            "{chain}{retime},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]",
             seg.frames
         ));
     }
     let labels: String = (0..segments.len()).map(|i| format!("[v{i}]")).collect();
     parts.push(format!("{}concat=n={}:v=1:a=0[out]", labels, segments.len()));
     parts.join(";")
+}
+
+/// (contrast, brightness, saturation, gamma, hue degrees, shadow RGB tint)
+/// for one named look at full strength; strength lerps toward neutral.
+fn look_params(f: ColorFilter) -> (f64, f64, f64, f64, f64, (f64, f64, f64)) {
+    use ColorFilter::*;
+    match f {
+        Vintage => (1.05, 0.02, 0.75, 1.0, -5.0, (0.08, 0.02, -0.06)),
+        Noir => (1.18, -0.03, 0.0, 1.0, 0.0, (0.0, 0.0, 0.0)),
+        Warm => (1.03, 0.01, 1.05, 1.0, 0.0, (0.12, 0.04, -0.08)),
+        Cool => (1.03, 0.0, 1.02, 1.0, 0.0, (-0.08, -0.02, 0.12)),
+        Fade => (0.88, 0.08, 0.9, 1.05, 0.0, (0.02, 0.02, 0.02)),
+        Punch => (1.2, 0.0, 1.35, 1.0, 0.0, (0.0, 0.0, 0.0)),
+        Cinematic => (1.12, -0.01, 0.95, 1.0, -4.0, (0.03, -0.02, -0.02)),
+        Dreamy => (0.95, 0.05, 1.05, 1.1, 0.0, (0.02, 0.0, 0.03)),
+        Retro => (1.05, 0.02, 0.8, 1.05, 8.0, (0.06, 0.02, -0.04)),
+        Neon => (1.15, 0.0, 1.5, 1.0, -10.0, (0.04, -0.06, 0.08)),
+        Mono => (1.08, 0.0, 0.0, 1.0, 0.0, (0.0, 0.0, 0.0)),
+        Summer => (1.06, 0.04, 1.25, 1.0, 0.0, (0.06, 0.03, -0.04)),
+        Cyberpunk => (1.1, 0.0, 1.4, 1.0, 15.0, (0.05, -0.08, 0.1)),
+        Portrait => (1.02, 0.03, 1.05, 1.02, 0.0, (0.04, 0.01, -0.02)),
+        Film => (1.08, 0.01, 0.9, 1.0, 0.0, (0.04, 0.0, -0.03)),
+        Moody => (1.18, -0.05, 0.9, 1.0, 0.0, (0.0, 0.0, 0.02)),
+        Sunset => (1.08, 0.02, 1.1, 1.0, -3.0, (0.12, 0.03, -0.08)),
+        Arctic => (1.05, 0.02, 1.05, 1.0, 0.0, (-0.06, 0.0, 0.1)),
+        Emerald => (1.08, 0.0, 1.15, 1.0, 10.0, (-0.05, 0.1, -0.03)),
+        Rose => (1.04, 0.02, 1.1, 1.0, 0.0, (0.1, -0.02, -0.05)),
+        Coffee => (1.05, 0.02, 0.9, 1.0, 0.0, (0.08, 0.01, -0.06)),
+        Chrome => (1.25, 0.02, 0.15, 1.0, 0.0, (0.0, 0.0, 0.02)),
+        Dreamcore => (0.95, 0.06, 1.2, 1.08, 6.0, (0.03, 0.0, 0.05)),
+        Lomo => (1.15, -0.02, 1.2, 1.05, 0.0, (0.06, 0.02, -0.04)),
+        Matrix => (1.1, -0.02, 1.2, 1.0, -18.0, (-0.06, 0.12, -0.04)),
+        Amber => (1.06, 0.02, 1.08, 1.0, 0.0, (0.14, 0.05, -0.1)),
+        Glacier => (1.04, 0.02, 1.05, 1.0, 0.0, (-0.04, 0.02, 0.14)),
+        Cocoa => (1.05, 0.01, 0.95, 1.0, 0.0, (0.07, 0.01, -0.05)),
+        Lavender => (1.03, 0.02, 1.05, 1.0, 4.0, (0.05, -0.02, 0.08)),
+        Citrus => (1.08, 0.03, 1.3, 1.0, -6.0, (0.06, 0.04, -0.03)),
+        Steel => (1.15, 0.0, 0.55, 1.0, 0.0, (-0.02, -0.01, 0.03)),
+        Sangria => (1.08, 0.0, 1.15, 1.0, -8.0, (0.1, -0.04, -0.02)),
+        Jade => (1.06, 0.01, 1.15, 1.0, 12.0, (-0.04, 0.08, 0.0)),
+        Sakura => (1.02, 0.04, 1.12, 1.05, 3.0, (0.08, 0.0, -0.03)),
+        Cobalt => (1.08, 0.0, 1.12, 1.0, -6.0, (-0.05, -0.02, 0.12)),
+        Rust => (1.1, 0.0, 1.05, 1.0, -4.0, (0.11, 0.02, -0.07)),
+        Moss => (1.05, -0.01, 1.05, 1.0, 8.0, (-0.03, 0.08, -0.04)),
+        Denim => (1.08, -0.01, 1.05, 1.0, -2.0, (-0.04, -0.01, 0.07)),
+        Peach => (1.03, 0.04, 1.12, 1.05, 2.0, (0.09, 0.03, -0.05)),
+        Plum => (1.06, 0.0, 1.12, 1.0, 6.0, (0.07, -0.03, 0.06)),
+        Sand => (1.04, 0.03, 0.92, 1.0, 0.0, (0.08, 0.04, -0.05)),
+        Forest => (1.08, -0.02, 1.12, 1.0, 10.0, (-0.04, 0.09, -0.02)),
+        Ice => (1.05, 0.03, 1.02, 1.0, 0.0, (-0.05, 0.01, 0.13)),
+        Lava => (1.12, 0.01, 1.25, 1.0, -10.0, (0.13, -0.02, -0.08)),
+        Storm => (1.14, -0.02, 0.85, 1.0, 0.0, (-0.03, -0.02, 0.04)),
+        Tangerine => (1.06, 0.03, 1.28, 1.0, -4.0, (0.1, 0.04, -0.06)),
+        Opal => (1.02, 0.04, 1.08, 1.06, 5.0, (0.03, 0.02, 0.05)),
+        Onyx => (1.2, -0.04, 0.35, 1.0, 0.0, (0.0, 0.0, 0.0)),
+        Sage => (1.04, 0.02, 1.0, 1.0, 6.0, (-0.02, 0.06, -0.01)),
+        Rubine => (1.08, 0.01, 1.2, 1.0, -12.0, (0.11, -0.03, -0.01)),
+    }
+}
+
+fn lerp(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+/// One filter-chain step per ffmpeg filter, neutral steps omitted.
+fn look_filters(f: ColorFilter, strength: f32) -> Vec<String> {
+    let t = (strength as f64).clamp(0.0, 1.0);
+    let (c, b, s, g, h, (rs, gs, bs)) = look_params(f);
+    let mut out = vec![format!(
+        "eq=contrast={:.3}:brightness={:.3}:saturation={:.3}:gamma={:.3}",
+        lerp(1.0, c, t),
+        lerp(0.0, b, t),
+        lerp(1.0, s, t),
+        lerp(1.0, g, t)
+    )];
+    let hue = lerp(0.0, h, t);
+    if hue.abs() > 0.01 {
+        out.push(format!("hue=h={hue:.2}"));
+    }
+    let (rs, gs, bs) = (lerp(0.0, rs, t), lerp(0.0, gs, t), lerp(0.0, bs, t));
+    if rs.abs() > 0.005 || gs.abs() > 0.005 || bs.abs() > 0.005 {
+        out.push(format!("colorbalance=rs={rs:.3}:gs={gs:.3}:bs={bs:.3}"));
+    }
+    out
+}
+
+fn drawtext_color(raw: &Option<String>) -> String {
+    match raw.as_deref() {
+        Some(v) if v.starts_with('#') && v.len() == 7 => {
+            format!("0x{}", v[1..].to_ascii_uppercase())
+        }
+        Some(v) if v.chars().all(|c| c.is_ascii_alphabetic()) && !v.is_empty() => {
+            v.to_ascii_lowercase()
+        }
+        _ => "white".to_string(),
+    }
+}
+
+/// Builds the overlay pass filter chain (per-clip filters with time enables,
+/// then text), or None when the timeline has neither. `range` clips windows
+/// to a frame range and rebases times to its start (range exports).
+/// Returns the chain and temp text files the caller must delete.
+fn overlay_chain(
+    timeline: &Timeline,
+    height: u32,
+    range: Option<(i64, i64)>,
+) -> Result<Option<(String, Vec<PathBuf>)>, RenderError> {
+    let fps_v = {
+        let r = timeline.fps.rational();
+        if r.den() == 0 { 30.0 } else { r.num() as f64 / r.den() as f64 }
+    };
+    let (r0, r1) = range.unwrap_or((0, timeline.duration().as_i64()));
+    let window = |start: i64, end: i64| -> Option<(f64, f64)> {
+        let a = start.max(r0);
+        let b = end.min(r1);
+        (b > a).then(|| ((a - r0) as f64 / fps_v, (b - r0) as f64 / fps_v))
+    };
+    let enable = |s: f64, e: f64| format!(":enable='between(t,{s:.3},{e:.3})'");
+    let mut steps: Vec<String> = Vec::new();
+    let mut text_files: Vec<PathBuf> = Vec::new();
+
+    // Per-clip color looks.
+    for track in &timeline.tracks {
+        if track.hidden || !matches!(track.kind, freecuts_core::TrackKind::Video) {
+            continue;
+        }
+        for clip in &track.clips {
+            let (Some(filter), strength) =
+                (clip.color_grade.filter, clip.color_grade.filter_strength)
+            else {
+                continue;
+            };
+            if strength <= 0.01 {
+                continue;
+            }
+            let Some((s, e)) = window(clip.start.as_i64(), clip.end().as_i64()) else {
+                continue;
+            };
+            for f in look_filters(filter, strength) {
+                steps.push(format!("{f}{}", enable(s, e)));
+            }
+        }
+    }
+
+    // Text clips (titles and captions).
+    let has_text = timeline
+        .tracks
+        .iter()
+        .any(|t| matches!(t.kind, freecuts_core::TrackKind::Text) && !t.hidden);
+    if has_text {
+        let font = write_font()?;
+        let font_arg = font.display().to_string().replace('\\', "/").replace(':', "\\:");
+        for track in &timeline.tracks {
+            if track.hidden || !matches!(track.kind, freecuts_core::TrackKind::Text) {
+                continue;
+            }
+            for clip in &track.clips {
+                let rich = clip.rich_text.as_ref();
+                let content = rich
+                    .map(|r| r.content.trim().to_string())
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or_else(|| clip.name.trim().to_string());
+                if content.trim().is_empty() {
+                    continue;
+                }
+                let Some((s, e)) = window(clip.start.as_i64(), clip.end().as_i64()) else {
+                    continue;
+                };
+                let file = std::env::temp_dir().join(format!(
+                    "freecuts-text-{}-{}.txt",
+                    std::process::id(),
+                    text_files.len()
+                ));
+                std::fs::write(&file, &content)?;
+                let file_arg = file.display().to_string().replace('\\', "/").replace(':', "\\:");
+                text_files.push(file);
+                let fontsize = rich
+                    .map(|r| r.font_size_px as f64 * height as f64 / 720.0)
+                    .filter(|v| *v >= 10.0)
+                    .map(|v| v.round() as i64)
+                    .unwrap_or((height as i64 / 14).max(12))
+                    .clamp(10, 240);
+                let mut expr = format!(
+                    "drawtext=fontfile='{font_arg}':textfile='{file_arg}':fontsize={fontsize}:fontcolor={}:x=(w-text_w)/2:y=(h-text_h)/2",
+                    rich.map(|r| drawtext_color(&r.color)).unwrap_or_else(|| "white".into())
+                );
+                if let Some(rich) = rich {
+                    if rich.effects.stroke_px > 0 {
+                        expr.push_str(&format!(
+                            ":borderw={}:bordercolor={}",
+                            rich.effects.stroke_px,
+                            drawtext_color(&rich.effects.stroke_color)
+                        ));
+                    }
+                    if rich.effects.shadow_px > 0 {
+                        expr.push_str(&format!(
+                            ":shadowcolor={}:shadowx={}:shadowy={}",
+                            drawtext_color(&rich.effects.shadow_color),
+                            rich.effects.shadow_px,
+                            rich.effects.shadow_px
+                        ));
+                    }
+                }
+                expr.push_str(&enable(s, e));
+                steps.push(expr);
+            }
+        }
+    }
+
+    if steps.is_empty() {
+        for f in text_files {
+            let _ = std::fs::remove_file(f);
+        }
+        return Ok(None);
+    }
+    Ok(Some((steps.join(","), text_files)))
+}
+
+/// Second encode pass applying the overlay chain; audio and chapters copy.
+fn apply_overlay_pass(
+    input: &Path,
+    out_path: &Path,
+    chain: &str,
+    settings: &RenderSettings,
+    warnings: &mut Vec<String>,
+) -> Result<(), RenderError> {
+    let (encoder, selection_warnings) = select_encoder(settings);
+    warnings.extend(selection_warnings);
+    let mut cmd = Command::new(ffmpeg_bin());
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i"]).arg(input);
+    cmd.args(["-vf", chain, "-map_chapters", "0", "-c:a", "copy"]);
+    if encoder == software_encoder(settings.codec) {
+        cmd.args(settings.encoder_args());
+    } else {
+        cmd.args(["-c:v", &encoder, "-b:v", "6M", "-pix_fmt", "yuv420p"]);
+    }
+    cmd.args(["-threads", "1", "-fflags", "+bitexact", "-flags:v", "+bitexact"]);
+    cmd.arg(out_path);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let child = cmd.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            RenderError::FfmpegMissing
+        } else {
+            RenderError::Io(e)
+        }
+    })?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err(RenderError::FfmpegFailed {
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Renders pass 1, then (when the timeline carries looks or text) pass 2
+/// with overlays. A failed overlay pass falls back to the pass-1 file.
+#[allow(clippy::too_many_arguments)]
+fn render_with_overlays(
+    timeline: &Timeline,
+    segments: &[Segment],
+    audio: &[AudioSeg],
+    fps: &str,
+    chapters: Option<&Path>,
+    range: Option<(i64, i64)>,
+    out_path: &Path,
+    settings: &RenderSettings,
+    warnings: &mut Vec<String>,
+) -> Result<(), RenderError> {
+    let overlay = match overlay_chain(timeline, settings.height, range) {
+        Ok(v) => v,
+        Err(e) => {
+            warnings.push(format!("overlay setup failed ({e}); exporting without text/filters"));
+            None
+        }
+    };
+    let Some((chain, text_files)) = overlay else {
+        return render_segments(segments, audio, fps, chapters, out_path, settings, warnings);
+    };
+    let temp = std::env::temp_dir().join(format!(
+        "freecuts-overlay-{}-{}.mp4",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0)
+    ));
+    let result = (|| -> Result<(), RenderError> {
+        render_segments(segments, audio, fps, chapters, &temp, settings, warnings)?;
+        match apply_overlay_pass(&temp, out_path, &chain, settings, warnings) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                warnings.push(format!("text/filter pass failed ({e}); exporting without overlays"));
+                std::fs::copy(&temp, out_path)?;
+                Ok(())
+            }
+        }
+    })();
+    let _ = std::fs::remove_file(&temp);
+    for f in text_files {
+        let _ = std::fs::remove_file(f);
+    }
+    result
 }
 
 /// Half-open frame range for range export: [start, end).
@@ -723,15 +1239,55 @@ fn run_ffmpeg(
         .iter()
         .any(|s| matches!(s.generator, Some(Generator::Timecode | Generator::Counter { .. })));
     let font = if needs_text { Some(write_font()?) } else { None };
-    let mut graph = filter_graph(segments, fps, settings.width, settings.height, font.as_deref());
+    // Media inputs, deduplicated by path in first-use order. The chapter
+    // file (when present) is input 0, so media indices start after it.
+    let mut media_paths: Vec<String> = Vec::new();
+    let note_path = |p: &String, media_paths: &mut Vec<String>| {
+        if !media_paths.contains(p) {
+            media_paths.push(p.clone());
+        }
+    };
+    for seg in segments {
+        if let Some(p) = &seg.media_path {
+            note_path(p, &mut media_paths);
+        }
+    }
+    for seg in audio {
+        for layer in &seg.layers {
+            if let AudioSrc::Media { path, .. } = &layer.src {
+                note_path(path, &mut media_paths);
+            }
+        }
+    }
+    let input_base = if chapters.is_some() { 1 } else { 0 };
+    let media_index: std::collections::HashMap<String, usize> =
+        media_paths.iter().enumerate().map(|(i, p)| (p.clone(), input_base + i)).collect();
+    // A video file without an audio stream must not reach an [idx:a] branch.
+    let mut media_has_audio: std::collections::HashMap<String, bool> =
+        std::collections::HashMap::new();
+    for p in &media_paths {
+        let has = match media_kind(p) {
+            MediaKind::Image => false,
+            _ => probe_audio_codec(Path::new(p)).map(|c| c.is_some()).unwrap_or(false),
+        };
+        media_has_audio.insert(p.clone(), has);
+    }
+    let mut graph =
+        filter_graph(segments, fps, settings.width, settings.height, font.as_deref(), &media_index);
     if !audio.is_empty() {
         graph.push(';');
-        graph.push_str(&audio_graph(audio, fps));
+        graph.push_str(&audio_graph(audio, fps, &media_index, &media_has_audio));
     }
     let mut cmd = Command::new(ffmpeg_bin());
     cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
     if let Some(chapters) = chapters {
         cmd.arg("-i").arg(chapters);
+    }
+    for p in &media_paths {
+        if media_kind(p) == MediaKind::Image {
+            cmd.args(["-loop", "1", "-framerate", fps]);
+        }
+        cmd.arg("-i").arg(p);
     }
     cmd.args(["-filter_complex", &graph, "-map", "[out]"]);
     if !audio.is_empty() {
@@ -820,11 +1376,13 @@ pub fn render_timeline(
     let has_chapters = write_chapters(timeline, &chapter_path)?;
     let mut warnings = Vec::new();
     let audio = audio_segments(timeline);
-    let result = render_segments(
+    let result = render_with_overlays(
+        timeline,
         &segments,
         &audio,
         &fps,
         if has_chapters { Some(&chapter_path) } else { None },
+        None,
         out_path,
         settings,
         &mut warnings,
@@ -861,6 +1419,12 @@ pub fn render_timeline_range(
                 color: s.color,
                 generator: s.generator,
                 speed_milli: s.speed_milli,
+                clip_id: s.clip_id,
+                media_path: s.media_path.clone(),
+                source_in: s.source_in,
+                clip_offset: s.clip_offset + (r0 - s0),
+                reversed: s.reversed,
+                freeze_frame: s.freeze_frame,
             })
         })
         .collect();
@@ -868,9 +1432,20 @@ pub fn render_timeline_range(
         return Err(RenderError::EmptyRange);
     }
     let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
+    let fps_v = fps_value(&fps);
     let mut warnings = Vec::new();
-    let audio = slice_audio(&audio_segments(timeline), range.start, range.end);
-    render_segments(&clipped, &audio, &fps, None, out_path, settings, &mut warnings)?;
+    let audio = slice_audio(&audio_segments(timeline), range.start, range.end, fps_v);
+    render_with_overlays(
+        timeline,
+        &clipped,
+        &audio,
+        &fps,
+        None,
+        Some((range.start.as_i64(), range.end.as_i64())),
+        out_path,
+        settings,
+        &mut warnings,
+    )?;
     let (encoder, _) = select_encoder(settings);
     Ok(RenderReport { encoder, warnings })
 }
@@ -1177,6 +1752,42 @@ mod tests {
         std::env::temp_dir().join(format!("{name}-{}.mp4", std::process::id()))
     }
 
+    fn test_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("freecuts-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A 4s 320x240 testsrc clip with a 440Hz tone, as a stand-in for a
+    /// phone video import.
+    fn make_test_video(dir: &Path) -> std::path::PathBuf {
+        let src = dir.join("src.mp4");
+        let status = Command::new(ffmpeg_bin())
+            .args(["-y", "-v", "error"])
+            .args(["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=4"])
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4"])
+            .args(["-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        src
+    }
+
+    /// Average color of the first frame, as (r, g, b).
+    fn first_pixel(path: &Path) -> (u8, u8, u8) {
+        let out = Command::new(ffmpeg_bin())
+            .args(["-v", "error", "-i"])
+            .arg(path)
+            .args(["-frames:v", "1", "-vf", "scale=1:1,format=rgb24", "-f", "rawvideo", "-"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "pixel probe failed");
+        assert!(out.stdout.len() >= 3);
+        (out.stdout[0], out.stdout[1], out.stdout[2])
+    }
+
     #[test]
     fn proxy_generation_halves_dimensions() {
         if !ffmpeg_available() {
@@ -1312,6 +1923,149 @@ mod tests {
         let out = tmp_out("freecuts-render-count");
         render_timeline(&sample_timeline(), &out, &RenderSettings::default()).unwrap();
         assert_eq!(probe_frames(&out).unwrap(), 90);
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn renders_photo_clip_held_for_its_duration() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let dir = test_dir("photo");
+        let png = dir.join("photo.png");
+        let status = Command::new(ffmpeg_bin())
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=320x240"])
+            .args(["-frames:v", "1"])
+            .arg(&png)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "photo", Frame(0), Frame(60))), &mut tl)
+            .unwrap();
+        tl.track_mut(track).unwrap().clips[0].media_path = Some(png.display().to_string());
+        let out = tmp_out("freecuts-render-photo");
+        let settings = RenderSettings { width: 320, height: 240, ..Default::default() };
+        render_timeline(&tl, &out, &settings).unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 60);
+        let (r, g, b) = first_pixel(&out);
+        assert!(r > 180 && g < 80 && b < 80, "photo should render red, got ({r}, {g}, {b})");
+        let _ = std::fs::remove_file(&out);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renders_video_clip_with_trim_audio_and_speed() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let dir = test_dir("video");
+        let src = make_test_video(&dir);
+        let settings = RenderSettings { width: 320, height: 240, ..Default::default() };
+
+        // Trimmed: play source frames [30, 90) for 60 timeline frames.
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "clip", Frame(0), Frame(60))), &mut tl)
+            .unwrap();
+        {
+            let clip = &mut tl.track_mut(track).unwrap().clips[0];
+            clip.media_path = Some(src.display().to_string());
+            clip.source_in = Frame(30);
+        }
+        let out = tmp_out("freecuts-render-video");
+        render_timeline(&tl, &out, &settings).unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 60);
+        assert!(
+            probe_audio_codec(&out).unwrap().is_some(),
+            "video clip audio must reach the export"
+        );
+        let _ = std::fs::remove_file(&out);
+
+        // 2x speed: the same 60 timeline frames consume 120 source frames.
+        tl.track_mut(track).unwrap().clips[0].speed_milli = 2000;
+        let out2 = tmp_out("freecuts-render-video2x");
+        render_timeline(&tl, &out2, &settings).unwrap();
+        assert_eq!(probe_frames(&out2).unwrap(), 60);
+        let _ = std::fs::remove_file(&out2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renders_text_overlay_in_its_window_only() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let video = tl.add_track(TrackKind::Video, "V1");
+        let text = tl.add_track(TrackKind::Text, "T1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(video, "bg", Frame(0), Frame(60))), &mut tl).unwrap();
+        tl.track_mut(video).unwrap().clips[0].generator =
+            Some(Generator::Solid { r: 30, g: 30, b: 30 });
+        h.execute(Box::new(InsertClipCmd::new(text, "Title", Frame(0), Frame(30))), &mut tl)
+            .unwrap();
+        let mut rich = freecuts_core::RichText::plain("HELLO");
+        rich.font_size_px = 160;
+        tl.track_mut(text).unwrap().clips[0].rich_text = Some(rich);
+        let out = tmp_out("freecuts-render-text");
+        let settings = RenderSettings { width: 320, height: 240, ..Default::default() };
+        render_timeline(&tl, &out, &settings).unwrap();
+        assert_eq!(probe_frames(&out).unwrap(), 60);
+        // Frame 15 (inside the text window) has bright text pixels; frame 45
+        // (after it) is back to the plain dark background.
+        let bright = |frame: i64| -> usize {
+            let probe = Command::new(ffmpeg_bin())
+                .args(["-v", "error", "-i"])
+                .arg(&out)
+                .args([
+                    "-vf",
+                    &format!("select='eq(n\\,{frame})',scale=128:96,format=gray"),
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "rawvideo",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            assert!(probe.status.success() && !probe.stdout.is_empty());
+            probe.stdout.iter().filter(|b| **b > 150).count()
+        };
+        let inside = bright(15);
+        let after = bright(45);
+        assert!(inside > 20, "text window should have bright pixels, got {inside}");
+        assert_eq!(after, 0, "text must be gone after its window");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn renders_mono_filter_to_grayscale() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "red", Frame(0), Frame(30))), &mut tl)
+            .unwrap();
+        {
+            let clip = &mut tl.track_mut(track).unwrap().clips[0];
+            clip.generator = Some(Generator::Solid { r: 255, g: 0, b: 0 });
+            clip.color_grade.filter = Some(ColorFilter::Mono);
+            clip.color_grade.filter_strength = 1.0;
+        }
+        let out = tmp_out("freecuts-render-mono");
+        let settings = RenderSettings { width: 320, height: 240, ..Default::default() };
+        render_timeline(&tl, &out, &settings).unwrap();
+        let (r, g, b) = first_pixel(&out);
+        assert!(
+            (r as i32 - g as i32).abs() < 10 && (g as i32 - b as i32).abs() < 10 && r > 40,
+            "mono filter should gray the red frame, got ({r}, {g}, {b})"
+        );
         let _ = std::fs::remove_file(&out);
     }
 
