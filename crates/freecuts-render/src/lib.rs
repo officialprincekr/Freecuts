@@ -1134,10 +1134,10 @@ fn fit_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
 }
 
 /// Base-segment opacity/mask premultiply (the base composites over black).
-/// Piecewise-linear geq factor for keyframed opacity at clip frame
-/// (clip_offset + N); holds the first/last key outside its span.
-fn opacity_key_expr(keys: &[(i64, f32)], clip_offset: i64) -> String {
-    let f = format!("({clip_offset}+N)");
+/// Piecewise-linear expression for a keyframed property at clip frame
+/// (clip_offset + `var`); holds the first/last key outside its span.
+fn key_expr(keys: &[(i64, f32)], clip_offset: i64, var: &str) -> String {
+    let f = format!("({clip_offset}+{var})");
     let last = keys.last().copied().unwrap_or((0, 1.0));
     let mut expr = format!("{:.4}", last.1 as f64);
     for pair in keys.windows(2).rev() {
@@ -1164,7 +1164,7 @@ fn opacity_mask_expr(seg: &Segment, width: u32, height: u32) -> String {
         ));
     }
     if let Some(keys) = &seg.opacity_keys {
-        let anim = opacity_key_expr(keys, seg.clip_offset);
+        let anim = key_expr(keys, seg.clip_offset, "N");
         // Base track has nothing to composite against: dim the RGB instead
         // (the final yuv conversion would drop a set alpha).
         parts.push(format!(
@@ -1586,7 +1586,17 @@ fn overlay_clip_chain(
     }
     let sw = ((width as f64 * t.size[0] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
     let sh = ((height as f64 * t.size[1] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
-    chain.push_str(&format!(",scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1"));
+    match clip.animations.curve("scale").filter(|c| !c.is_empty()) {
+        // Keyframed scale: the scale filter re-evaluates per frame (n).
+        Some(curve) => {
+            let keys: Vec<(i64, f32)> =
+                curve.keys().iter().map(|k| (k.frame.as_i64(), k.value as f32)).collect();
+            let e = key_expr(&keys, elapsed, "n");
+            chain.push_str(&format!(",scale=w='{sw}*({e})':h='{sh}*({e})':eval=frame,setsar=1"));
+        }
+        None => chain
+            .push_str(&format!(",scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1")),
+    }
     let is_hsl_blend = matches!(clip.composite.blend_mode, BlendMode::Hue | BlendMode::Saturation);
     if blend_mode_name(clip.composite.blend_mode).is_some() || is_hsl_blend {
         chain.push_str(&format!(",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"));
@@ -1653,7 +1663,7 @@ fn overlay_clip_chain(
         if let Some(curve) = clip.animations.curve("opacity").filter(|c| !c.is_empty()) {
             let keys: Vec<(i64, f32)> =
                 curve.keys().iter().map(|k| (k.frame.as_i64(), k.value as f32)).collect();
-            let anim = opacity_key_expr(&keys, elapsed);
+            let anim = key_expr(&keys, elapsed, "N");
             chain.push_str(&format!(
                 ",geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='({anim})*alpha(X\\,Y)'"
             ));
@@ -1763,14 +1773,38 @@ fn overlay_chain(
                     }
                     None => {
                         let pos = clip.composite.transform.position;
-                        let x = format!(
-                            "({:.0}-(overlay_w/2))",
-                            (pos[0] as f64 * width as f64).round()
-                        );
-                        let y = format!(
-                            "({:.0}-(overlay_h/2))",
-                            (pos[1] as f64 * height as f64).round()
-                        );
+                        // With an animated scale the overlay size changes per
+                        // frame, so the centring math must too (overlay_w is
+                        // fixed at init).
+                        let t = clip.composite.transform;
+                        let sw = (width as f64 * t.size[0] as f64 * t.scale as f64).round();
+                        let sh = (height as f64 * t.size[1] as f64 * t.scale as f64).round();
+                        let elapsed = (win_start - clip.start.as_i64()).max(0);
+                        let anim =
+                            clip.animations.curve("scale").filter(|c| !c.is_empty()).map(|c| {
+                                let keys: Vec<(i64, f32)> = c
+                                    .keys()
+                                    .iter()
+                                    .map(|k| (k.frame.as_i64(), k.value as f32))
+                                    .collect();
+                                key_expr(&keys, elapsed, "n")
+                            });
+                        let (x, y) = match anim {
+                            Some(e) => (
+                                format!("({:.0}-({sw}*({e}))/2)", pos[0] as f64 * width as f64),
+                                format!("({:.0}-({sh}*({e}))/2)", pos[1] as f64 * height as f64),
+                            ),
+                            None => (
+                                format!(
+                                    "({:.0}-(overlay_w/2))",
+                                    (pos[0] as f64 * width as f64).round()
+                                ),
+                                format!(
+                                    "({:.0}-(overlay_h/2))",
+                                    (pos[1] as f64 * height as f64).round()
+                                ),
+                            ),
+                        };
                         graph.push(format!(
                             "{cur}[{label}]overlay=x='{x}':y='{y}':eof_action=pass{}[vout{layer_no}]",
                             enable(s, e)
@@ -3155,6 +3189,34 @@ mod tests {
         assert!(r0 < 40, "frame 0 should be transparent (black), got {r0}");
         assert!(r8 > 80 && r8 < 220, "frame 8 should be mid fade, got {r8}");
         assert!(r20 > 200, "frame 20 should be fully opaque, got {r20}");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn scale_animation_resizes_the_overlay() {
+        if !ffmpeg_available() {
+            return;
+        }
+        use freecuts_core::keyframe::{Interpolation, Keyframe};
+        let mut tl = solid_timeline((255, 0, 0), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (255, 255, 255), 0, 30);
+        {
+            let curve = tl.track_mut(top).unwrap().clips[0].animations.curve_mut("scale");
+            curve.insert(Keyframe::new(Frame(0), 0.5, Interpolation::Linear));
+            curve.insert(Keyframe::new(Frame(29), 1.0, Interpolation::Linear));
+        }
+        let out = tmp_out("freecuts-render-scaleanim");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r0, g0, _) = pixel_at_frame(&out, 0, 0.05, 0.5);
+        let (r1, g1, _) = pixel_at_frame(&out, 25, 0.05, 0.5);
+        assert!(
+            r0 > 150 && g0 < 90,
+            "small overlay should leave red at the edge, got ({r0}, {g0})"
+        );
+        assert!(
+            r1 > 150 && g1 > 150,
+            "grown overlay should cover the edge with white, got ({r1}, {g1})"
+        );
         let _ = std::fs::remove_file(&out);
     }
 

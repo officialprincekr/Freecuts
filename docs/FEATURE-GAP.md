@@ -15,7 +15,7 @@ Status: ✅ works end-to-end · 🟡 partial · ❌ missing
 | Undo / redo | ✅ | ✅ | ✅ (toolbar ops) |
 | Transitions (12 kinds) | ✅ | ✅ | ✅ (xfade, pixel-tested) |
 | Keyframed opacity animation | ✅ | ✅ | ✅ (pixel-tested) |
-| Keyframed scale / position | ✅ | ✅ | ❌ (opacity only) |
+| Keyframed scale / position | ✅ | ✅ | 🟡 (opacity + scale; position static) |
 | Speed ramp (curve) | ✅ | ✅ | 🟡 UI only, not rendered |
 
 ## Composite & effects
