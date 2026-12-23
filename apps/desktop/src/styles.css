@@ -1530,6 +1530,7 @@ body {
   top: 0;
   right: 0;
   bottom: 0;
+  z-index: 0;
   width: 88px;
   border: 0;
   border-radius: 0 12px 12px 0;
@@ -1547,6 +1548,9 @@ body {
   position: relative;
   z-index: 1;
   width: 100%;
+  /* Opaque so the delete action stays hidden until the row slides away;
+     the page colour keeps the borderless home look. */
+  background: var(--bg);
   transition: transform var(--motion-fast) var(--ease);
   touch-action: pan-y;
 }
