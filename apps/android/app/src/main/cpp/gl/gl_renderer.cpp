@@ -114,6 +114,10 @@ void GlRenderer::setSizes(int videoW, int videoH, int surfaceW, int surfaceH) {
 
 void GlRenderer::setTransform(const float st[16]) { std::memcpy(st_, st, sizeof(st_)); }
 
+void GlRenderer::viewport(int out[4]) const {
+    for (int i = 0; i < 4; ++i) out[i] = viewport_[i];
+}
+
 void GlRenderer::draw(GLuint texture) {
     glViewport(viewport_[0], viewport_[1], viewport_[2], viewport_[3]);
     glClearColor(0.f, 0.f, 0.f, 1.f);

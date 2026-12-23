@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +46,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import android.net.Uri
+import com.freecuts.app.nle.engine.Exporter
 import com.freecuts.app.nle.engine.GlPreviewView
 import com.freecuts.app.nle.engine.ThumbnailFactory
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +57,7 @@ import com.freecuts.app.nle.model.NleProject
 import com.freecuts.app.nle.model.NleTrack
 import com.freecuts.app.nle.model.TrackKind
 import com.freecuts.app.nle.theme.NleColors
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -90,6 +94,13 @@ fun EditorScreen(
     var playing by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
+    // Export dialog state.
+    var exportOpen by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableStateOf(0f) }
+    var exportResult by remember { mutableStateOf<String?>(null) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    var exportHeight by remember { mutableStateOf(720) }
 
     fun apply(next: NleProject) {
         undo = (undo + project).takeLast(50)
@@ -214,7 +225,7 @@ fun EditorScreen(
                 Spacer(modifier = Modifier.weight(1f))
                 Text("1080p · ${project.fps}fps", color = NleColors.TextMuted, fontSize = 12.sp)
                 Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = { scope.launch { store.save(path, project) } }) {
+                TextButton(onClick = { exportOpen = true }) {
                     Text("Export", color = NleColors.Accent, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -495,6 +506,87 @@ fun EditorScreen(
                 }
             }
         }
+    }
+
+    if (exportOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!exporting) exportOpen = false },
+            title = { Text(if (exportResult != null) "Exported" else "Export MP4") },
+            text = {
+                Column {
+                    when {
+                        exportResult != null ->
+                            Text(
+                                exportResult ?: "",
+                                fontSize = 12.sp,
+                                color = NleColors.TextMuted,
+                            )
+                        exporting -> {
+                            Text("Rendering ${(exportProgress * 100).toInt()}%")
+                            LinearProgressIndicator(
+                                progress = { exportProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        else -> {
+                            Text("Resolution", color = NleColors.TextMuted)
+                            Row {
+                                listOf(720, 1080).forEach { h ->
+                                    TextButton(onClick = { exportHeight = h }) {
+                                        Text(
+                                            if (exportHeight == h) "${h}p ✓" else "${h}p",
+                                            color = if (exportHeight == h) NleColors.Accent else NleColors.Text,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    exportError?.let { Text(it, color = NleColors.AccentRed, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                if (exportResult != null) {
+                    TextButton(onClick = {
+                        exportOpen = false
+                        exportResult = null
+                    }) { Text("Done") }
+                } else if (!exporting) {
+                    TextButton(onClick = {
+                        exporting = true
+                        exportProgress = 0f
+                        exportError = null
+                        scope.launch {
+                            try {
+                                val width = ((exportHeight * 16) / 9 / 2) * 2
+                                val file = File(
+                                    context.filesDir,
+                                    "exports/${project.name.replace(' ', '_')}-${System.currentTimeMillis()}.mp4",
+                                )
+                                val result = Exporter(context).export(
+                                    project = project,
+                                    outFile = file,
+                                    width = width,
+                                    height = exportHeight,
+                                    onProgress = { exportProgress = it },
+                                )
+                                exportResult = result.path
+                            } catch (e: Exception) {
+                                exportError = e.message ?: "Export failed"
+                            } finally {
+                                exporting = false
+                            }
+                        }
+                    }) { Text("Export") }
+                }
+            },
+            dismissButton = {
+                if (!exporting) {
+                    TextButton(onClick = { exportOpen = false }) { Text("Cancel") }
+                }
+            },
+            containerColor = NleColors.Panel,
+        )
     }
 
     if (picking) {

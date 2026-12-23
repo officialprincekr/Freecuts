@@ -18,6 +18,8 @@ public:
     /// inside a surface of `surfaceW`x`surfaceH`.
     void setSizes(int videoW, int videoH, int surfaceW, int surfaceH);
     void setTransform(const float st[16]);
+    /// Current letterboxed viewport as {x, y, w, h}.
+    void viewport(int out[4]) const;
     /// `texture` must be a bound GL_TEXTURE_EXTERNAL_OES texture.
     void draw(GLuint texture);
     void release();

@@ -20,7 +20,21 @@ bool EglCore::init() {
         LOGE("eglInitialize failed");
         return false;
     }
-    const EGLint attribs[] = {
+    // Prefer a recordable config: MediaCodec input surfaces require
+    // EGL_RECORDABLE_ANDROID. It still works for SurfaceView windows.
+    const EGLint recordableAttribs[] = {
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, 8,
+        EGL_DEPTH_SIZE, 0,
+        EGL_STENCIL_SIZE, 0,
+        EGL_RECORDABLE_ANDROID, 1,
+        EGL_NONE,
+    };
+    const EGLint plainAttribs[] = {
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
         EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
         EGL_RED_SIZE, 8,
@@ -32,9 +46,11 @@ bool EglCore::init() {
         EGL_NONE,
     };
     EGLint count = 0;
-    if (!eglChooseConfig(display_, attribs, &config_, 1, &count) || count < 1) {
-        LOGE("eglChooseConfig failed");
-        return false;
+    if (!eglChooseConfig(display_, recordableAttribs, &config_, 1, &count) || count < 1) {
+        if (!eglChooseConfig(display_, plainAttribs, &config_, 1, &count) || count < 1) {
+            LOGE("eglChooseConfig failed");
+            return false;
+        }
     }
     const EGLint contextAttribs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, contextAttribs);

@@ -18,5 +18,11 @@ object NativeGl {
 
     external fun draw(handle: Long, texture: Int)
 
+    /** Draws one frame into a MediaCodec input surface at `ptsNanos`. */
+    external fun drawToEncoder(handle: Long, texture: Int, ptsNanos: Long)
+
+    /** Writes a black frame into a MediaCodec input surface at `ptsNanos`. */
+    external fun clearToEncoder(handle: Long, ptsNanos: Long)
+
     external fun release(handle: Long)
 }
