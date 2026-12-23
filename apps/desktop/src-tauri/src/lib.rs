@@ -132,6 +132,58 @@ fn default_project_path(app: tauri::AppHandle, name: String) -> Result<String, S
     Ok(dir.join(format!("{safe}.fctsproj")).display().to_string())
 }
 
+/// Sanitizes a user-entered project name into a file-safe stem.
+fn safe_project_name(name: &str) -> String {
+    let safe: String = name
+        .trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
+        .collect();
+    safe.trim().to_string()
+}
+
+/// Renames a saved project in place. Returns the new path.
+#[tauri::command]
+fn rename_project(path: String, new_name: String) -> Result<String, String> {
+    let old = std::path::Path::new(&path);
+    let dir = old.parent().ok_or("project path has no parent directory")?;
+    let safe = safe_project_name(&new_name);
+    if safe.is_empty() {
+        return Err("project name is empty".into());
+    }
+    let target = dir.join(format!("{safe}.fctsproj"));
+    if target == old {
+        return Ok(path);
+    }
+    if target.exists() {
+        return Err(format!("a project named \"{safe}\" already exists"));
+    }
+    std::fs::rename(old, &target).map_err(|e| e.to_string())?;
+    Ok(target.display().to_string())
+}
+
+/// Deletes a saved project file.
+#[tauri::command]
+fn delete_project(path: String) -> Result<(), String> {
+    std::fs::remove_file(&path).map_err(|e| e.to_string())
+}
+
+/// Copies a project next to the original as "<name> copy". Returns the copy's path.
+#[tauri::command]
+fn duplicate_project(path: String) -> Result<String, String> {
+    let old = std::path::Path::new(&path);
+    let dir = old.parent().ok_or("project path has no parent directory")?;
+    let stem = old.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or("project".into());
+    let mut candidate = dir.join(format!("{stem} copy.fctsproj"));
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = dir.join(format!("{stem} copy {n}.fctsproj"));
+        n += 1;
+    }
+    std::fs::copy(old, &candidate).map_err(|e| e.to_string())?;
+    Ok(candidate.display().to_string())
+}
+
 fn fps_of(num: i64, den: i64) -> Fps {
     Fps::new(num.max(1), den.max(1))
 }
@@ -448,6 +500,9 @@ pub fn run() {
             default_project_path,
             export_file,
             list_projects,
+            rename_project,
+            delete_project,
+            duplicate_project,
             find_filler_cuts,
             list_media,
             apply_text_style,

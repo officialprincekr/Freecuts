@@ -176,6 +176,70 @@ export function installDevPreviewMock(): void {
       ]),
     list_projects: () => JSON.stringify(readPreviewProjects()),
     default_project_path: (args) => `/data/app/${String(args?.name ?? "Untitled")}.fctsproj`,
+    rename_project: (args) => {
+      const path = String(args?.path ?? "");
+      const dir = path.split("/").slice(0, -1).join("/");
+      const safe = String(args?.newName ?? "")
+        .trim()
+        .replace(/[^A-Za-z0-9._ -]/g, "_");
+      if (!safe) throw new Error("project name is empty");
+      const target = `${dir}/${safe}.fctsproj`;
+      if (target === path) return path;
+      const rows = readPreviewProjects();
+      if (rows.some((r) => r.path === target)) {
+        throw new Error(`a project named "${safe}" already exists`);
+      }
+      try {
+        const content = localStorage.getItem(`${PROJECT_KEY_PREFIX}${path}`);
+        localStorage.setItem(
+          PROJECTS_KEY,
+          JSON.stringify(
+            rows.map((r) => (r.path === path ? { ...r, path: target, name: safe } : r)),
+          ),
+        );
+        if (content !== null) {
+          localStorage.removeItem(`${PROJECT_KEY_PREFIX}${path}`);
+          localStorage.setItem(`${PROJECT_KEY_PREFIX}${target}`, content);
+        }
+      } catch {
+        // Storage is optional.
+      }
+      return target;
+    },
+    delete_project: (args) => {
+      const path = String(args?.path ?? "");
+      try {
+        localStorage.setItem(
+          PROJECTS_KEY,
+          JSON.stringify(readPreviewProjects().filter((r) => r.path !== path)),
+        );
+        localStorage.removeItem(`${PROJECT_KEY_PREFIX}${path}`);
+      } catch {
+        // Storage is optional.
+      }
+      return null;
+    },
+    duplicate_project: (args) => {
+      const path = String(args?.path ?? "");
+      const stem = path.split("/").pop()?.replace(/\.fctsproj$/, "") ?? "project";
+      let target = `/data/app/${stem} copy.fctsproj`;
+      let n = 2;
+      while (readPreviewProjects().some((r) => r.path === target)) {
+        target = `/data/app/${stem} copy ${n}.fctsproj`;
+        n += 1;
+      }
+      try {
+        const content = localStorage.getItem(`${PROJECT_KEY_PREFIX}${path}`) ?? "";
+        const name = target.split("/").pop()?.replace(/\.fctsproj$/, "") ?? "copy";
+        const rows = readPreviewProjects();
+        rows.unshift({ path: target, name, modified: Math.floor(Date.now() / 1000) });
+        localStorage.setItem(PROJECTS_KEY, JSON.stringify(rows));
+        localStorage.setItem(`${PROJECT_KEY_PREFIX}${target}`, content);
+      } catch {
+        // Storage is optional.
+      }
+      return target;
+    },
     export_file: () => "/data/app/exports/export.json",
     media_thumbnail: async (args) => {
       const path = String(args?.path ?? "");

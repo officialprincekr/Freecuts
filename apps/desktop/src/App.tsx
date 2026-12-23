@@ -120,15 +120,64 @@ export function App() {
   }, []);
 
   // Reload the saved projects whenever the editor closes.
-  useEffect(() => {
-    if (project) return;
+  const refreshProjects = () => {
     invoke<string>("list_projects")
       .then((json) => {
         const parsed: unknown = JSON.parse(json);
         setProjects(Array.isArray(parsed) ? (parsed as ProjectRow[]) : []);
       })
       .catch(() => setProjects([]));
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (project) return;
+    refreshProjects();
   }, [project]);
+
+  // ---- project row actions (rename / duplicate / delete) ----
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const submitRename = async () => {
+    if (!renaming) return;
+    try {
+      const target: string = await invoke("rename_project", {
+        path: renaming.path,
+        newName: renaming.name,
+      });
+      if (path === renaming.path) setPath(target);
+      setRenaming(null);
+      refreshProjects();
+      toast("Project renamed");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const duplicateProject = async (p: string) => {
+    try {
+      await invoke("duplicate_project", { path: p });
+      setMenuFor(null);
+      refreshProjects();
+      toast("Project duplicated");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const removeProject = async (p: string) => {
+    try {
+      await invoke("delete_project", { path: p });
+      if (path === p) setPath("");
+      setMenuFor(null);
+      setDeleting(null);
+      refreshProjects();
+      toast("Project deleted");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
 
   // Project cards show a rendered first frame; one call per path.
   const [projectThumbs, setProjectThumbs] = useState<Record<string, string>>({});
@@ -361,45 +410,111 @@ export function App() {
           <ul className="project-list">
             {filteredProjects.map((row) => (
               <li key={row.path}>
-                <button
-                  type="button"
-                  className="project-row"
-                  onClick={() => {
-                    setPath(row.path);
-                    void (async () => {
-                      try {
-                        const json: string = await invoke("open_project", { path: row.path });
-                        const parsed = JSON.parse(json) as Project;
-                        showEditor(parsed);
-                        setSavedJson(JSON.stringify(parsed));
-                        setError(null);
-                      } catch (e) {
-                        setError(String(e));
-                      }
-                    })();
-                  }}
-                >
-                  {projectThumbs[row.path] ? (
-                    <img
-                      className="project-thumb project-thumb-img"
-                      src={assetSrc(projectThumbs[row.path])}
-                      alt=""
+                {renaming?.path === row.path ? (
+                  <div className="project-rename-row">
+                    <input
+                      className="input grow"
+                      aria-label="Project name"
+                      autoFocus
+                      value={renaming.name}
+                      onChange={(e) => setRenaming({ path: row.path, name: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void submitRename();
+                        else if (e.key === "Escape") setRenaming(null);
+                      }}
                     />
-                  ) : (
-                    <span className="project-thumb" aria-hidden="true">
-                      {row.name.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <span className="project-meta">
-                    <strong>{row.name}</strong>
-                    <span className="hint">
-                      {row.modified ? new Date(row.modified * 1000).toLocaleString() : ""}
-                    </span>
-                  </span>
-                  <span className="project-kebab" aria-hidden="true">
-                    <Icon name="more" size={18} />
-                  </span>
-                </button>
+                    <button className="btn btn-accent" onClick={() => void submitRename()}>
+                      Save
+                    </button>
+                    <button className="btn" onClick={() => setRenaming(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="project-item">
+                    <button
+                      type="button"
+                      className="project-row"
+                      onClick={() => {
+                        setPath(row.path);
+                        void (async () => {
+                          try {
+                            const json: string = await invoke("open_project", { path: row.path });
+                            const parsed = JSON.parse(json) as Project;
+                            showEditor(parsed);
+                            setSavedJson(JSON.stringify(parsed));
+                            setError(null);
+                          } catch (e) {
+                            setError(String(e));
+                          }
+                        })();
+                      }}
+                    >
+                      {projectThumbs[row.path] ? (
+                        <img
+                          className="project-thumb project-thumb-img"
+                          src={assetSrc(projectThumbs[row.path])}
+                          alt=""
+                        />
+                      ) : (
+                        <span className="project-thumb" aria-hidden="true">
+                          {row.name.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="project-meta">
+                        <strong>{row.name}</strong>
+                        <span className="hint">
+                          {row.modified ? new Date(row.modified * 1000).toLocaleString() : ""}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="project-kebab"
+                      aria-label={`Options for ${row.name}`}
+                      aria-expanded={menuFor === row.path}
+                      onClick={() => {
+                        setMenuFor(menuFor === row.path ? null : row.path);
+                        setDeleting(null);
+                      }}
+                    >
+                      <Icon name="more" size={18} />
+                    </button>
+                    {menuFor === row.path && (
+                      <div className="project-menu" role="menu">
+                        <button
+                          role="menuitem"
+                          onClick={() => {
+                            setRenaming({ path: row.path, name: row.name });
+                            setMenuFor(null);
+                          }}
+                        >
+                          Rename
+                        </button>
+                        <button role="menuitem" onClick={() => void duplicateProject(row.path)}>
+                          Duplicate
+                        </button>
+                        {deleting === row.path ? (
+                          <button
+                            role="menuitem"
+                            className="project-menu-danger"
+                            onClick={() => void removeProject(row.path)}
+                          >
+                            Delete for good?
+                          </button>
+                        ) : (
+                          <button
+                            role="menuitem"
+                            className="project-menu-danger"
+                            onClick={() => setDeleting(row.path)}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </li>
             ))}
           </ul>

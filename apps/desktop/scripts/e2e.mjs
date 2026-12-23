@@ -753,5 +753,48 @@ run(
   { noCatalog: true, nav: ["Home", "Settings"], quick: [], searchInput: true },
 );
 
+// 26. Project rows: create + save, then rename / duplicate / delete via the kebab.
+run(
+  "project row actions",
+  `${BASE}/?frame=phone`,
+  `(async () => { ${helpers}
+    await wait(500);
+    byText("button", "New project")?.click();
+    await wait(500);
+    byText("button", "Save")?.click();
+    await wait(400);
+    document.querySelector('button[aria-label="Close editor"]')?.click();
+    await wait(500);
+    const rows = () => document.querySelectorAll(".project-item").length;
+    const created = rows();
+    // Rename.
+    document.querySelector('.project-kebab')?.click();
+    await wait(150);
+    byText("button", "Rename")?.click();
+    await wait(150);
+    const input = document.querySelector('input[aria-label="Project name"]');
+    setValue(input, "My Renamed");
+    byText("button", "Save")?.click();
+    await wait(500);
+    const renamed = [...document.querySelectorAll(".project-meta strong")].map((s) => s.textContent).some((t) => t === "My Renamed");
+    // Duplicate.
+    document.querySelector('.project-kebab')?.click();
+    await wait(150);
+    byText("button", "Duplicate")?.click();
+    await wait(500);
+    const afterDuplicate = rows();
+    // Delete (two-step confirm).
+    document.querySelector('.project-kebab')?.click();
+    await wait(150);
+    byText("button", "Delete")?.click();
+    await wait(150);
+    byText("button", "Delete for good?")?.click();
+    await wait(500);
+    const afterDelete = rows();
+    return JSON.stringify({ created, renamed, afterDuplicate, afterDelete });
+  })()`,
+  { created: 1, renamed: true, afterDuplicate: 2, afterDelete: 1 },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
