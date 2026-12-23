@@ -1,0 +1,150 @@
+#include "gl/gl_renderer.h"
+
+#include <android/log.h>
+#include <cstring>
+
+#define LOG_TAG "FreeCutsGL"
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+namespace {
+
+const char* kVertex = R"(#version 300 es
+uniform mat4 uMvp;
+uniform mat4 uSt;
+in vec2 aPos;
+in vec2 aTex;
+out vec2 vTex;
+void main() {
+    gl_Position = uMvp * vec4(aPos, 0.0, 1.0);
+    vTex = (uSt * vec4(aTex, 0.0, 1.0)).xy;
+}
+)";
+
+const char* kFragment = R"(#version 300 es
+#extension GL_OES_EGL_image_external_essl3 : require
+precision mediump float;
+uniform samplerExternalOES uTex;
+in vec2 vTex;
+out vec4 fragColor;
+void main() {
+    fragColor = texture(uTex, vTex);
+}
+)";
+
+GLuint compile(GLenum type, const char* src) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &src, nullptr);
+    glCompileShader(shader);
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (ok != GL_TRUE) {
+        char log[1024];
+        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+        LOGE("shader compile failed: %s", log);
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+}  // namespace
+
+GlRenderer::~GlRenderer() { release(); }
+
+bool GlRenderer::init() {
+    GLuint vs = compile(GL_VERTEX_SHADER, kVertex);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, kFragment);
+    if (vs == 0 || fs == 0) return false;
+    program_ = glCreateProgram();
+    glAttachShader(program_, vs);
+    glAttachShader(program_, fs);
+    glLinkProgram(program_);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = GL_FALSE;
+    glGetProgramiv(program_, GL_LINK_STATUS, &ok);
+    if (ok != GL_TRUE) {
+        char log[1024];
+        glGetProgramInfoLog(program_, sizeof(log), nullptr, log);
+        LOGE("program link failed: %s", log);
+        return false;
+    }
+    aPos_ = glGetAttribLocation(program_, "aPos");
+    aTex_ = glGetAttribLocation(program_, "aTex");
+    uMvp_ = glGetUniformLocation(program_, "uMvp");
+    uSt_ = glGetUniformLocation(program_, "uSt");
+    uTex_ = glGetUniformLocation(program_, "uTex");
+
+    // Full-screen triangle strip; tex Y is flipped for SurfaceTexture.
+    const float quad[] = {
+        -1.f, -1.f, 0.f, 1.f,
+         1.f, -1.f, 1.f, 1.f,
+        -1.f,  1.f, 0.f, 0.f,
+         1.f,  1.f, 1.f, 0.f,
+    };
+    glGenBuffers(1, &vbo_);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return true;
+}
+
+void GlRenderer::setSizes(int videoW, int videoH, int surfaceW, int surfaceH) {
+    if (videoW <= 0 || videoH <= 0 || surfaceW <= 0 || surfaceH <= 0) {
+        viewport_[0] = 0;
+        viewport_[1] = 0;
+        viewport_[2] = surfaceW;
+        viewport_[3] = surfaceH;
+        return;
+    }
+    const float videoAspect = static_cast<float>(videoW) / static_cast<float>(videoH);
+    const float surfaceAspect = static_cast<float>(surfaceW) / static_cast<float>(surfaceH);
+    int w = surfaceW;
+    int h = surfaceH;
+    if (videoAspect > surfaceAspect) {
+        h = static_cast<int>(surfaceW / videoAspect);
+    } else {
+        w = static_cast<int>(surfaceH * videoAspect);
+    }
+    viewport_[0] = (surfaceW - w) / 2;
+    viewport_[1] = (surfaceH - h) / 2;
+    viewport_[2] = w;
+    viewport_[3] = h;
+}
+
+void GlRenderer::setTransform(const float st[16]) { std::memcpy(st_, st, sizeof(st_)); }
+
+void GlRenderer::draw(GLuint texture) {
+    glViewport(viewport_[0], viewport_[1], viewport_[2], viewport_[3]);
+    glClearColor(0.f, 0.f, 0.f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (program_ == 0) return;
+    glUseProgram(program_);
+    const float mvp[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    glUniformMatrix4fv(uMvp_, 1, GL_FALSE, mvp);
+    glUniformMatrix4fv(uSt_, 1, GL_FALSE, st_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
+    glUniform1i(uTex_, 0);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glEnableVertexAttribArray(static_cast<GLuint>(aPos_));
+    glVertexAttribPointer(static_cast<GLuint>(aPos_), 2, GL_FLOAT, GL_FALSE, 16, nullptr);
+    glEnableVertexAttribArray(static_cast<GLuint>(aTex_));
+    glVertexAttribPointer(
+        static_cast<GLuint>(aTex_), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<void*>(8));
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(static_cast<GLuint>(aPos_));
+    glDisableVertexAttribArray(static_cast<GLuint>(aTex_));
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void GlRenderer::release() {
+    if (vbo_ != 0) {
+        glDeleteBuffers(1, &vbo_);
+        vbo_ = 0;
+    }
+    if (program_ != 0) {
+        glDeleteProgram(program_);
+        program_ = 0;
+    }
+}

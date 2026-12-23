@@ -1,0 +1,35 @@
+#pragma once
+
+#include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
+#include <cstdint>
+
+/// Draws an external (SurfaceTexture/OES) texture full-screen with a
+/// letterboxed fit. One instance per GL context.
+class GlRenderer {
+public:
+    GlRenderer() = default;
+    ~GlRenderer();
+    GlRenderer(const GlRenderer&) = delete;
+    GlRenderer& operator=(const GlRenderer&) = delete;
+
+    bool init();
+    /// Recomputes the letterboxed viewport for a frame of `videoW`x`videoH`
+    /// inside a surface of `surfaceW`x`surfaceH`.
+    void setSizes(int videoW, int videoH, int surfaceW, int surfaceH);
+    void setTransform(const float st[16]);
+    /// `texture` must be a bound GL_TEXTURE_EXTERNAL_OES texture.
+    void draw(GLuint texture);
+    void release();
+
+private:
+    GLuint program_ = 0;
+    GLuint vbo_ = 0;
+    GLint aPos_ = -1;
+    GLint aTex_ = -1;
+    GLint uMvp_ = -1;
+    GLint uSt_ = -1;
+    GLint uTex_ = -1;
+    int viewport_[4] = {0, 0, 0, 0};
+    float st_[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+};

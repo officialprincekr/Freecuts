@@ -1,0 +1,88 @@
+#include <android/native_window.h>
+#include <android/native_window_jni.h>
+#include <jni.h>
+
+#include "gl/egl_core.h"
+#include "gl/gl_renderer.h"
+
+namespace {
+
+struct Engine {
+    EglCore egl;
+    GlRenderer renderer;
+};
+
+Engine* fromHandle(jlong handle) { return reinterpret_cast<Engine*>(handle); }
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jlong JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_init(JNIEnv* env, jclass, jobject jsurface) {
+    ANativeWindow* window = ANativeWindow_fromSurface(env, jsurface);
+    if (window == nullptr) return 0;
+    auto* engine = new Engine();
+    bool ok = engine->egl.init() && engine->egl.createWindowSurface(window) &&
+        engine->egl.makeCurrent() && engine->renderer.init();
+    ANativeWindow_release(window);
+    if (!ok) {
+        delete engine;
+        return 0;
+    }
+    return reinterpret_cast<jlong>(engine);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_createTexture(JNIEnv*, jclass, jlong handle) {
+    if (fromHandle(handle) == nullptr) return 0;
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+    return static_cast<jint>(texture);
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_resize(
+    JNIEnv*, jclass, jlong handle, jint videoWidth, jint videoHeight, jint surfaceWidth,
+    jint surfaceHeight) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.setSizes(videoWidth, videoHeight, surfaceWidth, surfaceHeight);
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_setTransform(
+    JNIEnv* env, jclass, jlong handle, jfloatArray matrix) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr || matrix == nullptr) return;
+    jsize len = env->GetArrayLength(matrix);
+    if (len < 16) return;
+    float values[16];
+    env->GetFloatArrayRegion(matrix, 0, 16, values);
+    engine->renderer.setTransform(values);
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_draw(JNIEnv*, jclass, jlong handle, jint texture) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.draw(static_cast<GLuint>(texture));
+    engine->egl.swapBuffers();
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_release(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.release();
+    engine->egl.release();
+    delete engine;
+}
+
+}  // extern "C"

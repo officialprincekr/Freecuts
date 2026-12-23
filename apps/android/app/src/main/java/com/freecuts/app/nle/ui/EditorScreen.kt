@@ -37,6 +37,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import android.net.Uri
+import com.freecuts.app.nle.engine.GlPreviewView
+import com.freecuts.app.nle.engine.ThumbnailFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.freecuts.app.nle.data.ProjectStore
 import com.freecuts.app.nle.model.NleClip
 import com.freecuts.app.nle.model.NleProject
@@ -71,6 +82,7 @@ fun EditorScreen(
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var project by remember { mutableStateOf(initial) }
     var undo by remember { mutableStateOf(listOf<NleProject>()) }
     var redo by remember { mutableStateOf(listOf<NleProject>()) }
@@ -223,11 +235,24 @@ fun EditorScreen(
                         .border(1.dp, NleColors.Border, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        selected?.name ?: "Preview",
-                        color = NleColors.TextMuted,
-                        fontSize = 12.sp,
-                    )
+                    val media = selected?.mediaPath
+                    if (media != null) {
+                        AndroidView(
+                            factory = { ctx -> GlPreviewView(ctx) },
+                            update = { view ->
+                                view.setMedia(Uri.parse(media))
+                                view.setPlaying(playing)
+                            },
+                            onRelease = { view -> view.setMedia(null) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text(
+                            selected?.name ?: "Preview",
+                            color = NleColors.TextMuted,
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
             }
 
@@ -315,11 +340,30 @@ fun EditorScreen(
                                         )
                                         .clickable { selectedId = clip.id },
                                 ) {
+                                    // Thumbnails decode off the UI thread and cache.
+                                    val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                                        initialValue = null,
+                                        key1 = clip.mediaPath,
+                                    ) {
+                                        value = withContext(Dispatchers.IO) {
+                                            clip.mediaPath
+                                                ?.let { ThumbnailFactory.load(context, it) }
+                                                ?.asImageBitmap()
+                                        }
+                                    }
+                                    if (thumb != null) {
+                                        Image(
+                                            bitmap = thumb!!,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.width(32.dp).height(38.dp),
+                                        )
+                                    }
                                     Text(
                                         clip.name.take(12),
                                         color = NleColors.Text,
                                         fontSize = 9.sp,
-                                        modifier = Modifier.padding(4.dp),
+                                        modifier = Modifier.padding(start = if (thumb != null) 36.dp else 4.dp, top = 4.dp),
                                     )
                                 }
                             }
