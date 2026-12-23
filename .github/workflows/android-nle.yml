@@ -1,0 +1,39 @@
+name: Android NLE APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "apps/android/**"
+      - ".github/workflows/android-nle.yml"
+
+jobs:
+  apk:
+    name: Native NLE APK (debug)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.4"
+
+      - name: Assemble debug APK
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nle-apk
+          path: apps/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
