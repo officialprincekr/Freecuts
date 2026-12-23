@@ -417,11 +417,24 @@ pub struct ClipTransform {
     pub rotation_deg: f32,
     /// Box size as fractions of frame width/height, before `scale`.
     pub size: [f32; 2],
+    /// Mirror the clip horizontally.
+    #[serde(default)]
+    pub flip_h: bool,
+    /// Mirror the clip vertically.
+    #[serde(default)]
+    pub flip_v: bool,
 }
 
 impl Default for ClipTransform {
     fn default() -> Self {
-        ClipTransform { position: [0.5, 0.5], scale: 1.0, rotation_deg: 0.0, size: [1.0, 1.0] }
+        ClipTransform {
+            position: [0.5, 0.5],
+            scale: 1.0,
+            rotation_deg: 0.0,
+            size: [1.0, 1.0],
+            flip_h: false,
+            flip_v: false,
+        }
     }
 }
 
@@ -459,6 +472,41 @@ pub struct CompositeState {
     /// Placement/scale/rotation inside the frame.
     #[serde(default)]
     pub transform: ClipTransform,
+    /// Visible part of the source frame (fractions); None shows all of it.
+    #[serde(default)]
+    pub crop: Option<Crop>,
+}
+
+/// Source rectangle kept by a crop, as fractions of the frame (0..1).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Crop {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Default for Crop {
+    fn default() -> Self {
+        Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+    }
+}
+
+impl Crop {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        let vals = [self.x, self.y, self.w, self.h];
+        if vals.iter().any(|v| !v.is_finite()) || self.w <= 0.0 || self.h <= 0.0 {
+            return Err(DomainError::OutOfBounds {
+                msg: "crop must be finite with positive width and height".into(),
+            });
+        }
+        if self.x < 0.0 || self.y < 0.0 || self.x + self.w > 1.001 || self.y + self.h > 1.001 {
+            return Err(DomainError::OutOfBounds {
+                msg: "crop must stay inside the frame (0..1)".into(),
+            });
+        }
+        Ok(())
+    }
 }
 
 impl Default for CompositeState {
@@ -471,6 +519,7 @@ impl Default for CompositeState {
             chroma_key: ChromaKey::default(),
             background_removal: None,
             transform: ClipTransform::default(),
+            crop: None,
         }
     }
 }
@@ -481,6 +530,9 @@ impl CompositeState {
             return Err(DomainError::OutOfBounds { msg: "opacity must be in 0.0..=1.0".into() });
         }
         self.transform.validate()?;
+        if let Some(crop) = &self.crop {
+            crop.validate()?;
+        }
         for m in &self.masks {
             m.validate()?;
         }

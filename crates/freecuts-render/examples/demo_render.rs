@@ -152,6 +152,7 @@ fn main() {
             scale: 1.0,
             rotation_deg: 0.0,
             size: [0.5, 0.5],
+            ..Default::default()
         };
     }
 

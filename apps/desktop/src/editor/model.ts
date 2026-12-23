@@ -618,6 +618,9 @@ export interface ClipTransform {
   rotation_deg: number;
   /** Box size as fractions of frame width/height (collage tiles). */
   size?: [number, number];
+  /** Mirror horizontally / vertically. */
+  flip_h?: boolean;
+  flip_v?: boolean;
 }
 
 export const DEFAULT_CLIP_TRANSFORM: ClipTransform = {
@@ -646,6 +649,8 @@ export function setClipTransform(
       scale: patch.scale ?? prev.scale ?? DEFAULT_CLIP_TRANSFORM.scale,
       rotation_deg: patch.rotation_deg ?? prev.rotation_deg ?? 0,
       size: patch.size ?? prev.size ?? DEFAULT_CLIP_TRANSFORM.size,
+      flip_h: patch.flip_h ?? prev.flip_h ?? false,
+      flip_v: patch.flip_v ?? prev.flip_v ?? false,
     },
   };
   return next;

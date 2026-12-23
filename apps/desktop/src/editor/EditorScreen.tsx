@@ -1591,13 +1591,25 @@ export function EditorScreen({
             <h3 className="section-title">Transform</h3>
             {(() => {
               const comp = (selected.composite ?? {}) as {
-                transform?: { position?: [number, number]; scale?: number; rotation_deg?: number };
+                transform?: {
+                  position?: [number, number];
+                  scale?: number;
+                  rotation_deg?: number;
+                  flip_h?: boolean;
+                  flip_v?: boolean;
+                };
               };
               const tr = comp.transform ?? {};
               const pos: [number, number] = tr.position ?? [0.5, 0.5];
               const scale = tr.scale ?? 1;
               const rot = tr.rotation_deg ?? 0;
-              const setT = (patch: { position?: [number, number]; scale?: number; rotation_deg?: number }) =>
+              const setT = (patch: {
+                position?: [number, number];
+                scale?: number;
+                rotation_deg?: number;
+                flip_h?: boolean;
+                flip_v?: boolean;
+              }) =>
                 onChange(setClipTransform(project, selection.trackId, selection.clipId, patch) ?? project);
               const clipKey = `${selection.trackId}-${selection.clipId}`;
               return (
@@ -1651,12 +1663,95 @@ export function EditorScreen({
                       onChange={(e) => setT({ rotation_deg: Number(e.target.value) })}
                     />
                   </label>
+                  <div className="row" style={{ gap: 6, marginTop: 8 }}>
+                    <button
+                      className={`chip${tr.flip_h ? " chip-active" : ""}`}
+                      aria-pressed={!!tr.flip_h}
+                      onClick={() => setT({ flip_h: !tr.flip_h })}
+                    >
+                      <Icon name="reverse" size={13} /> Flip H
+                    </button>
+                    <button
+                      className={`chip${tr.flip_v ? " chip-active" : ""}`}
+                      aria-pressed={!!tr.flip_v}
+                      onClick={() => setT({ flip_v: !tr.flip_v })}
+                    >
+                      <Icon name="reverse" size={13} /> Flip V
+                    </button>
+                  </div>
                 </div>
+              );
+            })()}
+            {(() => {
+              const composite = (selected.composite ?? {}) as Record<string, unknown>;
+              const crop = (composite.crop ?? null) as
+                | { x: number; y: number; w: number; h: number }
+                | null;
+              const setCrop = (patch: Partial<{ x: number; y: number; w: number; h: number }>) =>
+                onChange(
+                  setComposite(project, selection.trackId, selection.clipId, {
+                    ...composite,
+                    crop: { x: 0, y: 0, w: 1, h: 1, ...(crop ?? {}), ...patch },
+                  }) ?? project,
+                );
+              return (
+                <>
+                  <h3 className="section-title">Crop</h3>
+                  {crop === null ? (
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        setCrop({ x: 0.1, y: 0.1, w: 0.8, h: 0.8 })
+                      }
+                    >
+                      <Icon name="aspect" size={14} /> Crop this clip
+                    </button>
+                  ) : (
+                    <>
+                      {(
+                        [
+                          ["x", "Left", crop.x],
+                          ["y", "Top", crop.y],
+                          ["w", "Width", crop.w],
+                          ["h", "Height", crop.h],
+                        ] as const
+                      ).map(([key, label, value]) => (
+                        <label key={key} className="hint" style={{ display: "block", marginTop: 6 }}>
+                          {label} {Math.round(value * 100)}%
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={value}
+                            aria-label={`Crop ${label}`}
+                            style={{ width: "100%" }}
+                            onChange={(e) => setCrop({ [key]: Number(e.target.value) })}
+                          />
+                        </label>
+                      ))}
+                      <button
+                        className="btn"
+                        style={{ marginTop: 6 }}
+                        onClick={() =>
+                          onChange(
+                            setComposite(project, selection.trackId, selection.clipId, {
+                              ...composite,
+                              crop: null,
+                            }) ?? project,
+                          )
+                        }
+                      >
+                        <Icon name="close" size={14} /> Reset crop
+                      </button>
+                    </>
+                  )}
+                </>
               );
             })()}
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
               <button className="btn btn-accent" onClick={() => setClipSheet(false)}>
-                Done
+                <Icon name="check" size={14} /> Done
               </button>
             </div>
           </div>

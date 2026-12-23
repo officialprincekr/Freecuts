@@ -353,6 +353,8 @@ struct Span {
     transition_in: Option<(freecuts_core::template::TransitionKind, i64)>,
     /// Keyframed opacity as (clip frame, value), sorted; None = static.
     opacity_keys: Option<Vec<(i64, f32)>>,
+    /// Visible source rectangle (fractions); None = whole frame.
+    crop: Option<freecuts_core::compositing::Crop>,
 }
 
 struct Segment {
@@ -377,6 +379,8 @@ struct Segment {
     transition_in: Option<(freecuts_core::template::TransitionKind, i64)>,
     /// Keyframed opacity as (clip frame, value), sorted; None = static.
     opacity_keys: Option<Vec<(i64, f32)>>,
+    /// Visible source rectangle (fractions); None = whole frame.
+    crop: Option<freecuts_core::compositing::Crop>,
 }
 
 /// What an imported file is, decided by extension for input wiring.
@@ -482,6 +486,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                     opacity_keys: clip.animations.curve("opacity").filter(|c| !c.is_empty()).map(
                         |c| c.keys().iter().map(|k| (k.frame.as_i64(), k.value as f32)).collect(),
                     ),
+                    crop: clip.composite.crop,
                 },
             ));
         }
@@ -522,6 +527,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 // Only the elementary interval at the clip head carries it.
                 transition_in: if a.as_i64() == s.start.as_i64() { s.transition_in } else { None },
                 opacity_keys: s.opacity_keys.clone(),
+                crop: s.crop,
             },
             None => Segment {
                 start: a,
@@ -540,6 +546,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 transform: ClipTransform::default(),
                 transition_in: None,
                 opacity_keys: None,
+                crop: None,
             },
         };
         // Merge neighbours only within one clip, or gap-to-gap: merging two
@@ -884,7 +891,8 @@ fn source_expr(
             // orientation is exposed through the source's own gradient axis.
             let _ = angle_deg;
             format!(
-                "gradients=s={width}x{height}:r={fps}:d={d}:c0=0x{r0:02x}{g0:02x}{b0:02x}:c1=0x{r1:02x}{g1:02x}{b1:02x}:speed=0"
+                // Fixed seed: a random gradient would make exports differ run to run.
+                "gradients=s={width}x{height}:r={fps}:d={d}:c0=0x{r0:02x}{g0:02x}{b0:02x}:c1=0x{r1:02x}{g1:02x}{b1:02x}:speed=0:seed=1"
             )
         }
         Some(Generator::Noise { seed, strength }) => format!(
@@ -1038,11 +1046,18 @@ fn mask_alpha_expr(masks: &[Mask], width: u32, height: u32) -> Option<String> {
 /// non-negative even when the clip center sits at a frame edge).
 fn fit_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
     let t = seg.transform;
-    let rot = if t.rotation_deg.abs() > 0.001 {
-        format!("rotate={:.4}:ow=iw:oh=ih,", t.rotation_deg.to_radians())
-    } else {
-        String::new()
+    let crop = match seg.crop {
+        Some(c) => format!("crop=iw*{:.4}:ih*{:.4}:iw*{:.4}:ih*{:.4},", c.w, c.h, c.x, c.y),
+        None => String::new(),
     };
+    let flip =
+        format!("{}{}", if t.flip_h { "hflip," } else { "" }, if t.flip_v { "vflip," } else { "" });
+    let rot = if t.rotation_deg.abs() > 0.001 {
+        format!("rotate={:.4}:ow=iw:oh=ih,{flip}", t.rotation_deg.to_radians())
+    } else {
+        flip
+    };
+    let rot = format!("{crop}{rot}");
     if (t.scale - 1.0).abs() < f32::EPSILON
         && (t.position[0] - 0.5).abs() < f32::EPSILON
         && (t.position[1] - 0.5).abs() < f32::EPSILON
@@ -1492,6 +1507,7 @@ fn overlay_clip_chain(
                 transform: ClipTransform::default(),
                 transition_in: None,
                 opacity_keys: None,
+                crop: None,
             };
             let src = source_expr(&tmp, fps, width, height, font);
             format!(
@@ -1503,8 +1519,17 @@ fn overlay_clip_chain(
     // Fit: rotation, then scale into the transform box (no pad — overlay
     // positions the result; blend modes need a full-frame plate instead).
     let t = clip.composite.transform;
+    if let Some(c) = clip.composite.crop {
+        chain.push_str(&format!(",crop=iw*{:.4}:ih*{:.4}:iw*{:.4}:ih*{:.4}", c.w, c.h, c.x, c.y));
+    }
     if t.rotation_deg.abs() > 0.001 {
         chain.push_str(&format!(",rotate={:.4}:ow=iw:oh=ih", t.rotation_deg.to_radians()));
+    }
+    if t.flip_h {
+        chain.push_str(",hflip");
+    }
+    if t.flip_v {
+        chain.push_str(",vflip");
     }
     let sw = ((width as f64 * t.size[0] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
     let sh = ((height as f64 * t.size[1] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
@@ -2172,6 +2197,7 @@ pub fn render_timeline_range(
                 // A windowed export starts mid-stream: no head transition.
                 transition_in: None,
                 opacity_keys: s.opacity_keys.clone(),
+                crop: s.crop,
             })
         })
         .collect();
@@ -3067,6 +3093,58 @@ mod tests {
     }
 
     #[test]
+    fn flip_and_crop_change_the_frame() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let g = Generator::Gradient { from: (0, 0, 0), to: (255, 255, 255), angle_deg: 0 };
+        let mut tl = generator_timeline(g, 12);
+        let track = tl.tracks[0].id;
+        // Symmetric probe set: mirroring x maps index i to 4-i.
+        let xs = [0.1, 0.3, 0.5, 0.7, 0.9];
+        let probe_row =
+            |out: &Path| -> Vec<u8> { xs.iter().map(|fx| pixel_at(out, *fx, 0.5).0).collect() };
+        let out = tmp_out("freecuts-render-grad");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let before = probe_row(&out);
+        // Reference for the crop check: what sits at 3/4 of the frame now.
+        let at_three_quarters = pixel_at(&out, 0.75, 0.5).0;
+        let (lo, hi) = (before.iter().min().unwrap(), before.iter().max().unwrap());
+        assert!(hi - lo > 40, "gradient should vary horizontally, got {before:?}");
+        let _ = std::fs::remove_file(&out);
+
+        // Mirror horizontally: every probe takes its mirror partner's value.
+        tl.track_mut(track).unwrap().clips[0].composite.transform.flip_h = true;
+        let out = tmp_out("freecuts-render-flip");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let after = probe_row(&out);
+        for (i, got) in after.iter().enumerate() {
+            let expected = before[4 - i];
+            assert!(
+                (*got as i32 - expected as i32).abs() < 50,
+                "flip: probe {i} should be {expected}, got {got} (before {before:?})"
+            );
+        }
+        let _ = std::fs::remove_file(&out);
+
+        // Crop the right half: it is centred, so the frame's 0.26 probe shows
+        // what used to be at 0.5 and 0.74 shows what was near the right edge.
+        tl.track_mut(track).unwrap().clips[0].composite.transform.flip_h = false;
+        tl.track_mut(track).unwrap().clips[0].composite.crop =
+            Some(freecuts_core::compositing::Crop { x: 0.5, y: 0.0, w: 0.5, h: 1.0 });
+        let out = tmp_out("freecuts-render-crop");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        // Content spans the middle half; the frame centre now shows what
+        // was at 3/4 before the crop.
+        let (c2, _, _) = pixel_at(&out, 0.5, 0.5);
+        assert!(
+            (c2 as i32 - at_three_quarters as i32).abs() < 55,
+            "crop: centre should match the old 3/4 point {at_three_quarters}, got {c2}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
     fn transition_crossfades_between_clips() {
         if !ffmpeg_available() {
             return;
@@ -3369,6 +3447,7 @@ mod tests {
                 scale: 1.0,
                 rotation_deg: 0.0,
                 size: [0.5, 0.5],
+                ..Default::default()
             };
         }
         let out = tmp_out("freecuts-render-collage");
