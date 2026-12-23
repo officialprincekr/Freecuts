@@ -2453,6 +2453,35 @@ export function EditorScreen({
                   </svg>
                   Luma
                 </button>
+                <button
+                  className="shape-card"
+                  onClick={() =>
+                    addMask({
+                      Freeform: {
+                        points: [
+                          [0.5, 0.1],
+                          [0.9, 0.9],
+                          [0.1, 0.9],
+                        ],
+                      },
+                    })
+                  }
+                >
+                  <svg viewBox="0 0 40 24" aria-hidden="true">
+                    <polygon points="20,4 33,20 7,20" />
+                  </svg>
+                  Freeform
+                </button>
+                <button
+                  className="shape-card"
+                  onClick={() => addMask({ Color: { key_rgb: [0, 1, 0], tolerance: 0.2 } })}
+                >
+                  <svg viewBox="0 0 40 24" aria-hidden="true">
+                    <rect x="7" y="4" width="26" height="16" rx="2" />
+                    <circle cx="20" cy="12" r="5" fill="var(--bg)" />
+                  </svg>
+                  Color
+                </button>
               </div>
               {masks.length === 0 && <p className="hint">No masks on this clip yet.</p>}
               {masks.map((mask, index) => (
