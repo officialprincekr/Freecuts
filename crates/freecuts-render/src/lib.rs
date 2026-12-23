@@ -348,6 +348,8 @@ struct Span {
     transform: ClipTransform,
     /// Incoming transition (kind, frames) at the clip head.
     transition_in: Option<(freecuts_core::template::TransitionKind, i64)>,
+    /// Keyframed opacity as (clip frame, value), sorted; None = static.
+    opacity_keys: Option<Vec<(i64, f32)>>,
 }
 
 struct Segment {
@@ -370,6 +372,8 @@ struct Segment {
     transform: ClipTransform,
     /// Incoming transition at this segment's head, if it starts a clip.
     transition_in: Option<(freecuts_core::template::TransitionKind, i64)>,
+    /// Keyframed opacity as (clip frame, value), sorted; None = static.
+    opacity_keys: Option<Vec<(i64, f32)>>,
 }
 
 /// What an imported file is, decided by extension for input wiring.
@@ -472,6 +476,9 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                         .transition_in
                         .as_ref()
                         .map(|t| (t.kind, t.duration.as_i64())),
+                    opacity_keys: clip.animations.curve("opacity").filter(|c| !c.is_empty()).map(
+                        |c| c.keys().iter().map(|k| (k.frame.as_i64(), k.value as f32)).collect(),
+                    ),
                 },
             ));
         }
@@ -511,6 +518,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 transform: s.transform,
                 // Only the elementary interval at the clip head carries it.
                 transition_in: if a.as_i64() == s.start.as_i64() { s.transition_in } else { None },
+                opacity_keys: s.opacity_keys.clone(),
             },
             None => Segment {
                 start: a,
@@ -528,6 +536,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 masks: Vec::new(),
                 transform: ClipTransform::default(),
                 transition_in: None,
+                opacity_keys: None,
             },
         };
         // Merge neighbours only within one clip, or gap-to-gap: merging two
@@ -1055,6 +1064,22 @@ fn fit_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
 }
 
 /// Base-segment opacity/mask premultiply (the base composites over black).
+/// Piecewise-linear geq factor for keyframed opacity at clip frame
+/// (clip_offset + N); holds the first/last key outside its span.
+fn opacity_key_expr(keys: &[(i64, f32)], clip_offset: i64) -> String {
+    let f = format!("({clip_offset}+N)");
+    let last = keys.last().copied().unwrap_or((0, 1.0));
+    let mut expr = format!("{:.4}", last.1 as f64);
+    for pair in keys.windows(2).rev() {
+        let (f0, v0) = (pair[0].0 as f64, pair[0].1 as f64);
+        let (f1, v1) = (pair[1].0 as f64, pair[1].1 as f64);
+        let slope = if (f1 - f0).abs() < 1.0 { 0.0 } else { (v1 - v0) / (f1 - f0) };
+        expr = format!("if(lt({f}\\,{f1:.0})\\,{v0:.4}+({f}-{f0:.0})*{slope:.6}\\,{expr})");
+    }
+    let first = keys.first().copied().unwrap_or((0, 1.0));
+    format!("if(lt({f}\\,{:.0})\\,{:.4}\\,{expr})", first.0, first.1 as f64)
+}
+
 fn opacity_mask_expr(seg: &Segment, width: u32, height: u32) -> String {
     let mut parts: Vec<String> = Vec::new();
     if seg.opacity < 0.999 {
@@ -1066,6 +1091,14 @@ fn opacity_mask_expr(seg: &Segment, width: u32, height: u32) -> String {
     if let Some(a) = mask_alpha_expr(&seg.masks, width, height) {
         parts.push(format!(
             "format=rgba,geq=r='r(X\\,Y)*({a})/255':g='g(X\\,Y)*({a})/255':b='b(X\\,Y)*({a})/255':a='255',format=yuv420p"
+        ));
+    }
+    if let Some(keys) = &seg.opacity_keys {
+        let anim = opacity_key_expr(keys, seg.clip_offset);
+        // Base track has nothing to composite against: dim the RGB instead
+        // (the final yuv conversion would drop a set alpha).
+        parts.push(format!(
+            "format=rgb24,geq=r='r(X\\,Y)*({anim})':g='g(X\\,Y)*({anim})':b='b(X\\,Y)*({anim})',format=yuv420p"
         ));
     }
     if parts.is_empty() { String::new() } else { format!(",{}", parts.join(",")) }
@@ -1455,6 +1488,7 @@ fn overlay_clip_chain(
                 masks: Vec::new(),
                 transform: ClipTransform::default(),
                 transition_in: None,
+                opacity_keys: None,
             };
             let src = source_expr(&tmp, fps, width, height, font);
             format!(
@@ -1532,6 +1566,14 @@ fn overlay_clip_chain(
             // Multiply with the existing alpha so masks compose with chroma key.
             chain.push_str(&format!(
                 ",geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='({a})*alpha(X\\,Y)/255'"
+            ));
+        }
+        if let Some(curve) = clip.animations.curve("opacity").filter(|c| !c.is_empty()) {
+            let keys: Vec<(i64, f32)> =
+                curve.keys().iter().map(|k| (k.frame.as_i64(), k.value as f32)).collect();
+            let anim = opacity_key_expr(&keys, elapsed);
+            chain.push_str(&format!(
+                ",geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='({anim})*alpha(X\\,Y)'"
             ));
         }
     }
@@ -2120,6 +2162,7 @@ pub fn render_timeline_range(
                 transform: s.transform,
                 // A windowed export starts mid-stream: no head transition.
                 transition_in: None,
+                opacity_keys: s.opacity_keys.clone(),
             })
         })
         .collect();
@@ -2973,6 +3016,30 @@ mod tests {
             }
         }
         assert!(saw_on && saw_off, "the sample set should hit both dither states");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn keyframed_opacity_animates() {
+        if !ffmpeg_available() {
+            return;
+        }
+        use freecuts_core::keyframe::{Interpolation, Keyframe};
+        let mut tl = solid_timeline((255, 255, 255), 30);
+        let track = tl.tracks[0].id;
+        {
+            let curve = tl.track_mut(track).unwrap().clips[0].animations.curve_mut("opacity");
+            curve.insert(Keyframe::new(Frame(0), 0.0, Interpolation::Linear));
+            curve.insert(Keyframe::new(Frame(15), 1.0, Interpolation::Linear));
+        }
+        let out = tmp_out("freecuts-render-animopacity");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r0, _, _) = pixel_at_frame(&out, 0, 0.5, 0.5);
+        let (r8, _, _) = pixel_at_frame(&out, 8, 0.5, 0.5);
+        let (r20, _, _) = pixel_at_frame(&out, 20, 0.5, 0.5);
+        assert!(r0 < 40, "frame 0 should be transparent (black), got {r0}");
+        assert!(r8 > 80 && r8 < 220, "frame 8 should be mid fade, got {r8}");
+        assert!(r20 > 200, "frame 20 should be fully opaque, got {r20}");
         let _ = std::fs::remove_file(&out);
     }
 
