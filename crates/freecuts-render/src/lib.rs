@@ -93,7 +93,7 @@ pub enum VideoCodec {
 }
 
 /// Render target geometry and encoder settings.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RenderSettings {
     pub width: u32,
     pub height: u32,
@@ -101,6 +101,8 @@ pub struct RenderSettings {
     pub crf: u8,
     pub codec: VideoCodec,
     pub hw: HardwareAccel,
+    /// Output frame rate; None keeps the timeline's.
+    pub output_fps: Option<f64>,
 }
 
 impl Default for RenderSettings {
@@ -111,6 +113,7 @@ impl Default for RenderSettings {
             crf: 18,
             codec: VideoCodec::H264,
             hw: HardwareAccel::None,
+            output_fps: None,
         }
     }
 }
@@ -1847,6 +1850,9 @@ fn apply_overlay_pass(
     } else {
         cmd.args(["-c:v", &encoder, "-b:v", "6M", "-pix_fmt", "yuv420p"]);
     }
+    if let Some(r) = settings.output_fps.filter(|r| r.is_finite() && *r > 0.0) {
+        cmd.args(["-r", &format!("{r}")]);
+    }
     cmd.args(["-threads", "1", "-fflags", "+bitexact", "-flags:v", "+bitexact"]);
     cmd.arg(out_path);
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
@@ -2028,7 +2034,10 @@ fn run_ffmpeg(
     if chapters.is_some() {
         cmd.args(["-map_chapters", "0"]);
     }
-    cmd.args(["-r", fps]);
+    match settings.output_fps {
+        Some(r) if r.is_finite() && r > 0.0 => cmd.args(["-r", &format!("{r}")]),
+        _ => cmd.args(["-r", fps]),
+    };
     if encoder == software_encoder(settings.codec) {
         cmd.args(settings.encoder_args());
     } else {
@@ -2727,6 +2736,20 @@ mod tests {
         for f in [out0, out12, outf] {
             let _ = std::fs::remove_file(f);
         }
+    }
+
+    #[test]
+    fn output_fps_setting_resamples_the_export() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut settings = settings_320();
+        settings.output_fps = Some(15.0);
+        let out = tmp_out("freecuts-render-fps15");
+        render_timeline(&sample_timeline(), &out, &settings).unwrap();
+        let fps = probe_fps(&out).unwrap();
+        assert_eq!(fps, Fps::new(15, 1), "export should be 15 fps");
+        let _ = std::fs::remove_file(&out);
     }
 
     #[test]

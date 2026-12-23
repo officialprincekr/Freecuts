@@ -389,6 +389,7 @@ fn project_thumbnail(app: tauri::AppHandle, path: String) -> Result<String, Stri
 /// best encoder that build reports (MediaCodec on Android) - the selection
 /// lives in freecuts-render.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn render_project(
     app: tauri::AppHandle,
     project_json: String,
@@ -396,6 +397,8 @@ async fn render_project(
     height: u32,
     codec: String,
     container: Option<String>,
+    fps: Option<f64>,
+    crf: Option<u8>,
 ) -> Result<String, String> {
     let project: Project = serde_json::from_str(&project_json).map_err(|e| e.to_string())?;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exports");
@@ -427,6 +430,8 @@ async fn render_project(
         width: width.max(2),
         height: height.max(2),
         codec,
+        output_fps: fps.filter(|r| r.is_finite() && *r > 0.0),
+        crf: crf.unwrap_or(freecuts_render::RenderSettings::default().crf),
         ..freecuts_render::RenderSettings::default()
     };
     point_renderer_at_bundled_ffmpeg(&app);

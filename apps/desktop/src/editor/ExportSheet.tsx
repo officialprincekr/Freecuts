@@ -101,6 +101,8 @@ export function ExportSheet({
         height,
         codec: "H264",
         container,
+        fps,
+        crf: [28, 23, 18][quality],
       });
       setSavedPath(path);
       setSavedKind("video");
