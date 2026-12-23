@@ -1368,6 +1368,22 @@ fn overlay_clip_chain(
     if blend_mode_name(clip.composite.blend_mode).is_some() || is_hsl_blend {
         chain.push_str(&format!(",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"));
     }
+    // Chroma key: punch the key colour out (alpha) before opacity/mask compose.
+    let ck = &clip.composite.chroma_key;
+    if ck.enabled {
+        let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let (kr, kg, kb) = (ch(ck.key_rgb[0]), ch(ck.key_rgb[1]), ch(ck.key_rgb[2]));
+        chain.push_str(&format!(
+            ",chromakey=color=0x{kr:02x}{kg:02x}{kb:02x}:similarity={:.3}:blend={:.3}",
+            ck.similarity.clamp(0.0, 1.0),
+            ck.smoothness.clamp(0.0, 1.0),
+        ));
+        if ck.despill > 0.01 {
+            // Suppress spill on the dominant key channel.
+            let kind = if kg >= kr && kg >= kb { "green" } else { "blue" };
+            chain.push_str(&format!(",despill=type={kind}:mix={:.3}", ck.despill.clamp(0.0, 1.0)));
+        }
+    }
     // Retime (still images and frozen frames have nothing to remap).
     let is_still = kind == Some(MediaKind::Image) || clip.freeze_frame.is_some();
     if !is_still && (speed - 1.0).abs() >= f64::EPSILON {
@@ -1405,7 +1421,10 @@ fn overlay_clip_chain(
             chain.push_str(&format!(",colorchannelmixer=aa={op:.3}"));
         }
         if let Some(a) = mask_alpha_expr(&clip.composite.masks, width, height) {
-            chain.push_str(&format!(",geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='({a})'"));
+            // Multiply with the existing alpha so masks compose with chroma key.
+            chain.push_str(&format!(
+                ",geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='({a})*alpha(X\\,Y)/255'"
+            ));
         }
     }
     chain.push_str(&format!(",setpts=PTS+{start_sec:.3}/TB"));
@@ -2782,6 +2801,38 @@ mod tests {
             }
         }
         assert!(saw_on && saw_off, "the sample set should hit both dither states");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn chroma_key_punches_out_the_key_color() {
+        if !ffmpeg_available() {
+            return;
+        }
+        // Green screen on top of a red base: keyed out -> red shows through.
+        let mut tl = solid_timeline((255, 0, 0), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (0, 255, 0), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.chroma_key.enabled = true;
+        let out = tmp_out("freecuts-render-chroma");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(
+            r > 150 && g < 90 && b < 90,
+            "keyed green should reveal the red base, got ({r}, {g}, {b})"
+        );
+        let _ = std::fs::remove_file(&out);
+
+        // Disabled: the green plate covers the base.
+        let mut tl = solid_timeline((255, 0, 0), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (0, 255, 0), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.chroma_key.enabled = false;
+        let out = tmp_out("freecuts-render-nokey");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(
+            g > 150 && r < 90 && b < 90,
+            "without the key the green plate should cover, got ({r}, {g}, {b})"
+        );
         let _ = std::fs::remove_file(&out);
     }
 

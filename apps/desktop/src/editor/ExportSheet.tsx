@@ -34,10 +34,8 @@ export function ExportSheet({
   const [resolution, setResolution] = useState(Math.min(RESOLUTIONS.length - 1, 2));
   const [rate, setRate] = useState(Math.min(RATES.length - 1, 2));
   const [quality, setQuality] = useState(1); // low, recommended, high
-  const [format, setFormat] = useState<"video" | "gif">("video");
   const [container, setContainer] = useState<"mp4" | "mkv">("mp4");
   const [aspect, setAspect] = useState("16:9");
-  const [smartHdr, setSmartHdr] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const initialResult =
     import.meta.env.DEV && new URLSearchParams(window.location.search).get("sheet") === "export-result";
@@ -63,19 +61,19 @@ export function ExportSheet({
       schema_version: 1,
       project: project.name,
       project_path: projectPath,
-      output_path: `${project.name}.${format === "gif" ? "gif" : "mp4"}`,
+      output_path: `${project.name}.${container}`,
       preset: {
         name: `custom-${height}p${fps}`,
         width,
         height,
         fps: { num: fps, den: 1 },
-        codec: format === "gif" ? "Gif" : "H264",
+        codec: "H264",
         bitrate_kbps: Math.round(bitrateMbps * 1000),
       },
       encoder: "Software",
       prefer_stream_copy: false,
       watermark: false,
-      smart_hdr: smartHdr,
+      smart_hdr: false,
     };
     try {
       const path = await exportText(
@@ -221,27 +219,16 @@ export function ExportSheet({
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
           <strong>Export settings</strong>
           <div className="row" style={{ gap: 4 }}>
-            {(["video", "gif"] as const).map((f) => (
+            {(["mp4", "mkv"] as const).map((c) => (
               <button
-                key={f}
-                className={`chip${format === f ? " chip-active" : ""}`}
-                onClick={() => setFormat(f)}
-                aria-pressed={format === f}
+                key={c}
+                className={`chip${container === c ? " chip-active" : ""}`}
+                onClick={() => setContainer(c)}
+                aria-pressed={container === c}
               >
-                {f.toUpperCase()}
+                {c.toUpperCase()}
               </button>
             ))}
-            {format === "video" &&
-              (["mp4", "mkv"] as const).map((c) => (
-                <button
-                  key={c}
-                  className={`chip${container === c ? " chip-active" : ""}`}
-                  onClick={() => setContainer(c)}
-                  aria-pressed={container === c}
-                >
-                  {c.toUpperCase()}
-                </button>
-              ))}
           </div>
         </div>
         <p className="hint" style={{ margin: "0 0 10px" }}>
@@ -282,9 +269,8 @@ export function ExportSheet({
           {bitrateMbps.toFixed(1)} Mbps
         </div>
 
-        <label className="row" style={{ fontSize: 12, margin: "6px 0" }}>
-          <input type="checkbox" checked={smartHdr} onChange={(e) => setSmartHdr(e.target.checked)} />
-          Smart HDR (if the device supports it)
+        <label className="row" style={{ fontSize: 12, margin: "6px 0", opacity: 0.7 }}>
+          Codec: H.264 · AAC audio
         </label>
 
         <p className="hint" style={{ textAlign: "center", margin: "12px 0" }}>

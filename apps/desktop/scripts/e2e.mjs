@@ -875,5 +875,27 @@ run(
   { menuOpened: true, closedOnOutside: true, closedOnEscape: true, hadProjects: true, after: 0 },
 );
 
+// 28. Mask sheet: chroma key controls appear and toggle the sliders.
+run(
+  "chroma key controls",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(400);
+    document.querySelector(".tl-clip")?.click();
+    await wait(200);
+    byText("button", "Mask")?.click();
+    await wait(200);
+    const hasSection = !!byText("strong", "Chroma key") || document.body.textContent.includes("Chroma key");
+    const toggle = [...document.querySelectorAll('input[type="checkbox"]')].find((c) => c.closest("label")?.textContent.includes("green screen"));
+    const slidersBefore = document.querySelectorAll('input[aria-label="Key colour"], input[type="color"]').length;
+    toggle?.click();
+    await wait(200);
+    const colorInput = document.querySelector('input[type="color"]');
+    const afterSliders = [...document.querySelectorAll('.sheet input[type="range"]')].length;
+    return JSON.stringify({ hasSection, toggled: !!toggle, colorInput: !!colorInput, slidersBefore, afterSliders });
+  })()`,
+  { hasSection: true, toggled: true, colorInput: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
