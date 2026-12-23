@@ -471,15 +471,26 @@ export function App() {
     <main className={`shell${phoneFrame() ? " shell-phone" : ""}`}>
       <h1 className="sr-only">FreeCuts</h1>
       <div className="home-topbar">
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Menu"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((v) => !v)}
-        >
-          <Icon name="menu" size={22} />
-        </button>
+        {tab === "home" ? (
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <Icon name="menu" size={22} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Back"
+            onClick={() => switchTab("home")}
+          >
+            <Icon name="back" size={22} />
+          </button>
+        )}
         <span className="home-top-actions">
           <button
             type="button"
@@ -510,24 +521,15 @@ export function App() {
 
       {menuOpen && (
         <div className="app-menu" role="menu">
-          {(
-            [
-              { id: "home", icon: "home", label: "Home" },
-              { id: "settings", icon: "settings", label: "Settings" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              role="menuitem"
-              aria-current={tab === item.id ? "page" : undefined}
-              onClick={() => {
-                switchTab(item.id);
-                setMenuOpen(false);
-              }}
-            >
-              <Icon name={item.icon} size={16} /> {item.label}
-            </button>
-          ))}
+          <button
+            role="menuitem"
+            onClick={() => {
+              switchTab("settings");
+              setMenuOpen(false);
+            }}
+          >
+            <Icon name="settings" size={16} /> Settings
+          </button>
         </div>
       )}
 

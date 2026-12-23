@@ -754,7 +754,7 @@ run(
       searchInput,
     });
   })()`,
-  { noCatalog: true, noBottomNav: true, menuItems: ["Home", "Settings"], quick: [], searchInput: true },
+  { noCatalog: true, noBottomNav: true, menuItems: ["Settings"], quick: [], searchInput: true },
 );
 
 // 26. Project rows: create + save, then rename / duplicate / delete via the kebab.
@@ -915,9 +915,7 @@ run(
     setValue(nameInput, "Prince");
     await wait(150);
     const stored = localStorage.getItem("freecuts-user-name");
-    document.querySelector('button[aria-label="Menu"]')?.click();
-    await wait(200);
-    byText("button", "Home")?.click();
+    document.querySelector('button[aria-label="Back"]')?.click();
     await wait(300);
     byText("button", "New project")?.click();
     await wait(600);
