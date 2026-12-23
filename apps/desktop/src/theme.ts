@@ -133,7 +133,8 @@ export function saveTheme(mode: ThemeMode, palette: Palette): void {
 /** Applies the stored selection (or the dark default) at startup. */
 export function applySavedTheme(): { mode: ThemeMode; palette: Palette } {
   let mode: ThemeMode = "dark";
-  let palette: Palette = "violet";
+  // Ocean is the cyan accent the reference editor uses for Export/selection.
+  let palette: Palette = "ocean";
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {

@@ -289,31 +289,52 @@ export function App() {
 
   return (
     <main className={`shell shell-with-nav${phoneFrame() ? " shell-phone" : ""}`}>
-      <header className="header">
-        <div className="brand">
-          <Icon name="film" size={18} />
-          FreeCuts
-          <span className="brand-sub">local-first video editor</span>
-        </div>
-      </header>
+      <h1 className="sr-only">FreeCuts</h1>
+      <div className="home-topbar">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Profile and settings"
+          onClick={() => switchTab("settings")}
+        >
+          <Icon name="user" size={22} />
+        </button>
+        <span className="home-top-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Search catalog"
+            onClick={() => switchTab("catalog")}
+          >
+            <Icon name="search" size={22} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Settings"
+            onClick={() => switchTab("settings")}
+          >
+            <Icon name="settings" size={22} />
+          </button>
+        </span>
+      </div>
 
       {tab === "home" && (
         <>
       <button type="button" className="hero-card" ref={heroRef} onClick={() => void newProject()}>
-        <span className="hero-plus">+</span>
-        <span className="hero-copy">
-          <strong>New project</strong>
-          <span className="hero-sub">Cut, caption and export on device</span>
+        <span className="hero-plus">
+          <Icon name="plus" size={24} />
         </span>
+        <strong>New project</strong>
       </button>
 
       <nav className="quick-grid" aria-label="Quick tools">
         {(
           [
-            { icon: "plus", label: "New", action: () => void newProject() },
-            { icon: "text", label: "Captions", action: () => switchTab("ai") },
+            { icon: "captions", label: "Auto captions", action: () => switchTab("ai") },
             { icon: "library", label: "Catalog", action: () => switchTab("catalog") },
             { icon: "settings", label: "Themes", action: () => switchTab("settings") },
+            { icon: "plus", label: "Import", action: () => void importProject() },
           ] as const
         ).map((tool) => (
           <button key={tool.label} type="button" className="quick-tile" onClick={tool.action}>
@@ -327,11 +348,17 @@ export function App() {
 
       <AssetStrip onOpen={() => switchTab("catalog")} />
 
-      <section className="panel">
+      <section className="panel panel-plain">
         <div className="panel-head">
           <h2 className="panel-title">Projects</h2>
-          <button type="button" className="btn btn-ghost" onClick={() => void importProject()}>
-            Import…
+          <button
+            type="button"
+            className="btn btn-ghost"
+            aria-label="Import project"
+            title="Import project"
+            onClick={() => void importProject()}
+          >
+            <Icon name="plus" size={16} /> Import…
           </button>
         </div>
         {projects.length === 0 ? (
@@ -375,8 +402,8 @@ export function App() {
                       {row.modified ? new Date(row.modified * 1000).toLocaleString() : ""}
                     </span>
                   </span>
-                  <span className="project-chevron" aria-hidden="true">
-                    <Icon name="back" size={14} />
+                  <span className="project-kebab" aria-hidden="true">
+                    <Icon name="more" size={18} />
                   </span>
                 </button>
               </li>
@@ -447,11 +474,6 @@ export function App() {
           </button>
         ))}
       </nav>
-      {tab === "home" && (
-        <button type="button" className="fab" aria-label="New project" onClick={() => void newProject()}>
-          <Icon name="plus" size={22} />
-        </button>
-      )}
     </main>
   );
 }

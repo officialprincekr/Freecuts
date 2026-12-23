@@ -22,6 +22,8 @@ export interface ClipPillProps {
   start: number;
   duration: number;
   pxPerFrame: number;
+  /** Project frames per second, for the selected clip's duration label. */
+  fps?: number;
   /** Optional media frame shown behind the clip label. */
   thumb?: string;
   onStartDrag: (e: React.PointerEvent, trackId: number, clip: Clip, mode: DragMode) => void;
@@ -38,6 +40,7 @@ function ClipPillImpl({
   start,
   duration,
   pxPerFrame,
+  fps = 30,
   thumb,
   onStartDrag,
   onMoveDrag,
@@ -82,6 +85,9 @@ function ClipPillImpl({
       {clip.transition_in ? ` t:${clip.transition_in.kind}` : ""}
       {active && (
         <>
+          <span className="tl-clip-duration" aria-hidden="true">
+            {(duration / Math.max(1, fps)).toFixed(1)}s
+          </span>
           <span className="tl-handle tl-handle-left" aria-hidden="true" {...gesture("left")} />
           <span className="tl-handle tl-handle-right" aria-hidden="true" {...gesture("right")} />
         </>

@@ -626,27 +626,30 @@ run(
   { before: "V1,A1,T1", sheetShown: true, renamed: "Main", moved: "A1,Main,T1", afterDelete: 2, afterUndo: 3 },
 );
 
-// 22. Media sheet: items with thumbnails, multi-select and Add.
+// 22. Media picker: Videos/Photos tabs, thumbnail tiles, multi-select and Add.
 run(
   "media sheet",
   `${BASE}/?screen=editor`,
   `(async () => { ${helpers}
     await wait(200);
     byText("button", "Media")?.click();
-    await wait(300);
-    const chips = [...document.querySelectorAll(".sheet .chip")];
-    const thumbs = document.querySelectorAll(".sheet img").length;
-    chips[0]?.click();
-    chips[1]?.click();
+    await wait(800);
+    const videoTiles = document.querySelectorAll(".media-tile").length;
+    document.querySelector(".media-tile")?.click();
+    byText("button", "Photos")?.click();
+    await wait(400);
+    const photoTiles = document.querySelectorAll(".media-tile").length;
+    const thumbs = document.querySelectorAll(".sheet .media-tile img").length;
+    document.querySelector(".media-tile")?.click();
     await wait(100);
     const addBtn = byText("button", "Add (2)");
     const clipsBefore = document.querySelectorAll(".tl-clip").length;
     addBtn?.click();
     await wait(150);
     const clipsAfter = document.querySelectorAll(".tl-clip").length;
-    return JSON.stringify({ chips: chips.length, thumbs, added: clipsAfter > clipsBefore });
+    return JSON.stringify({ videoTiles, photoTiles, thumbs, added: clipsAfter > clipsBefore });
   })()`,
-  { chips: 3, thumbs: 1, added: true },
+  { videoTiles: 1, photoTiles: 1, thumbs: 1, added: true },
 );
 
 // 23. Long press opens the clip menu; copy then paste adds a clip.

@@ -97,6 +97,8 @@ export function EditorScreen({
   const [mediaOpen, setMediaOpen] = useState(initialSheet === "media");
   const [mediaItems, setMediaItems] = useState<{ path: string; name: string; size: number }[]>([]);
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
+  const [mediaTab, setMediaTab] = useState<"videos" | "photos" | "audio">("videos");
+  const [mediaBannerDismissed, setMediaBannerDismissed] = useState(false);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [textSheet, setTextSheet] = useState(false);
   const [textSheetTab, setTextSheetTab] = useState<"style" | "animate" | "look">("style");
@@ -385,6 +387,18 @@ export function EditorScreen({
     project.timeline.tracks
       .find((t) => t.id === selection.trackId)
       ?.clips.find((c) => c.id === selection.clipId);
+
+  // Select the clip under the playhead (the root Edit/Adjust actions).
+  const selectClipAtPlayhead = () => {
+    for (const track of project.timeline.tracks) {
+      const clip = track.clips.find((c) => playhead >= c.start && playhead < c.start + c.duration);
+      if (clip) {
+        setSelection({ trackId: track.id, clipId: clip.id });
+        return true;
+      }
+    }
+    return false;
+  };
 
   // The preview shows the selected clip's media, else whatever media sits
   // under the playhead.
@@ -901,7 +915,9 @@ export function EditorScreen({
       {/* ---- preview canvas ---- */}
       <div className="preview">
         <div
-          className="preview-frame"
+          className={`preview-frame${selection ? " preview-frame-selected" : ""}${
+            !project.aspect || project.aspect[0] < project.aspect[1] ? " preview-frame-portrait" : ""
+          }`}
           style={{
             ...(project.aspect
               ? { aspectRatio: `${project.aspect[0]} / ${project.aspect[1]}` }
@@ -913,7 +929,7 @@ export function EditorScreen({
             <img
               src={mediaSrc}
               alt="clip preview"
-              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 8 }}
+              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 0 }}
             />
           ) : mediaSrc ? (
             <video
@@ -921,7 +937,7 @@ export function EditorScreen({
               src={mediaSrc}
               muted
               playsInline
-              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 8 }}
+              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 0 }}
             />
           ) : (
             (() => {
@@ -949,34 +965,52 @@ export function EditorScreen({
               );
             })()
           )}
-          <span className="preview-time">{timeLabel(playhead)}</span>
-          <button className="icon-btn preview-fullscreen" aria-label="Fullscreen" onClick={fullscreen}>
-            <Icon name="expand" />
-          </button>
         </div>
       </div>
 
       {/* ---- transport ---- */}
       <div className="transport">
         <span className="transport-side">
-          <button className="icon-btn" aria-label="Undo" disabled={!history.current.canUndo()} onClick={undo}>
-            <Icon name="undo" />
+          <button className="icon-btn" aria-label="Fullscreen" onClick={fullscreen}>
+            <Icon name="expand" />
           </button>
-          <button className="icon-btn" aria-label="Redo" disabled={!history.current.canRedo()} onClick={redo}>
-            <Icon name="redo" />
-          </button>
-          <span className="transport-time" ref={timecodeRef}>
-            {timeLabel(playhead)} / {timeLabel(total)}
-          </span>
         </span>
         <button
           className="play-btn"
           aria-label={playing ? "Pause" : "Play"}
           onClick={() => setPlaying((v) => !v)}
         >
-          <Icon name={playing ? "pause" : "play"} />
+          <Icon name={playing ? "pause" : "play"} size={26} />
         </button>
         <span className="transport-side transport-side-end">
+          <button
+            className="icon-btn"
+            aria-label="Add keyframe"
+            title="Add an opacity keyframe at the playhead"
+            disabled={!selected || !selection}
+            onClick={() =>
+              selected &&
+              selection &&
+              apply((p) =>
+                addKeyframe(
+                  p,
+                  selection.trackId,
+                  selection.clipId,
+                  "opacity",
+                  playhead,
+                  Number((selected.composite as { opacity?: number } | undefined)?.opacity ?? 1),
+                ),
+              )
+            }
+          >
+            <Icon name="diamond" />
+          </button>
+          <button className="icon-btn" aria-label="Undo" disabled={!history.current.canUndo()} onClick={undo}>
+            <Icon name="undo" />
+          </button>
+          <button className="icon-btn" aria-label="Redo" disabled={!history.current.canRedo()} onClick={redo}>
+            <Icon name="redo" />
+          </button>
           <span className="zoom-controls">
             <button
               className="icon-btn"
@@ -993,14 +1027,14 @@ export function EditorScreen({
               +
             </button>
           </span>
-          <button className="icon-btn" aria-label="Fullscreen" onClick={fullscreen}>
-            <Icon name="expand" />
-          </button>
         </span>
       </div>
 
       {/* ---- timeline ---- */}
       <div className="timeline">
+        <span className="tl-timecode" ref={timecodeRef}>
+          {timeLabel(playhead)} / {timeLabel(total)}
+        </span>
         <div className="timeline-ruler" />
         <div className="timeline-body">
           <div className="timeline-rail" aria-hidden="true">
@@ -1142,6 +1176,7 @@ export function EditorScreen({
                           start={shown.start}
                           duration={shown.duration}
                           pxPerFrame={pxPerFrame}
+                          fps={fps}
                           thumb={
                             typeof clip.media_path === "string" && thumbs[clip.media_path]
                               ? assetSrc(thumbs[clip.media_path])
@@ -1157,6 +1192,13 @@ export function EditorScreen({
                   </div>
                 </div>
               ))}
+              <button
+                type="button"
+                className="tl-add-audio"
+                onClick={() => onChange(addTrack(project, "Audio"))}
+              >
+                <Icon name="plus" size={14} /> Add audio
+              </button>
             </div>
           </div>
         </div>
@@ -1183,8 +1225,9 @@ export function EditorScreen({
       <div className="toolbar">
         {selected && selection ? (
           <>
-            <button className="tool" onClick={() => setSelection(null)}>
-              <Icon name="back" /> Back
+            <button className="tool tool-back" aria-label="Back" onClick={() => setSelection(null)}>
+              <Icon name="back" size={22} />
+              <span className="sr-only">Back</span>
             </button>
             <button
               className="tool"
@@ -1197,14 +1240,14 @@ export function EditorScreen({
               title="Trim 5 frames from the start"
               onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, 5, 0))}
             >
-              <Icon name="trim_left" /> Trim
+              <Icon name="trim_left" /> Trim in
             </button>
             <button
               className="tool"
               title="Extend 5 frames at the start"
               onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, -5, 0))}
             >
-              <Icon name="trim_right" /> Trim
+              <Icon name="trim_right" /> Extend
             </button>
             <button
               className="tool"
@@ -1213,27 +1256,17 @@ export function EditorScreen({
             >
               <Icon name="trim_left" /> Trim end
             </button>
-            <span className="tool-sep" aria-hidden="true" />
-            <button
-              className="tool"
-              title="Add an opacity keyframe at the playhead"
-              onClick={() =>
-                apply((p) =>
-                  addKeyframe(
-                    p,
-                    selection.trackId,
-                    selection.clipId,
-                    "opacity",
-                    playhead,
-                    Number((selected.composite as { opacity?: number } | undefined)?.opacity ?? 1),
-                  ),
-                )
-              }
-            >
-              <Icon name="diamond" /> Keyframe
+            <button className="tool" onClick={() => setSpeedSheet(true)}>
+              <Icon name="speed" /> Speed {selected.speed_milli / 1000}x
+            </button>
+            <button className="tool" onClick={() => setAnimateSheet(true)}>
+              <Icon name="effects" /> Animations
+            </button>
+            <button className="tool" onClick={() => setFiltersSheet(true)}>
+              <Icon name="filters" /> Filters
             </button>
             <button className="tool" onClick={() => setClipSheet(true)}>
-              <Icon name="overlay" /> Basic
+              <Icon name="sliders" /> Basic
             </button>
             <button className="tool" onClick={() => setMaskSheet(true)}>
               <Icon name="eye" /> Mask
@@ -1241,12 +1274,8 @@ export function EditorScreen({
             <button className="tool" onClick={() => setTransitionSheet(true)}>
               <Icon name="speed" /> Transition
             </button>
-            <span className="tool-sep" aria-hidden="true" />
             <button className="tool" onClick={() => setAudioSheet(true)}>
               <Icon name="audio" /> Audio
-            </button>
-            <button className="tool" onClick={() => setAnimateSheet(true)}>
-              <Icon name="effects" /> Animate
             </button>
             {(selected.rich_text || selected.name === "Title") && (
               <button
@@ -1259,9 +1288,11 @@ export function EditorScreen({
                 <Icon name="text" /> Style
               </button>
             )}
-            <span className="tool-sep" aria-hidden="true" />
-            <button className="tool" onClick={() => setSpeedSheet(true)}>
-              <Icon name="speed" /> Speed {selected.speed_milli / 1000}x
+            <button
+              className="tool"
+              onClick={() => apply((p) => duplicateClip(p, selection.trackId, selection.clipId))}
+            >
+              <Icon name="duplicate" /> Duplicate
             </button>
             <button
               className="tool"
@@ -1275,29 +1306,12 @@ export function EditorScreen({
             >
               {selected.freeze_frame !== null ? "Unfreeze" : "Freeze"}
             </button>
-            <button
-              className="tool"
-              onClick={() => apply((p) => duplicateClip(p, selection.trackId, selection.clipId))}
-            >
-              <Icon name="duplicate" /> Duplicate
-            </button>
-            <span className="tool-sep" aria-hidden="true" />
-            <button
-              className="tool tool-danger"
-              onClick={() => {
-                apply((p) => deleteClip(p, selection.trackId, selection.clipId));
-                setSelection(null);
-              }}
-            >
-              <Icon name="trash" /> Delete
-            </button>
             <label className="tool" style={{ cursor: "default" }}>
               Opacity
               <input
                 type="range"
                 min={0}
                 max={100}
-                // Remount per clip so the thumb reflects the selected clip.
                 key={`${selection.trackId}-${selection.clipId}`}
                 defaultValue={Math.round(
                   Number((selected.composite as { opacity?: number } | undefined)?.opacity ?? 1) * 100,
@@ -1308,63 +1322,70 @@ export function EditorScreen({
                 }}
               />
             </label>
+            <button
+              className="tool tool-danger"
+              onClick={() => {
+                apply((p) => deleteClip(p, selection.trackId, selection.clipId));
+                setSelection(null);
+              }}
+            >
+              <Icon name="trash" /> Delete
+            </button>
           </>
         ) : (
           <>
             <button
               className="tool"
               title="Select the clip under the playhead"
-              onClick={() => {
-                for (const track of project.timeline.tracks) {
-                  const clip = track.clips.find(
-                    (c) => playhead >= c.start && playhead < c.start + c.duration,
-                  );
-                  if (clip) {
-                    setSelection({ trackId: track.id, clipId: clip.id });
-                    return;
-                  }
-                }
-              }}
+              onClick={() => selectClipAtPlayhead()}
             >
-              <Icon name="split" /> Edit
-            </button>
-            <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
-              <Icon name="text" /> Text
-            </button>
-            <button className="tool" onClick={() => setMediaOpen(true)}>
-              <Icon name="plus" /> Media
+              <Icon name="scissors" /> Edit
             </button>
             <button className="tool" onClick={() => onChange(addTrack(project, "Audio"))}>
               <Icon name="audio" /> Audio
             </button>
-            <span className="tool-sep" aria-hidden="true" />
+            <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
+              <Icon name="text" /> Text
+            </button>
             <button className="tool" onClick={() => onChange(addTrack(project, "Video"))}>
               <Icon name="overlay" /> Overlay
             </button>
-            <button className="tool" onClick={() => setAspectSheet(true)}>
-              <Icon name="expand" /> Aspect
-            </button>
-            <span className="tool-sep" aria-hidden="true" />
             <button className="tool" onClick={() => setToolPanel(toolPanel === "effects" ? null : "effects")}>
               <Icon name="effects" /> Effects
+            </button>
+            <button className="tool" onClick={() => setCaptionsSheet(true)}>
+              <Icon name="captions" /> Captions
+            </button>
+            <button className="tool" onClick={() => setAspectSheet(true)}>
+              <Icon name="aspect" /> Aspect ratio
             </button>
             <button className="tool" onClick={() => setFiltersSheet(true)}>
               <Icon name="filters" /> Filters
             </button>
-            <button className="tool" onClick={() => setCaptionsSheet(true)}>
-              <Icon name="text" /> Captions
+            <button
+              className="tool"
+              title="Adjust the clip under the playhead"
+              onClick={() => {
+                if (selectClipAtPlayhead()) setClipSheet(true);
+              }}
+            >
+              <Icon name="sliders" /> Adjust
             </button>
             <button className="tool" onClick={() => void openStickers()}>
               <Icon name="sparkles" /> Stickers
             </button>
-            <span className="tool-sep" aria-hidden="true" />
+            <button className="tool" onClick={() => setProjectSheet(true)}>
+              <Icon name="background" /> Background
+            </button>
+            <button className="tool" onClick={() => setMediaOpen(true)}>
+              <Icon name="plus" /> Media
+            </button>
             <button className="tool" onClick={onSave} disabled={!canSave}>
               <Icon name="save" /> Save
             </button>
           </>
         )}
       </div>
-
       {toolPanel === "text" && (
         <div className="tool-sheet">
           <div className="row">
@@ -2522,94 +2543,180 @@ export function EditorScreen({
 
       {mediaOpen && (
         <div className="sheet-backdrop" onClick={() => setMediaOpen(false)}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
-              <strong>Media</strong>
+          <div className="sheet sheet-media" onClick={(e) => e.stopPropagation()}>
+            <div className="media-head">
               <button
-                className="btn"
+                type="button"
+                className="icon-btn"
+                aria-label="Close media picker"
+                onClick={() => setMediaOpen(false)}
+              >
+                <Icon name="close" />
+              </button>
+              <button
+                type="button"
+                className="media-source"
                 onClick={() => {
                   void pickFile("video/*,audio/*,image/*").then((picked) => {
                     if (picked) void refreshMedia();
                   });
                 }}
               >
-                Import from device
+                Albums
+                <span className="media-source-badge" aria-hidden="true">
+                  <Icon name="chevron_down" size={12} />
+                </span>
               </button>
+              <button type="button" className="media-source-inactive" disabled aria-disabled="true">
+                Library
+              </button>
+              <span className="media-head-spacer" aria-hidden="true" />
             </div>
-            {mediaItems.length === 0 ? (
-              <p className="hint">No media imported yet - use Import from device.</p>
-            ) : (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
-                  gap: 8,
-                  maxHeight: 240,
-                  overflowY: "auto",
-                }}
-              >
-                {mediaItems.map((item) => {
-                  const kind = mediaKind(item.name);
-                  const picked = mediaPicked.has(item.path);
-                  return (
-                    <button
-                      key={item.path}
-                      className={`chip${picked ? " chip-active" : ""}`}
-                      style={{ justifyContent: "flex-start", minHeight: 40, maxWidth: "100%" }}
-                      aria-pressed={picked}
-                      onClick={() =>
-                        setMediaPicked((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(item.path)) next.delete(item.path);
-                          else next.add(item.path);
-                          return next;
-                        })
-                      }
-                    >
-                      {thumbs[item.path] ? (
-                        <img
-                          src={assetSrc(thumbs[item.path])}
-                          alt=""
-                          style={{ width: 24, height: 24, borderRadius: 4, objectFit: "cover", flexShrink: 0 }}
-                        />
-                      ) : kind === "image" ? (
-                        <img
-                          src={assetSrc(item.path)}
-                          alt=""
-                          style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover" }}
-                        />
-                      ) : (
-                        <Icon name={kind === "audio" ? "audio" : "overlay"} />
-                      )}
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</span>
-                    </button>
-                  );
-                })}
+            <div className="media-tabs" role="tablist" aria-label="Media type">
+              {(
+                [
+                  ["videos", "Videos"],
+                  ["photos", "Photos"],
+                  ["audio", "Audio"],
+                ] as const
+              ).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaTab === tab}
+                  className={`media-tab${mediaTab === tab ? " media-tab-active" : ""}`}
+                  onClick={() => setMediaTab(tab)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {mediaItems.length === 0 && !mediaBannerDismissed && (
+              <div className="media-banner">
+                <p>
+                  Imported media appears here. Use{" "}
+                  <button
+                    type="button"
+                    className="media-banner-link"
+                    onClick={() => {
+                      void pickFile("video/*,audio/*,image/*").then((picked) => {
+                        if (picked) void refreshMedia();
+                      });
+                    }}
+                  >
+                    Import
+                  </button>{" "}
+                  to add media from your device.
+                </p>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Dismiss"
+                  onClick={() => setMediaBannerDismissed(true)}
+                >
+                  <Icon name="close" size={14} />
+                </button>
               </div>
             )}
-            <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
-              <button className="btn" onClick={() => setMediaOpen(false)}>
-                Cancel
-              </button>
-              <button
-                className="btn btn-accent"
-                disabled={mediaPicked.size === 0}
-                onClick={() => {
-                  const items = mediaItems
-                    .filter((m) => mediaPicked.has(m.path))
-                    .map((m) => ({ kind: mediaKind(m.name), name: m.name, path: m.path }));
-                  onChange(addMediaClips(project, items, playhead));
-                  setMediaPicked(new Set());
-                  setMediaOpen(false);
-                }}
-              >
-                Add ({mediaPicked.size})
-              </button>
+            <div className="media-body">
+              {mediaItems.filter(
+                (item) =>
+                  mediaKind(item.name) ===
+                  (mediaTab === "videos" ? "video" : mediaTab === "photos" ? "image" : "audio"),
+              ).length === 0 ? (
+                <div className="media-empty">
+                  <span className="media-empty-icon" aria-hidden="true">
+                    <Icon name="image" size={36} />
+                  </span>
+                  <p>{mediaItems.length === 0 ? "No media yet" : `No ${mediaTab} yet`}</p>
+                  {mediaItems.length === 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-accent"
+                      onClick={() => {
+                        void pickFile("video/*,audio/*,image/*").then((picked) => {
+                          if (picked) void refreshMedia();
+                        });
+                      }}
+                    >
+                      Import from device
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="media-grid">
+                  {mediaItems
+                    .filter(
+                      (item) =>
+                        mediaKind(item.name) ===
+                        (mediaTab === "videos" ? "video" : mediaTab === "photos" ? "image" : "audio"),
+                    )
+                    .map((item) => {
+                      const kind = mediaKind(item.name);
+                      const picked = mediaPicked.has(item.path);
+                      return (
+                        <button
+                          key={item.path}
+                          type="button"
+                          className="media-tile"
+                          aria-pressed={picked}
+                          onClick={() =>
+                            setMediaPicked((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(item.path)) next.delete(item.path);
+                              else next.add(item.path);
+                              return next;
+                            })
+                          }
+                        >
+                          <span className="media-tile-thumb">
+                            {thumbs[item.path] ? (
+                              <img src={assetSrc(thumbs[item.path])} alt="" />
+                            ) : kind === "image" ? (
+                              <img src={assetSrc(item.path)} alt="" />
+                            ) : (
+                              <Icon name={kind === "audio" ? "audio" : "overlay"} size={26} />
+                            )}
+                          </span>
+                          <span className="media-tile-name">{item.name}</span>
+                          {picked && (
+                            <span className="media-tile-check" aria-hidden="true">
+                              <Icon name="check" size={13} />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+            <div className="media-foot">
+              <span className="hint">{mediaPicked.size} selected</span>
+              <div className="media-foot-row">
+                <button type="button" className="btn" onClick={() => setMediaOpen(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-accent"
+                  disabled={mediaPicked.size === 0}
+                  onClick={() => {
+                    const items = mediaItems
+                      .filter((m) => mediaPicked.has(m.path))
+                      .map((m) => ({ kind: mediaKind(m.name), name: m.name, path: m.path }));
+                    onChange(addMediaClips(project, items, playhead));
+                    setMediaPicked(new Set());
+                    setMediaOpen(false);
+                  }}
+                >
+                  Add ({mediaPicked.size})
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
-
       {showExport && (
         <ExportSheet
           project={project}

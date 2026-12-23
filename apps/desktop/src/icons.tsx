@@ -34,6 +34,18 @@ const PATHS: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
   mute: "M11 5 6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6",
   lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
+  search: "M20 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM21 21l-4.35-4.35",
+  user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  more: "M12 5h.01M12 12h.01M12 19h.01",
+  help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.4 9a2.6 2.6 0 1 1 3.5 2.4c-.8.3-.9.9-.9 1.6M12 17h.01",
+  sliders: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  captions: "M3 5h18v14H3zM7 10h6M7 14h10",
+  aspect: "M8 3H4v4M16 3h4v4M8 21H4v-4M16 21h4v-4M8 3v18M16 3v18",
+  scissors: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 10.4L20 19M8.6 13.6L20 5",
+  background: "M4 4h16v16H4zM4 15l7-11M4 20l13-16M11 20l9-9",
+  check: "M4 12l5 5L20 7",
+  image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M8.5 9a1.5 1.5 0 1 0 .01 0z",
+  chevron_down: "M6 9l6 6 6-6",
 };
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
