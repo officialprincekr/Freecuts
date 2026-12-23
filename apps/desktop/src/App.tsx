@@ -181,10 +181,31 @@ export function App() {
     }
   };
 
+  // Releasing anywhere cancels the hold, even if the pointer left the button.
+  useEffect(() => {
+    if (holding === null) return;
+    const end = () => cancelHold();
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holding]);
+
   // Hold-to-delete: a full press runs the action, letting go early cancels,
-  // so a stray tap can never remove a project.
-  const startHold = (key: string, action: () => void) => {
+  // so a stray tap can never remove a project. The pointer is captured so a
+  // re-render (the label changes while held) can't fake a pointer-leave.
+  const startHold = (key: string, action: () => void, el?: HTMLElement, pointerId?: number) => {
     if (holdTimer.current !== null) return;
+    if (el && pointerId !== undefined) {
+      try {
+        el.setPointerCapture(pointerId);
+      } catch {
+        // Capture is best-effort.
+      }
+    }
     setHolding(key);
     holdTimer.current = window.setTimeout(() => {
       holdTimer.current = null;
@@ -236,14 +257,17 @@ export function App() {
   const removeCheckedProjects = async () => {
     const targets = [...checkedPaths];
     let failed = 0;
+    let firstError = "";
     for (const p of targets) {
       try {
         await invoke("delete_project", { path: p });
         if (path === p) setPath("");
-      } catch {
+      } catch (e) {
         failed += 1;
+        if (!firstError) firstError = String(e);
       }
     }
+    if (firstError) setError(firstError);
     setCheckedPaths(new Set());
     setSelectMode(false);
     refreshProjects();
@@ -523,7 +547,7 @@ export function App() {
               disabled={checkedPaths.size === 0}
               onPointerDown={(e) => {
                 e.preventDefault();
-                startHold("bulk", () => void removeCheckedProjects());
+                startHold("bulk", () => void removeCheckedProjects(), e.currentTarget, e.pointerId);
               }}
               onPointerUp={cancelHold}
               onPointerLeave={cancelHold}
@@ -670,7 +694,12 @@ export function App() {
                           className={`project-menu-danger project-menu-hold${holding === row.path ? " holding" : ""}`}
                           onPointerDown={(e) => {
                             e.preventDefault();
-                            startHold(row.path, () => void removeProject(row.path));
+                            startHold(
+                              row.path,
+                              () => void removeProject(row.path),
+                              e.currentTarget,
+                              e.pointerId,
+                            );
                           }}
                           onPointerUp={cancelHold}
                           onPointerLeave={cancelHold}
