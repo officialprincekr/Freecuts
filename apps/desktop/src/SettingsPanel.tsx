@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Icon } from "./icons";
 import { savedUserName, saveUserName } from "./profile";
 import {
   PALETTES,
@@ -27,7 +28,9 @@ export function SettingsPanel() {
     <section className="panel">
       <h2 className="panel-title">Settings</h2>
 
-      <h3 className="section-title" style={{ marginTop: 4 }}>Your name</h3>
+      <h3 className="section-title" style={{ marginTop: 4 }}>
+        <Icon name="user" size={14} /> Your name
+      </h3>
       <input
         className="input"
         aria-label="Your name"
@@ -39,7 +42,9 @@ export function SettingsPanel() {
         }}
       />
 
-      <h3 className="section-title" style={{ marginTop: 4 }}>Theme</h3>
+      <h3 className="section-title" style={{ marginTop: 4 }}>
+        <Icon name="filters" size={14} /> Theme
+      </h3>
       <div className="row">
         {THEME_MODES.map((m) => (
           <button

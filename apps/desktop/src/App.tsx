@@ -723,10 +723,10 @@ export function App() {
                       }}
                     />
                     <button className="btn btn-accent" onClick={() => void submitRename()}>
-                      Save
+                      <Icon name="check" size={14} /> Save
                     </button>
                     <button className="btn" onClick={() => setRenaming(null)}>
-                      Cancel
+                      <Icon name="close" size={14} /> Cancel
                     </button>
                   </div>
                 ) : selectMode ? (
@@ -863,10 +863,10 @@ export function App() {
                             setMenuFor(null);
                           }}
                         >
-                          Rename
+                          <Icon name="edit" size={14} /> Rename
                         </button>
                         <button role="menuitem" onClick={() => void duplicateProject(row.path)}>
-                          Duplicate
+                          <Icon name="duplicate" size={14} /> Duplicate
                         </button>
                       </div>
                     )}

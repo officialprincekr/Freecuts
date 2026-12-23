@@ -101,6 +101,9 @@ body {
   font-weight: 600;
   color: var(--muted);
   margin: 16px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ---------- menu list (long-press actions) ---------- */
@@ -223,6 +226,10 @@ body {
   font: inherit;
   font-size: 13px;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   cursor: pointer;
   transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), transform var(--motion-press) var(--ease);
 }
@@ -353,6 +360,9 @@ body {
 .tab {
   border: none;
   background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--muted);
   font: inherit;
   font-size: 13px;
@@ -1321,6 +1331,9 @@ body {
 .sheet-head strong {
   font-size: 15px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 @keyframes sheet-in {
@@ -1574,6 +1587,9 @@ body {
 }
 
 .project-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 8px 10px;
   border: 0;
   border-radius: 8px;
@@ -2468,6 +2484,10 @@ input[type="range"]::-webkit-slider-thumb {
 .media-tab {
   flex: 1;
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   background: none;
   border: none;
   color: #8a8a8a;

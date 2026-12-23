@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon } from "../icons";
 import { exportText } from "../exportFile";
 import { toast } from "../toast";
 import { fpsOf, type Project } from "./model";
@@ -183,7 +184,7 @@ export function ExportSheet({
                     .catch(() => toast("Copy failed"));
                 }}
               >
-                Copy path
+                <Icon name="duplicate" size={14} /> Copy path
               </button>
               {typeof navigator.share === "function" && savedKind === "job" && (
                 <button
@@ -207,11 +208,11 @@ export function ExportSheet({
                     })();
                   }}
                 >
-                  Share…
+                  <Icon name="share" size={14} /> Share…
                 </button>
               )}
               <button className="btn btn-accent" onClick={onClose}>
-                Done
+                <Icon name="check" size={14} /> Done
               </button>
             </div>
             {msg && <p className="hint" style={{ marginTop: 6 }}>{msg}</p>}
@@ -219,7 +220,9 @@ export function ExportSheet({
         ) : (
           <>
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
-          <strong>Export settings</strong>
+          <strong>
+            <Icon name="export" size={16} /> Export settings
+          </strong>
           <div className="row" style={{ gap: 4 }}>
             {(["mp4", "mkv"] as const).map((c) => (
               <button
@@ -307,13 +310,19 @@ export function ExportSheet({
           </button>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn" disabled={!canSave} onClick={onSaveProject}>
-              Save project
+              <Icon name="save" size={14} /> Save project
             </button>
             <button className="btn" title="Save the JSON job for the CLI/desktop renderer" onClick={() => void saveJob()}>
-              Save job…
+              <Icon name="export" size={14} /> Save job…
             </button>
             <button className="btn btn-accent" disabled={rendering} onClick={() => void renderOnDevice()}>
-              {rendering ? "Rendering…" : "Render video"}
+              {rendering ? (
+                "Rendering…"
+              ) : (
+                <>
+                  <Icon name="play" size={14} /> Render video
+                </>
+              )}
             </button>
           </div>
         </div>

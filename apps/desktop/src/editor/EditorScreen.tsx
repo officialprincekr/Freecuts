@@ -223,9 +223,11 @@ export function EditorScreen({
 
   // Shared sheet header: title on the left, explicit close on the right
   // (backdrop, swipe, Escape and the system back button do the same).
-  const SheetHeader = ({ title }: { title: string }) => (
+  const SheetHeader = ({ title, icon }: { title: string; icon?: string }) => (
     <div className="sheet-head">
-      <strong>{title}</strong>
+      <strong>
+        {icon && <Icon name={icon} size={16} />} {title}
+      </strong>
       <button type="button" className="icon-btn" aria-label="Close sheet" onClick={closeSheets}>
         <Icon name="close" size={16} />
       </button>
@@ -1291,13 +1293,13 @@ export function EditorScreen({
             <p className="hint">No tracks yet</p>
             <div className="row">
               <button className="btn" onClick={() => onChange(addTrack(project, "Video"))}>
-                Video track
+                <Icon name="video" size={14} /> Video track
               </button>
               <button className="btn" onClick={() => onChange(addTrack(project, "Audio"))}>
-                Audio track
+                <Icon name="audio" size={14} /> Audio track
               </button>
               <button className="btn" onClick={() => onChange(addTrack(project, "Text"))}>
-                Text track
+                <Icon name="text" size={14} /> Text track
               </button>
             </div>
           </div>
@@ -1490,7 +1492,7 @@ export function EditorScreen({
                 setToolPanel(null);
               }}
             >
-              Add text
+              <Icon name="plus" size={14} /> Add text
             </button>
           </div>
         </div>
@@ -1528,7 +1530,7 @@ export function EditorScreen({
       {clipSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setClipSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Clip" />
+            <SheetHeader title="Clip" icon="sliders" />
             <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
@@ -1664,7 +1666,7 @@ export function EditorScreen({
       {projectSheet && (
         <div className="sheet-backdrop" onClick={() => setProjectSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Project" />
+            <SheetHeader title="Project" icon="background" />
             <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
@@ -1921,7 +1923,7 @@ export function EditorScreen({
       {aspectSheet && (
         <div className="sheet-backdrop" onClick={() => setAspectSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Aspect ratio" />
+            <SheetHeader title="Aspect ratio" icon="aspect" />
             <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(
                 [
@@ -1968,7 +1970,7 @@ export function EditorScreen({
         return (
           <div className="sheet-backdrop" onClick={() => setFiltersSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
-              <SheetHeader title="Filters" />
+              <SheetHeader title="Filters" icon="filters" />
               {/* Option grid; per-filter previews need renderer data that the
                   catalog does not carry yet. */}
               <div className="filter-grid">
@@ -2023,7 +2025,7 @@ export function EditorScreen({
       {speedSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setSpeedSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Speed" />
+            <SheetHeader title="Speed" icon="speed" />
             <h3 className="section-title">Constant</h3>
             <label className="hint" style={{ display: "block", margin: "0 0 8px" }}>
               {(selected.speed_milli / 1000).toFixed(2)}x
@@ -2090,7 +2092,7 @@ export function EditorScreen({
       {animateSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setAnimateSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Animate" />
+            <SheetHeader title="Animate" icon="effects" />
             <p className="hint">Keyframe presets, written into the clip's animation curves.</p>
             <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(
@@ -2127,7 +2129,7 @@ export function EditorScreen({
       {stickersSheet && (
         <div className="sheet-backdrop" onClick={() => setStickersSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Stickers" />
+            <SheetHeader title="Stickers" icon="sparkles" />
             <div className="row" style={{ gap: 6, margin: "12px 0", maxHeight: 220, overflowY: "auto" }}>
               {stickers.length === 0 && <p className="hint">No stickers found in the catalog.</p>}
               {stickers.map((sticker) => (
@@ -2159,7 +2161,7 @@ export function EditorScreen({
       {captionsSheet && (
         <div className="sheet-backdrop" onClick={() => setCaptionsSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Captions" />
+            <SheetHeader title="Captions" icon="captions" />
             <div className="row" style={{ margin: "8px 0 2px", justifyContent: "space-between" }}>
               <span className="hint">Paste SRT/VTT or pick a file</span>
               <span className="row" style={{ gap: 6 }}>
@@ -2189,7 +2191,7 @@ export function EditorScreen({
                     })();
                   }}
                 >
-                  Fillers
+                  <Icon name="scissors" size={14} /> Fillers
                 </button>
                 <button
                   className="btn"
@@ -2199,7 +2201,7 @@ export function EditorScreen({
                     });
                   }}
                 >
-                  From file…
+                  <Icon name="folder" size={14} /> From file…
                 </button>
               </span>
             </div>
@@ -2235,7 +2237,7 @@ export function EditorScreen({
                   })();
                 }}
               >
-                Add to timeline
+                <Icon name="plus" size={14} /> Add to timeline
               </button>
             </div>
           </div>
@@ -2257,7 +2259,7 @@ export function EditorScreen({
         return (
           <div className="sheet-backdrop" onClick={() => setAudioSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
-              <SheetHeader title="Audio" />
+              <SheetHeader title="Audio" icon="audio" />
 
               <label className="hint" style={{ display: "block", marginTop: 10 }}>
                 Volume {number("gain_db", 0).toFixed(0)} dB
@@ -2341,7 +2343,7 @@ export function EditorScreen({
       {transitionSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setTransitionSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Transition into this clip" />
+            <SheetHeader title="Transition into this clip" icon="transition" />
             <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {(catalog["transitions"] ?? []).map((kind) => (
                 <button
@@ -2418,7 +2420,7 @@ export function EditorScreen({
         return (
           <div className="sheet-backdrop" onClick={() => setMaskSheet(false)}>
             <div className="sheet" onClick={(e) => e.stopPropagation()}>
-              <SheetHeader title="Mask" />
+              <SheetHeader title="Mask" icon="eye" />
               <div className="shape-row" style={{ margin: "12px 0" }}>
                 <button
                   className="shape-card"
@@ -2665,7 +2667,7 @@ export function EditorScreen({
               })()}
               <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
                 <button className="btn btn-accent" onClick={() => setMaskSheet(false)}>
-                  Done
+                  <Icon name="check" size={14} /> Done
                 </button>
               </div>
             </div>
@@ -2676,7 +2678,7 @@ export function EditorScreen({
       {textSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setTextSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Text" />
+            <SheetHeader title="Text" icon="text" />
             <div className="row" style={{ margin: "12px 0" }}>
               <input
                 className="input grow"
@@ -2704,6 +2706,7 @@ export function EditorScreen({
                   className={`tab${textSheetTab === t ? " tab-active" : ""}`}
                   onClick={() => setTextSheetTab(t)}
                 >
+                  <Icon name={t === "style" ? "text" : t === "animate" ? "effects" : "filters"} size={14} />{" "}
                   {t === "style" ? "Style" : t === "animate" ? "Animate" : "Look"}
                 </button>
               ))}
@@ -2919,7 +2922,7 @@ export function EditorScreen({
       {collageSheet && (
         <div className="sheet-backdrop" onClick={() => setCollageSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <SheetHeader title="Collage" />
+            <SheetHeader title="Collage" icon="collage" />
             <div className="row" style={{ gap: 6, margin: "12px 0" }}>
               {([2, 3, 4] as const).map((n) => (
                 <button
@@ -2953,7 +2956,7 @@ export function EditorScreen({
                     });
                   }}
                 >
-                  Import from device
+                  <Icon name="plus" size={14} /> Import from device
                 </button>
               </div>
             ) : (
@@ -2999,7 +3002,7 @@ export function EditorScreen({
             )}
             <div className="sheet-footer row">
               <button type="button" className="btn" onClick={() => setCollageSheet(false)}>
-                Cancel
+                <Icon name="close" size={14} /> Cancel
               </button>
               <button
                 type="button"
@@ -3014,7 +3017,7 @@ export function EditorScreen({
                   setCollageSheet(false);
                 }}
               >
-                Create collage ({collagePicked.size}/{collageLayout})
+                <Icon name="collage" size={14} /> Create collage ({collagePicked.size}/{collageLayout})
               </button>
             </div>
           </div>
@@ -3068,6 +3071,10 @@ export function EditorScreen({
                   className={`media-tab${mediaTab === tab ? " media-tab-active" : ""}`}
                   onClick={() => setMediaTab(tab)}
                 >
+                  <Icon
+                    name={tab === "videos" ? "video" : tab === "photos" ? "image" : "audio"}
+                    size={14}
+                  />{" "}
                   {label}
                 </button>
               ))}
