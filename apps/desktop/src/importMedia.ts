@@ -14,13 +14,27 @@ export function pickFile(accept: string): Promise<ImportedFile | null> {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = accept;
+    input.style.display = "none";
+    // Some webviews only deliver the change event for an attached input.
+    document.body.appendChild(input);
+    const done = () => input.remove();
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) {
+        done();
         resolve(null);
         return;
       }
-      importFile(file).then(resolve, reject);
+      importFile(file).then(
+        (r) => {
+          done();
+          resolve(r);
+        },
+        (e) => {
+          done();
+          reject(e);
+        },
+      );
     };
     // Some webviews never fire a change event on cancel; that is fine, the
     // promise just stays pending until the next pick.
@@ -28,16 +42,31 @@ export function pickFile(accept: string): Promise<ImportedFile | null> {
   });
 }
 
-/** Reads a File into base64 and hands it to the Rust import command. */
-export async function importFile(file: File): Promise<ImportedFile> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+/** 4 MB per IPC chunk: a phone video never sits in memory whole. */
+const IMPORT_CHUNK = 4 * 1024 * 1024;
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
   const chunk = 0x8000;
   let binary = "";
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
-  const dataBase64 = btoa(binary);
-  const path: string = await invoke("import_media", { name: file.name, dataBase64 });
+  return btoa(binary);
+}
+
+/** Copies a File into app storage, streaming large files in chunks. */
+export async function importFile(file: File): Promise<ImportedFile> {
+  if (file.size <= IMPORT_CHUNK) {
+    const dataBase64 = await blobToBase64(file);
+    const path: string = await invoke("import_media", { name: file.name, dataBase64 });
+    return { path, name: file.name };
+  }
+  const path: string = await invoke("import_media_begin", { name: file.name });
+  for (let i = 0; i < file.size; i += IMPORT_CHUNK) {
+    const dataBase64 = await blobToBase64(file.slice(i, i + IMPORT_CHUNK));
+    await invoke("import_media_chunk", { path, dataBase64 });
+  }
   return { path, name: file.name };
 }
 

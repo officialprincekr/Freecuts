@@ -52,6 +52,42 @@ fn import_project(app: tauri::AppHandle, path: String) -> Result<String, String>
     Ok(candidate.display().to_string())
 }
 
+/// Sanitizes an imported file name into a safe storage name.
+fn safe_media_name(name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+        .collect();
+    if safe.is_empty() { "import.bin".into() } else { safe }
+}
+
+/// Starts a chunked media import: creates the destination file and returns
+/// its path. Large videos are streamed in chunks so the whole file never
+/// sits in memory (three copies of it would OOM on a phone).
+#[tauri::command]
+fn import_media_begin(app: tauri::AppHandle, name: String) -> Result<String, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("media");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(safe_media_name(&name));
+    std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
+/// Appends one base64 chunk to an in-progress import.
+#[tauri::command]
+fn import_media_chunk(path: String, data_base64: String) -> Result<(), String> {
+    use base64::Engine;
+    use std::io::Write;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64)
+        .map_err(|e| format!("bad media data: {e}"))?;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(&bytes).map_err(|e| e.to_string())
+}
+
 /// Writes imported media bytes into the app data dir and returns the path.
 ///
 /// The frontend sends the picked file as base64; nothing leaves the device.
@@ -61,19 +97,10 @@ fn import_media(
     name: String,
     data_base64: String,
 ) -> Result<String, String> {
-    use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data_base64)
-        .map_err(|e| format!("bad media data: {e}"))?;
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("media");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let safe: String = name
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
-        .collect();
-    let path = dir.join(if safe.is_empty() { "import.bin".into() } else { safe });
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(path.display().to_string())
+    import_media_begin(app, name.clone()).and_then(|path| {
+        import_media_chunk(path.clone(), data_base64)?;
+        Ok(path)
+    })
 }
 
 /// Writes an exported file (project, captions, job spec) into app storage
@@ -528,6 +555,8 @@ pub fn run() {
             sample_text_animation,
             load_preset_packs,
             import_media,
+            import_media_begin,
+            import_media_chunk,
             default_project_path,
             export_file,
             list_projects,

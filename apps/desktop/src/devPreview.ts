@@ -311,6 +311,30 @@ export function installDevPreviewMock(): void {
       }
       return path;
     },
+    import_media_begin: (args) => {
+      const name = String(args?.name ?? "import.bin");
+      const path = `/data/app/media/${name}`;
+      try {
+        const rows = readPreviewMedia().filter((r) => r.path !== path);
+        rows.unshift({ path, name, size: 0 });
+        localStorage.setItem(MEDIA_KEY, JSON.stringify(rows));
+      } catch {
+        // Storage is optional.
+      }
+      return path;
+    },
+    import_media_chunk: (args) => {
+      const path = String(args?.path ?? "");
+      try {
+        const rows = readPreviewMedia().map((r) =>
+          r.path === path ? { ...r, size: r.size + String(args?.dataBase64 ?? "").length } : r,
+        );
+        localStorage.setItem(MEDIA_KEY, JSON.stringify(rows));
+      } catch {
+        // Storage is optional.
+      }
+      return null;
+    },
     find_filler_cuts: () => JSON.stringify([]),
     set_text_animation: (args) => {
       const text = JSON.parse(String(args?.richTextJson ?? "{}"));

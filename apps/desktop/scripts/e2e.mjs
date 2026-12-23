@@ -1009,17 +1009,25 @@ run(
   { picker: true, importBtn: true },
 );
 
-// 33. The real file-picker path: injecting a File into the input the app
-// clicks must import it and list it in the picker.
+// 33. The real file-picker path: injecting Files into the input the app
+// clicks must import them - small files in one call, large ones in chunks.
 run(
-  "importing a file from the picker",
+  "importing files from the picker",
   `${BASE}/?screen=editor`,
   `(async () => { ${helpers}
     await wait(400);
+    const calls = [];
+    const origInvoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => { calls.push(cmd); return origInvoke(cmd, args); };
+    const files = [
+      new File([new Uint8Array([0, 1, 2, 3])], "e2e-small.mp4", { type: "video/mp4" }),
+      new File([new Uint8Array(9 * 1024 * 1024)], "e2e-big.mp4", { type: "video/mp4" }),
+    ];
+    let nextFile = 0;
     const realClick = HTMLInputElement.prototype.click;
     HTMLInputElement.prototype.click = function () {
       if (this.type === "file") {
-        const file = new File([new Uint8Array([0, 1, 2, 3])], "e2e-import.mp4", { type: "video/mp4" });
+        const file = files[nextFile++];
         Object.defineProperty(this, "files", { value: [file], configurable: true });
         this.dispatchEvent(new Event("change"));
         return;
@@ -1028,13 +1036,25 @@ run(
     };
     byText("button", "Media")?.click();
     await wait(400);
-    document.querySelector('.sheet-media button[aria-label="Import media"]')?.click();
+    const importBtn = () => document.querySelector('.sheet-media button[aria-label="Import media"]');
+    importBtn()?.click();
     await wait(700);
+    importBtn()?.click();
+    await wait(2500);
     HTMLInputElement.prototype.click = realClick;
+    window.__TAURI_INTERNALS__.invoke = origInvoke;
     const names = [...document.querySelectorAll(".media-tile-name")].map((t) => t.textContent);
-    return JSON.stringify({ listed: names.includes("e2e-import.mp4") });
+    const source = calls.includes("import_media");
+    const begin = calls.filter((c) => c === "import_media_begin").length;
+    const chunks = calls.filter((c) => c === "import_media_chunk").length;
+    return JSON.stringify({
+      smallListed: names.includes("e2e-small.mp4"),
+      bigListed: names.includes("e2e-big.mp4"),
+      smallSingleShot: source,
+      bigChunked: begin === 1 && chunks >= 2,
+    });
   })()`,
-  { listed: true },
+  { smallListed: true, bigListed: true, smallSingleShot: true, bigChunked: true },
 );
 
 console.log(`\n${passes} checks passed, ${failures} failed`);

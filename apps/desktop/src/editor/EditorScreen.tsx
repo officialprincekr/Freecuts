@@ -640,6 +640,18 @@ export function EditorScreen({
     }
   };
 
+  /** Importing state for the media picker (large files stream in chunks). */
+  const [importingMedia, setImportingMedia] = useState(false);
+  const importMedia = (accept = "video/*,audio/*,image/*") => {
+    setImportingMedia(true);
+    void pickFile(accept)
+      .then((picked) => {
+        if (picked) void refreshMedia();
+      })
+      .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => setImportingMedia(false));
+  };
+
   useEffect(() => {
     if (mediaOpen || collageSheet) void refreshMedia();
   }, [mediaOpen, collageSheet]);
@@ -3144,11 +3156,7 @@ export function EditorScreen({
                   type="button"
                   className="btn btn-accent"
                   onClick={() => {
-                    void pickFile("video/*,image/*")
-                        .then((picked) => {
-                          if (picked) void refreshMedia();
-                        })
-                        .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
+                    importMedia("video/*,image/*");
                   }}
                 >
                   <Icon name="plus" size={14} /> Import from device
@@ -3235,11 +3243,7 @@ export function EditorScreen({
                 type="button"
                 className="media-source"
                 onClick={() => {
-                  void pickFile("video/*,audio/*,image/*")
-                      .then((picked) => {
-                        if (picked) void refreshMedia();
-                      })
-                      .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
+                  importMedia();
                 }}
               >
                 Albums
@@ -3257,16 +3261,17 @@ export function EditorScreen({
                 aria-label="Import media"
                 title="Import media from this device"
                 onClick={() => {
-                  void pickFile("video/*,audio/*,image/*")
-                      .then((picked) => {
-                        if (picked) void refreshMedia();
-                      })
-                      .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
+                  importMedia();
                 }}
               >
                 <Icon name="plus" size={20} />
               </button>
             </div>
+            {importingMedia && (
+              <p className="hint" style={{ margin: "4px 12px" }}>
+                Importing…
+              </p>
+            )}
             <div className="media-tabs" role="tablist" aria-label="Media type">
               {(
                 [
@@ -3299,11 +3304,7 @@ export function EditorScreen({
                     type="button"
                     className="media-banner-link"
                     onClick={() => {
-                      void pickFile("video/*,audio/*,image/*")
-                          .then((picked) => {
-                            if (picked) void refreshMedia();
-                          })
-                          .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
+                      importMedia();
                     }}
                   >
                     Import
@@ -3336,11 +3337,7 @@ export function EditorScreen({
                       type="button"
                       className="btn btn-accent"
                       onClick={() => {
-                        void pickFile("video/*,audio/*,image/*")
-                            .then((picked) => {
-                              if (picked) void refreshMedia();
-                            })
-                            .catch((e) => toast(`Import failed: ${e instanceof Error ? e.message : String(e)}`));
+                        importMedia();
                       }}
                     >
                       Import from device
