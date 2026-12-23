@@ -1611,6 +1611,31 @@ body {
   background: var(--surface-2);
 }
 
+.project-row-select {
+  border-color: var(--border);
+}
+
+.project-row-checked {
+  border-color: var(--accent);
+}
+
+.project-check {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--border);
+  border-radius: 6px;
+  color: var(--accent-text);
+}
+
+.project-check-on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
 .panel-head {
   display: flex;
   align-items: center;

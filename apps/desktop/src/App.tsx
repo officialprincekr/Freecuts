@@ -140,6 +140,36 @@ export function App() {
   /** Path whose delete button is being held down (fill animation runs). */
   const [holding, setHolding] = useState<string | null>(null);
   const holdTimer = useRef<number | null>(null);
+  /** Multi-select mode for deleting many projects at once. */
+  const [selectMode, setSelectMode] = useState(false);
+  const [checkedPaths, setCheckedPaths] = useState<Set<string>>(new Set());
+
+  // The options menu closes on outside tap, Escape, and the system back
+  // button (a history entry is armed while it is open, like the editor's
+  // sheets).
+  useEffect(() => {
+    if (menuFor === null) return;
+    window.history.pushState({ freecuts: "menu" }, "");
+    const onPop = () => setMenuFor(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuFor(null);
+    };
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.(".project-menu, .project-kebab")) return;
+      setMenuFor(null);
+    };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+      // Closed from the UI: drop the armed entry so back still leaves Home.
+      if (window.history.state?.freecuts === "menu") window.history.back();
+    };
+  }, [menuFor]);
 
   const cancelHold = () => {
     setHolding(null);
@@ -149,15 +179,15 @@ export function App() {
     }
   };
 
-  // Hold-to-delete: a full press deletes, letting go early cancels, so a
-  // stray tap can never remove a project.
-  const startHold = (p: string) => {
+  // Hold-to-delete: a full press runs the action, letting go early cancels,
+  // so a stray tap can never remove a project.
+  const startHold = (key: string, action: () => void) => {
     if (holdTimer.current !== null) return;
-    setHolding(p);
+    setHolding(key);
     holdTimer.current = window.setTimeout(() => {
       holdTimer.current = null;
       setHolding(null);
-      void removeProject(p);
+      action();
     }, 900);
   };
 
@@ -198,6 +228,28 @@ export function App() {
     } catch (e) {
       setError(String(e));
     }
+  };
+
+  /** Deletes every checked project in one go (multi-select). */
+  const removeCheckedProjects = async () => {
+    const targets = [...checkedPaths];
+    let failed = 0;
+    for (const p of targets) {
+      try {
+        await invoke("delete_project", { path: p });
+        if (path === p) setPath("");
+      } catch {
+        failed += 1;
+      }
+    }
+    setCheckedPaths(new Set());
+    setSelectMode(false);
+    refreshProjects();
+    toast(
+      failed > 0
+        ? `${targets.length - failed} deleted, ${failed} failed`
+        : `${targets.length} project${targets.length === 1 ? "" : "s"} deleted`,
+    );
   };
 
   // Project cards show a rendered first frame; one call per path.
@@ -413,16 +465,82 @@ export function App() {
       <section className="panel panel-plain">
         <div className="panel-head">
           <h2 className="panel-title">Projects</h2>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            aria-label="Import project"
-            title="Import project"
-            onClick={() => void importProject()}
-          >
-            <Icon name="plus" size={16} /> Import…
-          </button>
+          {selectMode ? (
+            <span className="row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() =>
+                  setCheckedPaths(
+                    checkedPaths.size === filteredProjects.length
+                      ? new Set()
+                      : new Set(filteredProjects.map((r) => r.path)),
+                  )
+                }
+              >
+                {checkedPaths.size === filteredProjects.length && filteredProjects.length > 0
+                  ? "Clear"
+                  : "Select all"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setSelectMode(false);
+                  setCheckedPaths(new Set());
+                }}
+              >
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <span className="row" style={{ gap: 6 }}>
+              {projects.length > 0 && (
+                <button type="button" className="btn btn-ghost" onClick={() => setSelectMode(true)}>
+                  Select
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-label="Import project"
+                title="Import project"
+                onClick={() => void importProject()}
+              >
+                <Icon name="plus" size={16} /> Import…
+              </button>
+            </span>
+          )}
         </div>
+        {selectMode && (
+          <div className="row" style={{ marginBottom: 10 }}>
+            <button
+              type="button"
+              className={`btn project-menu-danger project-menu-hold${holding === "bulk" ? " holding" : ""}`}
+              disabled={checkedPaths.size === 0}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                startHold("bulk", () => void removeCheckedProjects());
+              }}
+              onPointerUp={cancelHold}
+              onPointerLeave={cancelHold}
+              onPointerCancel={cancelHold}
+              onKeyDown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
+                  startHold("bulk", () => void removeCheckedProjects());
+                }
+              }}
+              onKeyUp={cancelHold}
+              onBlur={cancelHold}
+            >
+              <span>
+                {holding === "bulk"
+                  ? "Keep holding…"
+                  : `Delete ${checkedPaths.size} project${checkedPaths.size === 1 ? "" : "s"}`}
+              </span>
+            </button>
+          </div>
+        )}
         {filteredProjects.length === 0 ? (
           <p className="hint">
             {query.trim()
@@ -453,6 +571,33 @@ export function App() {
                       Cancel
                     </button>
                   </div>
+                ) : selectMode ? (
+                  <button
+                    type="button"
+                    className={`project-row project-row-select${checkedPaths.has(row.path) ? " project-row-checked" : ""}`}
+                    aria-pressed={checkedPaths.has(row.path)}
+                    onClick={() =>
+                      setCheckedPaths((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(row.path)) next.delete(row.path);
+                        else next.add(row.path);
+                        return next;
+                      })
+                    }
+                  >
+                    <span
+                      className={`project-check${checkedPaths.has(row.path) ? " project-check-on" : ""}`}
+                      aria-hidden="true"
+                    >
+                      {checkedPaths.has(row.path) && <Icon name="check" size={14} />}
+                    </span>
+                    <span className="project-meta">
+                      <strong>{row.name}</strong>
+                      <span className="hint">
+                        {row.modified ? new Date(row.modified * 1000).toLocaleString() : ""}
+                      </span>
+                    </span>
+                  </button>
                 ) : (
                   <div className="project-item">
                     <button
@@ -522,13 +667,15 @@ export function App() {
                           className={`project-menu-danger project-menu-hold${holding === row.path ? " holding" : ""}`}
                           onPointerDown={(e) => {
                             e.preventDefault();
-                            startHold(row.path);
+                            startHold(row.path, () => void removeProject(row.path));
                           }}
                           onPointerUp={cancelHold}
                           onPointerLeave={cancelHold}
                           onPointerCancel={cancelHold}
                           onKeyDown={(e) => {
-                            if ((e.key === "Enter" || e.key === " ") && !e.repeat) startHold(row.path);
+                            if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
+                              startHold(row.path, () => void removeProject(row.path));
+                            }
                           }}
                           onKeyUp={cancelHold}
                           onBlur={cancelHold}

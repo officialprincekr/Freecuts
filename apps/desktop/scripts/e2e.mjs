@@ -833,5 +833,47 @@ run(
   { looping: true, stopped: true },
 );
 
+// 27. Menu dismissal (outside click / Escape) and multi-select bulk delete.
+run(
+  "project select mode and menu dismissal",
+  `${BASE}/?frame=phone`,
+  `(async () => { ${helpers}
+    await wait(500);
+    // Make sure there is at least one project.
+    if (document.querySelectorAll(".project-item").length === 0) {
+      byText("button", "New project")?.click();
+      await wait(400);
+      byText("button", "Save")?.click();
+      await wait(300);
+      document.querySelector('button[aria-label="Close editor"]')?.click();
+      await wait(400);
+    }
+    // The options menu closes on outside tap.
+    document.querySelector('.project-kebab')?.click();
+    await wait(150);
+    const menuOpened = !!document.querySelector(".project-menu");
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await wait(150);
+    const closedOnOutside = !document.querySelector(".project-menu");
+    // ...and on Escape (also serves the system back path).
+    document.querySelector('.project-kebab')?.click();
+    await wait(150);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await wait(150);
+    const closedOnEscape = !document.querySelector(".project-menu");
+    // Multi-select: Select all, then hold the batch delete button.
+    const before = document.querySelectorAll(".project-item").length;
+    byText("button", "Select")?.click();
+    await wait(150);
+    byText("button", "Select all")?.click();
+    await wait(150);
+    byText("button", "Delete ")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await wait(1200);
+    const after = document.querySelectorAll(".project-item").length;
+    return JSON.stringify({ menuOpened, closedOnOutside, closedOnEscape, hadProjects: before > 0, after });
+  })()`,
+  { menuOpened: true, closedOnOutside: true, closedOnEscape: true, hadProjects: true, after: 0 },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
