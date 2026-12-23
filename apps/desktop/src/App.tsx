@@ -201,30 +201,65 @@ export function App() {
     }
   };
 
-  // Swipe-a-row-left to reveal its delete action (hold to confirm).
+  // One gesture on a row: press-and-hold starts multi-select, dragging left
+  // reveals the delete action (rubber-banded past its resting width).
   const SWIPE_W = 88;
+  const SWIPE_MAX = 150;
+  const LONG_PRESS_MS = 450;
   const [swipeOpen, setSwipeOpen] = useState<string | null>(null);
   const swipeDrag = useRef<{ path: string; startX: number; dx: number } | null>(null);
   const lastSwipeDx = useRef(0);
+  const pressTimer = useRef<number | null>(null);
+  const suppressClick = useRef(false);
 
-  const swipeStart = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+  const clearPress = () => {
+    if (pressTimer.current !== null) {
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+  };
+
+  /** Translation for a drag position: 1:1 to the resting width, then a
+   * rubber band so it visibly keeps going but resists. */
+  const swipeX = (path: string, dx: number): number => {
+    const base = swipeOpen === path ? -SWIPE_W : 0;
+    const raw = base + dx;
+    if (raw >= 0) return 0;
+    if (raw >= -SWIPE_W) return raw;
+    return Math.max(-SWIPE_MAX, -SWIPE_W + (raw + SWIPE_W) * 0.35);
+  };
+
+  const rowDown = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
     swipeDrag.current = { path, startX: e.clientX, dx: 0 };
     lastSwipeDx.current = 0;
+    suppressClick.current = false;
+    clearPress();
+    pressTimer.current = window.setTimeout(() => {
+      pressTimer.current = null;
+      suppressClick.current = true;
+      setSelectMode(true);
+      setCheckedPaths(new Set([path]));
+    }, LONG_PRESS_MS);
   };
-  const swipeMove = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+
+  const rowMove = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
     const d = swipeDrag.current;
     if (!d || d.path !== path) return;
     d.dx = e.clientX - d.startX;
-    lastSwipeDx.current = d.dx;
-    const base = swipeOpen === path ? -SWIPE_W : 0;
-    const x = Math.min(0, Math.max(-SWIPE_W, base + d.dx));
-    e.currentTarget.style.transition = "none";
-    e.currentTarget.style.transform = `translateX(${x}px)`;
+    if (Math.abs(d.dx) > 8) clearPress();
+    if (d.dx < -4) {
+      lastSwipeDx.current = d.dx;
+      e.currentTarget.style.transition = "none";
+      e.currentTarget.style.transform = `translateX(${swipeX(path, d.dx)}px)`;
+    }
   };
-  const swipeEnd = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+
+  const rowUp = (path: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    clearPress();
     const d = swipeDrag.current;
     swipeDrag.current = null;
     if (!d || d.path !== path) return;
+    if (lastSwipeDx.current === 0) return; // a press, not a drag
     const base = swipeOpen === path ? -SWIPE_W : 0;
     const open = base + d.dx < -SWIPE_W / 2;
     e.currentTarget.style.transition = "";
@@ -619,9 +654,9 @@ export function App() {
           ) : (
             <span className="row" style={{ gap: 6 }}>
               {projects.length > 0 && (
-                <button type="button" className="btn btn-ghost" onClick={() => setSelectMode(true)}>
-                  Select
-                </button>
+                <span className="hint" aria-hidden="true">
+                  Hold a project to select
+                </span>
               )}
               <button
                 type="button"
@@ -754,14 +789,18 @@ export function App() {
                       <button
                       type="button"
                       className="project-row"
-                      onPointerDown={swipeStart(row.path)}
-                      onPointerMove={swipeMove(row.path)}
-                      onPointerUp={swipeEnd(row.path)}
-                      onPointerCancel={swipeEnd(row.path)}
+                      onPointerDown={rowDown(row.path)}
+                      onPointerMove={rowMove(row.path)}
+                      onPointerUp={rowUp(row.path)}
+                      onPointerCancel={rowUp(row.path)}
                       style={
                         swipeOpen === row.path ? { transform: "translateX(-88px)" } : undefined
                       }
                       onClick={() => {
+                        if (suppressClick.current) {
+                          suppressClick.current = false;
+                          return;
+                        }
                         if (Math.abs(lastSwipeDx.current) > 8) return; // a swipe, not a tap
                         if (swipeOpen === row.path) {
                           setSwipeOpen(null);

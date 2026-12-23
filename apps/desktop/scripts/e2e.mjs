@@ -871,18 +871,22 @@ run(
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await wait(150);
     const closedOnEscape = !document.querySelector(".project-menu");
-    // Multi-select: Select all, then hold the batch delete button.
+    // Multi-select starts with a long press on a row (no Select button).
     const before = document.querySelectorAll(".project-item").length;
-    byText("button", "Select")?.click();
-    await wait(150);
+    const pressRow = () => document.querySelector(".project-item .project-row");
+    pressRow()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 200 }));
+    await wait(600);
+    pressRow()?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 200 }));
+    await wait(250);
+    const selectionStarted = !!document.querySelector(".project-row-select");
     byText("button", "Select all")?.click();
     await wait(150);
     byText("button", "Delete ")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await wait(1200);
     const after = document.querySelectorAll(".project-item").length;
-    return JSON.stringify({ menuOpened, closedOnOutside, closedOnEscape, hadProjects: before > 0, after });
+    return JSON.stringify({ menuOpened, closedOnOutside, closedOnEscape, hadProjects: before > 0, selectionStarted, after });
   })()`,
-  { menuOpened: true, closedOnOutside: true, closedOnEscape: true, hadProjects: true, after: 0 },
+  { menuOpened: true, closedOnOutside: true, closedOnEscape: true, hadProjects: true, selectionStarted: true, after: 0 },
 );
 
 // 28. Mask sheet: chroma key controls appear and toggle the sliders.
