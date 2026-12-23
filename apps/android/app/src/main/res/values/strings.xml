@@ -15,4 +15,7 @@
     <string name="action_cancel">Cancel</string>
     <string name="tool_icon">Tool Icon</string>
     <string name="timeline_info">Clips: %1$d | Duration: %2$ds</string>
+    <string name="no_templates_found">No templates found</string>
+    <string name="template_thumbnail">Template thumbnail</string>
+    <string name="template_downloaded">Template downloaded</string>
 </resources>

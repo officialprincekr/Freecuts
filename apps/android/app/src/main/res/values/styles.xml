@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The legacy template layout references a Material3 style this
+         material version does not ship; alias it to the base button. -->
+    <style name="Widget.Material3.Button.FilledButton" parent="Widget.Material3.Button" />
+</resources>
