@@ -1019,8 +1019,14 @@ export function EditorScreen({
             />
           ) : (
             (() => {
-              const hasClips = project.timeline.tracks.some((t) => t.clips.length > 0);
-              return hasClips ? (
+              // The CTA shows until there is actual visual media - a text
+              // clip alone (e.g. the new-project greeting) does not count.
+              const hasVisual = project.timeline.tracks.some(
+                (t) =>
+                  t.kind === "Video" &&
+                  t.clips.some((c) => c.media_path || (c as { generator?: unknown }).generator),
+              );
+              return hasVisual ? (
                 <span className="preview-hint">Preview · {project.timeline.tracks.length} tracks</span>
               ) : (
                 <div className="preview-empty">
@@ -1030,13 +1036,13 @@ export function EditorScreen({
                   <p className="preview-hint">Your canvas is empty</p>
                   <div className="row" style={{ justifyContent: "center" }}>
                     <button className="btn btn-accent" onClick={() => setMediaOpen(true)}>
-                      Add media
+                      <Icon name="plus" size={14} /> Add media
                     </button>
                     <button
                       className="btn"
                       onClick={() => onChange(addTextClip(project, playhead, "Title"))}
                     >
-                      Add text
+                      <Icon name="text" size={14} /> Add text
                     </button>
                   </div>
                 </div>
@@ -1421,6 +1427,9 @@ export function EditorScreen({
           </>
         ) : (
           <>
+            <button className="tool" onClick={() => setMediaOpen(true)}>
+              <Icon name="plus" /> Media
+            </button>
             <button
               className="tool"
               title="Select the clip under the playhead"
@@ -1472,9 +1481,6 @@ export function EditorScreen({
             </button>
             <button className="tool" onClick={() => setCollageSheet(true)}>
               <Icon name="collage" /> Collage
-            </button>
-            <button className="tool" onClick={() => setMediaOpen(true)}>
-              <Icon name="plus" /> Media
             </button>
             <button className="tool" onClick={onSave} disabled={!canSave}>
               <Icon name="save" /> Save
