@@ -848,8 +848,10 @@ fn source_expr(
     }
 }
 
-/// Alpha expression (0..255) for a clip's rect/ellipse masks, intersected.
-/// Other shape kinds are skipped (no expressible alpha); None = no mask.
+/// Alpha expression (0..255) for a clip's masks, intersected. Rect and
+/// ellipse are analytic; freeform uses a feathered half-plane test per
+/// edge (exact for convex polygons); luma/color key on pixel values.
+/// None = no expressible mask.
 fn mask_alpha_expr(masks: &[Mask], width: u32, height: u32) -> Option<String> {
     let (w, h) = (width as f64, height as f64);
     let mut parts: Vec<String> = Vec::new();
@@ -876,7 +878,65 @@ fn mask_alpha_expr(masks: &[Mask], width: u32, height: u32) -> Option<String> {
                     (*cy as f64) * h
                 )
             }
-            _ => continue,
+            MaskShape::Freeform { points } => {
+                // Half-plane intersection: alpha is the min over edges of a
+                // feathered inside test (exact for convex polygons, the
+                // common hand-drawn case; orientation from signed area).
+                if points.len() < 3 {
+                    continue;
+                }
+                let px: Vec<(f64, f64)> =
+                    points.iter().map(|(x, y)| ((*x as f64) * w, (*y as f64) * h)).collect();
+                let mut area2 = 0.0;
+                for i in 0..px.len() {
+                    let (x1, y1) = px[i];
+                    let (x2, y2) = px[(i + 1) % px.len()];
+                    area2 += x1 * y2 - x2 * y1;
+                }
+                let orient = if area2 >= 0.0 { 1.0 } else { -1.0 };
+                let mut exprs: Vec<String> = Vec::new();
+                for i in 0..px.len() {
+                    let (x1, y1) = px[i];
+                    let (x2, y2) = px[(i + 1) % px.len()];
+                    let len = ((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)).sqrt();
+                    if len < 0.001 {
+                        continue;
+                    }
+                    exprs.push(format!(
+                        "clip(0.5+{orient:.0}*(({x2:.1}-{x1:.1})*(Y-{y1:.1})-({y2:.1}-{y1:.1})*(X-{x1:.1}))/({len:.1}*{feather:.1})\\,0\\,1)"
+                    ));
+                }
+                if exprs.is_empty() {
+                    continue;
+                }
+                let mut a = exprs.into_iter();
+                let mut combined = a.next().unwrap();
+                for e in a {
+                    combined = format!("min({combined}\\,{e})");
+                }
+                format!("({combined})*255")
+            }
+            MaskShape::Luma { min, max } => {
+                let (lo, hi) = (
+                    (*min as f64 * 255.0).min(*max as f64 * 255.0),
+                    (*max as f64 * 255.0).max(*min as f64 * 255.0),
+                );
+                let soft = (m.feather_px as f64).max(1.0);
+                // geq has no lum() in RGB formats; compute luma from r/g/b.
+                let lum = "(r(X\\,Y)*0.299+g(X\\,Y)*0.587+b(X\\,Y)*0.114)";
+                format!(
+                    "clip(({lum}-{lo:.1})/{soft:.1}\\,0\\,1)*clip(({hi:.1}-{lum})/{soft:.1}\\,0\\,1)*255"
+                )
+            }
+            MaskShape::Color { key_rgb, tolerance } => {
+                let soft = (((m.feather_px as f64) / 255.0).max((*tolerance as f64) * 0.5 + 0.01))
+                    .max(0.02);
+                let (kr, kg, kb) = (key_rgb[0] as f64, key_rgb[1] as f64, key_rgb[2] as f64);
+                format!(
+                    "clip(1-(sqrt(pow(r(X\\,Y)/255-{kr:.3}\\,2)+pow(g(X\\,Y)/255-{kg:.3}\\,2)+pow(b(X\\,Y)/255-{kb:.3}\\,2))-{tol:.3})/{soft:.3}\\,0\\,1)*255",
+                    tol = *tolerance as f64
+                )
+            }
         };
         if m.invert {
             a = format!("255-({a})");
@@ -910,19 +970,23 @@ fn fit_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
     if (t.scale - 1.0).abs() < f32::EPSILON
         && (t.position[0] - 0.5).abs() < f32::EPSILON
         && (t.position[1] - 0.5).abs() < f32::EPSILON
+        && (t.size[0] - 1.0).abs() < f32::EPSILON
+        && (t.size[1] - 1.0).abs() < f32::EPSILON
     {
         return format!(
             "{rot}scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
         );
     }
-    let sw = ((width as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
-    let sh = ((height as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
+    let sw = ((width as f64 * t.size[0] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
+    let sh = ((height as f64 * t.size[1] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
     let px = (t.position[0] as f64 * width as f64).clamp(0.0, width as f64);
     let py = (t.position[1] as f64 * height as f64).clamp(0.0, height as f64);
     format!(
-        "{rot}scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1,pad={}:{}:({px:.0}-(iw/2)+({sw}/2)):({py:.0}-(ih/2)+({sh}/2)),crop={width}:{height}:0:0,fps={fps}",
+        "{rot}scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1,pad={}:{}:({px:.0}-(iw/2)+({sw}/2)):({py:.0}-(ih/2)+({sh}/2)),crop={width}:{height}:{}:{},fps={fps}",
         width as i64 + sw,
-        height as i64 + sh
+        height as i64 + sh,
+        sw / 2,
+        sh / 2
     )
 }
 
@@ -960,6 +1024,16 @@ fn blend_mode_name(m: BlendMode) -> Option<&'static str> {
         LinearDodge => "addition",
         SoftLight => "softlight",
         HardLight => "hardlight",
+        Divide => "divide",
+        VividLight => "vividlight",
+        LinearLight => "linearlight",
+        PinLight => "pinlight",
+        HardMix => "hardmix",
+        // Per-channel approximations of the luminance-pick modes.
+        DarkerColor => "darken",
+        LighterColor => "lighten",
+        // Dissolve/Hue/Saturation have no ffmpeg blend equivalent; they
+        // composite as Normal (documented fallback).
         _ => return None,
     })
 }
@@ -1230,8 +1304,8 @@ fn overlay_clip_chain(
     if t.rotation_deg.abs() > 0.001 {
         chain.push_str(&format!(",rotate={:.4}:ow=iw:oh=ih", t.rotation_deg.to_radians()));
     }
-    let sw = ((width as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
-    let sh = ((height as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
+    let sw = ((width as f64 * t.size[0] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
+    let sh = ((height as f64 * t.size[1] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
     chain.push_str(&format!(",scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1"));
     if blend_mode_name(clip.composite.blend_mode).is_some() {
         chain.push_str(&format!(",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"));
@@ -2202,6 +2276,28 @@ mod tests {
         (out.stdout[0], out.stdout[1], out.stdout[2])
     }
 
+    /// Like `pixel_at`, but for a specific frame number.
+    fn pixel_at_frame(path: &Path, frame: i64, fx: f64, fy: f64) -> (u8, u8, u8) {
+        let x = ((fx * 320.0).round() as i64 - 12).clamp(0, 320 - 24);
+        let y = ((fy * 240.0).round() as i64 - 12).clamp(0, 240 - 24);
+        let out = Command::new(ffmpeg_bin())
+            .args(["-v", "error", "-i"])
+            .arg(path)
+            .args([
+                "-vf",
+                &format!("select='eq(n\\,{frame})',crop=24:24:{x}:{y},scale=1:1,format=rgb24"),
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success() && out.stdout.len() >= 3, "frame pixel probe failed");
+        (out.stdout[0], out.stdout[1], out.stdout[2])
+    }
+
     fn solid_timeline(rgb: (u8, u8, u8), frames: i64) -> Timeline {
         let mut tl = Timeline::new(Fps::FPS_30);
         let track = tl.add_track(TrackKind::Video, "V1");
@@ -2586,8 +2682,12 @@ mod tests {
         }
         let mut tl = solid_timeline((0, 0, 255), 30);
         let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (255, 0, 0), 0, 30);
-        tl.track_mut(top).unwrap().clips[0].composite.transform =
-            ClipTransform { position: [0.25, 0.5], scale: 0.5, rotation_deg: 0.0 };
+        tl.track_mut(top).unwrap().clips[0].composite.transform = ClipTransform {
+            position: [0.25, 0.5],
+            scale: 0.5,
+            rotation_deg: 0.0,
+            ..Default::default()
+        };
         let out = tmp_out("freecuts-render-transform");
         render_timeline(&tl, &out, &settings_320()).unwrap();
         let (r, g, b) = pixel_at(&out, 0.25, 0.5);
@@ -2655,6 +2755,126 @@ mod tests {
         );
         let _ = std::fs::remove_file(&out);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn freeform_luma_and_color_masks() {
+        if !ffmpeg_available() {
+            return;
+        }
+        // Freeform triangle on a white base.
+        let mut tl = solid_timeline((255, 255, 255), 30);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].composite.masks.push(Mask {
+            shape: MaskShape::Freeform { points: vec![(0.5, 0.1), (0.9, 0.9), (0.1, 0.9)] },
+            invert: false,
+            feather_px: 2.0,
+            tracked_target_id: None,
+        });
+        let out = tmp_out("freecuts-render-freeform");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.6);
+        assert!(r > 200 && g > 200, "triangle interior should be white, got ({r}, {g}, {b})");
+        let (r, g, b) = pixel_at(&out, 0.05, 0.05);
+        assert!(
+            r < 50 && g < 50 && b < 50,
+            "outside triangle should be black, got ({r}, {g}, {b})"
+        );
+        let _ = std::fs::remove_file(&out);
+
+        // Luma window + color key across four sequential segments.
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        for (name, gray, start) in [("a", 128u8, 0i64), ("b", 128, 30)] {
+            h.execute(Box::new(InsertClipCmd::new(track, name, Frame(start), Frame(30))), &mut tl)
+                .unwrap();
+            let clip = tl.track_mut(track).unwrap().clips.last_mut().unwrap();
+            clip.generator = Some(Generator::Solid { r: gray, g: gray, b: gray });
+            let (min, max) = if start == 0 { (0.3, 0.7) } else { (0.8, 1.0) };
+            clip.composite.masks.push(Mask {
+                shape: MaskShape::Luma { min, max },
+                invert: false,
+                feather_px: 8.0,
+                tracked_target_id: None,
+            });
+        }
+        for (name, start, key) in
+            [("c", 60i64, [1.0f32, 0.0, 0.0]), ("d", 90i64, [0.0f32, 0.0, 1.0])]
+        {
+            h.execute(Box::new(InsertClipCmd::new(track, name, Frame(start), Frame(30))), &mut tl)
+                .unwrap();
+            let clip = tl.track_mut(track).unwrap().clips.last_mut().unwrap();
+            clip.generator = Some(Generator::Solid { r: 255, g: 0, b: 0 });
+            clip.composite.masks.push(Mask {
+                shape: MaskShape::Color { key_rgb: key, tolerance: 0.15 },
+                invert: false,
+                feather_px: 8.0,
+                tracked_target_id: None,
+            });
+        }
+        let out = tmp_out("freecuts-render-lumacolor");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, _, _) = pixel_at_frame(&out, 15, 0.5, 0.5);
+        assert!((100..160).contains(&r), "gray inside luma window should show, got r={r}");
+        let (r, _, _) = pixel_at_frame(&out, 45, 0.5, 0.5);
+        assert!(r < 50, "gray outside luma window should be black, got r={r}");
+        let (r, g, b) = pixel_at_frame(&out, 75, 0.5, 0.5);
+        assert!(r > 150 && g < 80, "red inside color key should show, got ({r}, {g}, {b})");
+        let (r, g, _) = pixel_at_frame(&out, 105, 0.5, 0.5);
+        assert!(r < 50 && g < 50, "red outside blue key should be black, got ({r}, {g})");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn collage_quadrants_and_screen_blend() {
+        if !ffmpeg_available() {
+            return;
+        }
+        // Four solid photos as four tracks, each transformed into a quadrant.
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let colors = [(0u8, 0u8, 255u8), (255, 0, 0), (0, 200, 0), (255, 220, 0)];
+        let quads = [(0.25f32, 0.25f32), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
+        for (i, (rgb, pos)) in colors.iter().zip(quads.iter()).enumerate() {
+            let track = add_solid_clip(&mut tl, TrackKind::Video, &format!("tile{i}"), *rgb, 0, 30);
+            tl.track_mut(track).unwrap().clips[0].composite.transform = ClipTransform {
+                position: [pos.0, pos.1],
+                scale: 1.0,
+                rotation_deg: 0.0,
+                size: [0.5, 0.5],
+            };
+        }
+        let out = tmp_out("freecuts-render-collage");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let checks = [
+            ((0.25, 0.25), (0, 0, 255)),
+            ((0.75, 0.25), (255, 0, 0)),
+            ((0.25, 0.75), (0, 200, 0)),
+            ((0.75, 0.75), (255, 220, 0)),
+        ];
+        for ((fx, fy), (er, eg, eb)) in checks {
+            let (r, g, b) = pixel_at(&out, fx, fy);
+            assert!(
+                (r as i32 - er).abs() < 60
+                    && (g as i32 - eg).abs() < 60
+                    && (b as i32 - eb).abs() < 60,
+                "quadrant ({fx}, {fy}) should be ({er}, {eg}, {eb}), got ({r}, {g}, {b})"
+            );
+        }
+        let _ = std::fs::remove_file(&out);
+
+        // Screen blend over black returns the top color.
+        let mut tl = solid_timeline((0, 0, 0), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (128, 128, 128), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.blend_mode = BlendMode::Screen;
+        let out = tmp_out("freecuts-render-screen");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(
+            (100..160).contains(&r) && (100..160).contains(&g) && (100..160).contains(&b),
+            "screen over black should be the top gray, got ({r}, {g}, {b})"
+        );
+        let _ = std::fs::remove_file(&out);
     }
 
     #[test]

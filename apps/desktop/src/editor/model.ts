@@ -616,12 +616,15 @@ export interface ClipTransform {
   position: [number, number];
   scale: number;
   rotation_deg: number;
+  /** Box size as fractions of frame width/height (collage tiles). */
+  size?: [number, number];
 }
 
 export const DEFAULT_CLIP_TRANSFORM: ClipTransform = {
   position: [0.5, 0.5],
   scale: 1,
   rotation_deg: 0,
+  size: [1, 1],
 };
 
 /** Merges a partial transform into the clip's composite state. */
@@ -642,6 +645,7 @@ export function setClipTransform(
       position: patch.position ?? prev.position ?? DEFAULT_CLIP_TRANSFORM.position,
       scale: patch.scale ?? prev.scale ?? DEFAULT_CLIP_TRANSFORM.scale,
       rotation_deg: patch.rotation_deg ?? prev.rotation_deg ?? 0,
+      size: patch.size ?? prev.size ?? DEFAULT_CLIP_TRANSFORM.size,
     },
   };
   return next;
@@ -675,6 +679,67 @@ export function addStickerClip(
     },
   });
   track.clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
+/** Collage tile layouts: center position + box size (frame fractions). */
+export const COLLAGE_LAYOUTS: Record<number, { position: [number, number]; size: [number, number] }[]> = {
+  2: [
+    { position: [0.25, 0.5], size: [0.5, 1] },
+    { position: [0.75, 0.5], size: [0.5, 1] },
+  ],
+  3: [
+    { position: [0.5, 0.25], size: [1, 0.5] },
+    { position: [0.25, 0.75], size: [0.5, 0.5] },
+    { position: [0.75, 0.75], size: [0.5, 0.5] },
+  ],
+  4: [
+    { position: [0.25, 0.25], size: [0.5, 0.5] },
+    { position: [0.75, 0.25], size: [0.5, 0.5] },
+    { position: [0.25, 0.75], size: [0.5, 0.5] },
+    { position: [0.75, 0.75], size: [0.5, 0.5] },
+  ],
+};
+
+/** Places one image per tile on stacked video tracks so the render
+ * composites them into a grid (first tile is the base layer). */
+export function addCollageClips(
+  project: Project,
+  items: { name: string; path: string }[],
+  at: number,
+  layout: number,
+): Project {
+  const tiles = COLLAGE_LAYOUTS[layout] ?? COLLAGE_LAYOUTS[4];
+  let next = clone(project);
+  items.slice(0, tiles.length).forEach((item, i) => {
+    let videoTracks = next.timeline.tracks.filter((t) => t.kind === "Video");
+    while (videoTracks.length <= i) {
+      next = addTrack(next, "Video");
+      videoTracks = next.timeline.tracks.filter((t) => t.kind === "Video");
+    }
+    const track = videoTracks[i];
+    track.clips.push({
+      id: nextClipId(next),
+      name: item.name,
+      start: at,
+      duration: 90,
+      source_in: 0,
+      reversed: false,
+      speed_milli: 1000,
+      freeze_frame: null,
+      media_path: item.path,
+      composite: {
+        opacity: 1,
+        transform: {
+          position: tiles[i].position,
+          size: tiles[i].size,
+          scale: 1,
+          rotation_deg: 0,
+        },
+      },
+    });
+    track.clips.sort((a, b) => a.start - b.start);
+  });
   return next;
 }
 

@@ -406,31 +406,36 @@ impl BackgroundRemovalState {
 }
 
 /// Per-clip placement inside the export frame: center position as a
-/// fraction of frame width/height, uniform scale relative to the fitted
-/// frame, and clockwise rotation in degrees.
+/// fraction of frame width/height, box size as a fraction of frame
+/// width/height (collage tiles), uniform scale relative to that box, and
+/// clockwise rotation in degrees.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClipTransform {
     pub position: [f32; 2],
     pub scale: f32,
     pub rotation_deg: f32,
+    /// Box size as fractions of frame width/height, before `scale`.
+    pub size: [f32; 2],
 }
 
 impl Default for ClipTransform {
     fn default() -> Self {
-        ClipTransform { position: [0.5, 0.5], scale: 1.0, rotation_deg: 0.0 }
+        ClipTransform { position: [0.5, 0.5], scale: 1.0, rotation_deg: 0.0, size: [1.0, 1.0] }
     }
 }
 
 impl ClipTransform {
     pub fn validate(&self) -> Result<(), DomainError> {
         if !self.position.iter().all(|v| v.is_finite())
+            || !self.size.iter().all(|v| v.is_finite() && *v > 0.0 && *v <= 4.0)
             || !self.scale.is_finite()
             || !(0.01..=10.0).contains(&self.scale)
             || !self.rotation_deg.is_finite()
         {
             return Err(DomainError::OutOfBounds {
-                msg: "clip transform must be finite with scale in [0.01, 10]".into(),
+                msg: "clip transform must be finite with scale in [0.01, 10] and size in (0, 4]"
+                    .into(),
             });
         }
         Ok(())

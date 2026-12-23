@@ -114,8 +114,45 @@ fn main() {
     {
         let clip = &mut tl.track_mut(s1).unwrap().clips[0];
         clip.media_path = Some(sticker.display().to_string());
-        clip.composite.transform =
-            ClipTransform { position: [0.5, 0.5], scale: 0.5, rotation_deg: 0.0 };
+        clip.composite.transform = ClipTransform {
+            position: [0.5, 0.5],
+            scale: 0.5,
+            rotation_deg: 0.0,
+            ..Default::default()
+        };
+    }
+
+    // Collage segment (frames 120..210): four tiles on four video tracks.
+    let tile_colors = ["red", "green", "blue", "yellow"];
+    let quads = [(0.25f32, 0.25f32), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
+    for (i, (color, pos)) in tile_colors.iter().zip(quads.iter()).enumerate() {
+        let tile = dir.join(format!("tile{i}.png"));
+        run_ffmpeg(&[
+            "-y".into(),
+            "-v".into(),
+            "error".into(),
+            "-f".into(),
+            "lavfi".into(),
+            "-i".into(),
+            format!("color=c={color}:s=640x360").into(),
+            "-frames:v".into(),
+            "1".into(),
+            tile.clone().into_os_string(),
+        ]);
+        let track = if i == 0 { v1 } else { tl.add_track(TrackKind::Video, format!("V{}", i + 1)) };
+        h.execute(
+            Box::new(InsertClipCmd::new(track, format!("tile{i}"), Frame(120), Frame(90))),
+            &mut tl,
+        )
+        .unwrap();
+        let clip = tl.track_mut(track).unwrap().clips.last_mut().unwrap();
+        clip.media_path = Some(tile.display().to_string());
+        clip.composite.transform = ClipTransform {
+            position: [pos.0, pos.1],
+            scale: 1.0,
+            rotation_deg: 0.0,
+            size: [0.5, 0.5],
+        };
     }
 
     let out = dir.join("final.mp4");

@@ -11,6 +11,7 @@ import {
   addKeyframe,
   addCaptionClips,
   addStickerClip,
+  addCollageClips,
   setClipTransform,
   addMediaClips,
   addTextClip,
@@ -99,6 +100,9 @@ export function EditorScreen({
   const [mediaItems, setMediaItems] = useState<{ path: string; name: string; size: number }[]>([]);
   const [mediaPicked, setMediaPicked] = useState<Set<string>>(new Set());
   const [mediaTab, setMediaTab] = useState<"videos" | "photos" | "audio">("videos");
+  const [collageSheet, setCollageSheet] = useState(false);
+  const [collageLayout, setCollageLayout] = useState<2 | 3 | 4>(4);
+  const [collagePicked, setCollagePicked] = useState<Set<string>>(new Set());
   const [mediaBannerDismissed, setMediaBannerDismissed] = useState(false);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [textSheet, setTextSheet] = useState(false);
@@ -176,6 +180,7 @@ export function EditorScreen({
     clipSheet ||
     trackSheet !== null ||
     clipMenu !== null ||
+    collageSheet ||
     toolPanel !== null;
   const anySheetRef = useRef(anySheet);
   anySheetRef.current = anySheet;
@@ -199,6 +204,7 @@ export function EditorScreen({
     setClipSheet(false);
     setTrackSheet(null);
     setClipMenu(null);
+    setCollageSheet(false);
     setToolPanel(null);
   };
 
@@ -591,8 +597,8 @@ export function EditorScreen({
   };
 
   useEffect(() => {
-    if (mediaOpen) void refreshMedia();
-  }, [mediaOpen]);
+    if (mediaOpen || collageSheet) void refreshMedia();
+  }, [mediaOpen, collageSheet]);
 
   // One frame per media path, shared by the media sheet and the timeline
   // pills. Failures are cached as empty so a path is only tried once.
@@ -1377,6 +1383,9 @@ export function EditorScreen({
             </button>
             <button className="tool" onClick={() => setProjectSheet(true)}>
               <Icon name="background" /> Background
+            </button>
+            <button className="tool" onClick={() => setCollageSheet(true)}>
+              <Icon name="collage" /> Collage
             </button>
             <button className="tool" onClick={() => setMediaOpen(true)}>
               <Icon name="plus" /> Media
@@ -2602,6 +2611,111 @@ export function EditorScreen({
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
               <button className="btn btn-accent" onClick={() => setTextSheet(false)}>
                 Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {collageSheet && (
+        <div className="sheet-backdrop" onClick={() => setCollageSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <SheetHeader title="Collage" />
+            <div className="row" style={{ gap: 6, margin: "12px 0" }}>
+              {([2, 3, 4] as const).map((n) => (
+                <button
+                  key={n}
+                  className={`chip${collageLayout === n ? " chip-active" : ""}`}
+                  aria-pressed={collageLayout === n}
+                  onClick={() => {
+                    setCollageLayout(n);
+                    setCollagePicked(new Set());
+                  }}
+                >
+                  {n} photos
+                </button>
+              ))}
+            </div>
+            <p className="hint">
+              Pick {collageLayout} photos — they land as stacked tiles you can move with Transform.
+            </p>
+            {mediaItems.filter((i) => mediaKind(i.name) !== "audio").length === 0 ? (
+              <div className="media-empty" style={{ height: "auto", padding: "24px 0" }}>
+                <span className="media-empty-icon" aria-hidden="true">
+                  <Icon name="image" size={36} />
+                </span>
+                <p>No media yet</p>
+                <button
+                  type="button"
+                  className="btn btn-accent"
+                  onClick={() => {
+                    void pickFile("video/*,image/*").then((picked) => {
+                      if (picked) void refreshMedia();
+                    });
+                  }}
+                >
+                  Import from device
+                </button>
+              </div>
+            ) : (
+              <div className="media-grid" style={{ maxHeight: 240, overflowY: "auto" }}>
+                {mediaItems
+                  .filter((i) => mediaKind(i.name) !== "audio")
+                  .map((item) => {
+                    const picked = collagePicked.has(item.path);
+                    return (
+                      <button
+                        key={item.path}
+                        type="button"
+                        className="media-tile"
+                        aria-pressed={picked}
+                        onClick={() =>
+                          setCollagePicked((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(item.path)) next.delete(item.path);
+                            else if (next.size < collageLayout) next.add(item.path);
+                            return next;
+                          })
+                        }
+                      >
+                        <span className="media-tile-thumb">
+                          {thumbs[item.path] ? (
+                            <img src={assetSrc(thumbs[item.path])} alt="" />
+                          ) : mediaKind(item.name) === "image" ? (
+                            <img src={assetSrc(item.path)} alt="" />
+                          ) : (
+                            <Icon name="overlay" size={26} />
+                          )}
+                        </span>
+                        <span className="media-tile-name">{item.name}</span>
+                        {picked && (
+                          <span className="media-tile-check" aria-hidden="true">
+                            <Icon name="check" size={13} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+            <div className="sheet-footer row">
+              <button type="button" className="btn" onClick={() => setCollageSheet(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-accent"
+                disabled={collagePicked.size !== collageLayout}
+                onClick={() => {
+                  const items = mediaItems
+                    .filter((m) => collagePicked.has(m.path))
+                    .map((m) => ({ name: m.name, path: m.path }));
+                  onChange(addCollageClips(project, items, playhead, collageLayout));
+                  setCollagePicked(new Set());
+                  setCollageSheet(false);
+                }}
+              >
+                Create collage ({collagePicked.size}/{collageLayout})
               </button>
             </div>
           </div>
