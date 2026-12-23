@@ -318,6 +318,7 @@ async fn render_project(
     width: u32,
     height: u32,
     codec: String,
+    container: Option<String>,
 ) -> Result<String, String> {
     let project: Project = serde_json::from_str(&project_json).map_err(|e| e.to_string())?;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exports");
@@ -328,7 +329,15 @@ async fn render_project(
         .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
         .collect();
     let name = if safe.is_empty() { "render".to_string() } else { safe };
-    let out = dir.join(format!("{name}.mp4"));
+    // The extension decides the muxer: mp4 (default) or mkv for anything
+    // the mp4 container cannot carry.
+    let ext = match container.as_deref() {
+        Some("mkv") => "mkv",
+        Some("mov") => "mov",
+        Some("webm") => "webm",
+        _ => "mp4",
+    };
+    let out = dir.join(format!("{name}.{ext}"));
     let codec = match codec.as_str() {
         "Hevc" => freecuts_render::VideoCodec::Hevc,
         "Av1Svt" => freecuts_render::VideoCodec::Av1,

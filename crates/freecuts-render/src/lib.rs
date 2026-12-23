@@ -1209,6 +1209,63 @@ fn drawtext_color(raw: &Option<String>) -> String {
     }
 }
 
+/// geq expressions for HSL Hue/Saturation blending on an hstacked frame
+/// (left half = base, right half = top at X+W/2). Hue mode takes the top
+/// pixel's hue with the base pixel's saturation/lightness; Saturation mode
+/// the reverse. `eff` (0..1, opacity × mask) mixes result over base, which
+/// also makes a disabled `enable` window pass the base half through.
+/// Generates ffmpeg geq expressions for HSL blend modes. Returns (r, g, b)
+/// expressions that mix base and top pixels based on opacity and mask.
+/// Generates ffmpeg geq expressions for HSL blend modes on an hstacked frame
+/// (left half = base, right half = top at X+W/2). Hue mode takes the top
+/// pixel's hue with the base pixel's saturation/lightness; Saturation mode
+/// the reverse. `eff` (0..1, opacity × mask) mixes result over base.
+fn hsl_blend_exprs(hue_mode: bool, eff: &str) -> (String, String, String) {
+    fn mx(a: &str, b: &str, c: &str) -> String {
+        format!("max({a}\\,max({b}\\,{c}))")
+    }
+    fn mn(a: &str, b: &str, c: &str) -> String {
+        format!("min({a}\\,min({b}\\,{c}))")
+    }
+    fn hue(r: &str, g: &str, b: &str) -> String {
+        let (mx, mn) = (mx(r, g, b), mn(r, g, b));
+        let d = format!("({mx}-{mn})");
+        format!(
+            "mod(if(eq({d}\\,0)\\,0\\,if(eq({mx}\\,{r})\\,60*mod(({g}-{b})/{d}\\,6)\\,if(eq({mx}\\,{g})\\,60*(({b}-{r})/{d}+2)\\,60*(({r}-{g})/{d}+4))))+360\\,360)"
+        )
+    }
+    fn sat(r: &str, g: &str, b: &str) -> String {
+        let (mx, mn) = (mx(r, g, b), mn(r, g, b));
+        let d = format!("({mx}-{mn})");
+        let sum = format!("({mx}+{mn})");
+        format!("if(eq({d}\\,0)\\,0\\,if(lte({sum}\\,255)\\,{d}/{sum}\\,{d}/(510-{sum})))")
+    }
+    let (br, bg, bb) = ("r(X\\,Y)", "g(X\\,Y)", "b(X\\,Y)");
+    let (tr, tg, tb) = ("r(X+W/2\\,Y)", "g(X+W/2\\,Y)", "b(X+W/2\\,Y)");
+    let h = if hue_mode { hue(tr, tg, tb) } else { hue(br, bg, bb) };
+    let s = if hue_mode { sat(br, bg, bb) } else { sat(tr, tg, tb) };
+    let l = format!("(({}+{})/2)", mx(br, bg, bb), mn(br, bg, bb));
+    let chroma = format!("(1-abs(2*({l})/255-1))*({s})*255");
+    let xc = format!("({chroma})*(1-abs(mod(({h})/60\\,2)-1))");
+    let m = format!("(({l})-({chroma})/2)");
+    let sector = |vals: [&str; 6]| -> String {
+        format!(
+            "if(lt({h}\\,60)\\,{}+({m})\\,if(lt({h}\\,120)\\,{}+({m})\\,if(lt({h}\\,180)\\,{}+({m})\\,if(lt({h}\\,240)\\,{}+({m})\\,if(lt({h}\\,300)\\,{}+({m})\\,{}+({m}))))))",
+            vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]
+        )
+    };
+    let c = chroma.as_str();
+    let x = xc.as_str();
+    let chan = |vals: [&str; 6], base: &str| -> String {
+        format!("({})*({eff})+({base})*(1-({eff}))", sector(vals))
+    };
+    (
+        chan([c, x, "0", "0", x, c], br),
+        chan([x, c, c, x, "0", "0"], bg),
+        chan(["0", "0", x, c, c, x], bb),
+    )
+}
+
 /// Builds one overlay clip's chain (source -> fit -> retime -> opacity/
 /// mask -> timeline offset), without its output label. Media files are
 /// registered in `media_inputs` in first-use order so the caller can wire
@@ -1307,7 +1364,8 @@ fn overlay_clip_chain(
     let sw = ((width as f64 * t.size[0] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
     let sh = ((height as f64 * t.size[1] as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
     chain.push_str(&format!(",scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1"));
-    if blend_mode_name(clip.composite.blend_mode).is_some() {
+    let is_hsl_blend = matches!(clip.composite.blend_mode, BlendMode::Hue | BlendMode::Saturation);
+    if blend_mode_name(clip.composite.blend_mode).is_some() || is_hsl_blend {
         chain.push_str(&format!(",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"));
     }
     // Retime (still images and frozen frames have nothing to remap).
@@ -1321,9 +1379,25 @@ fn overlay_clip_chain(
             chain.push_str(&format!(",setpts=PTS/{speed},fps={fps}"));
         }
     }
-    if blend_mode_name(clip.composite.blend_mode).is_some() {
+    if is_hsl_blend {
+        // Hue/Saturation composite runs on an hstacked rgb24 frame; the
+        // geq expressions mix base and top using luminance and hue/saturation
+        // from the top pixel, with opacity/mask as the blend factor.
+        chain.push_str(",format=rgb24");
+    } else if blend_mode_name(clip.composite.blend_mode).is_some() {
         // Blend filters mangle subsampled chroma; gbrp is exact.
         chain.push_str(",format=gbrp");
+    } else if matches!(clip.composite.blend_mode, BlendMode::Dissolve) {
+        // Dithered dissolve: each pixel shows the top clip with probability = opacity
+        // (times mask), creating a classic dissolve effect.
+        chain.push_str(",format=rgba");
+        let op = clip.composite.opacity.clamp(0.0, 1.0);
+        let diss = format!("if(lt(mod(X*73+Y*149\\,251)/251\\,{op:.3})\\,alpha(X\\,Y)\\,0)");
+        let a_expr = match mask_alpha_expr(&clip.composite.masks, width, height) {
+            Some(a) => format!("({diss})*({a})/255"),
+            None => diss,
+        };
+        chain.push_str(&format!(",geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='({a_expr})'"));
     } else {
         chain.push_str(",format=rgba");
         let op = clip.composite.opacity.clamp(0.0, 1.0);
@@ -1405,25 +1479,52 @@ fn overlay_chain(
             );
             let label = format!("ov{layer_no}");
             graph.push(format!("{chain}[{label}]"));
-            match blend_mode_name(clip.composite.blend_mode) {
-                Some(mode) => {
-                    let op = clip.composite.opacity.clamp(0.0, 1.0);
-                    graph.push(format!("{cur}format=gbrp[bfmt{layer_no}]"));
-                    graph.push(format!(
-                        "[bfmt{layer_no}][{label}]blend=all_mode={mode}:all_opacity={op:.3}{}[vout{layer_no}]",
-                        enable(s, e)
-                    ));
-                }
-                None => {
-                    let pos = clip.composite.transform.position;
-                    let x =
-                        format!("({:.0}-(overlay_w/2))", (pos[0] as f64 * width as f64).round());
-                    let y =
-                        format!("({:.0}-(overlay_h/2))", (pos[1] as f64 * height as f64).round());
-                    graph.push(format!(
-                        "{cur}[{label}]overlay=x='{x}':y='{y}':eof_action=pass{}[vout{layer_no}]",
-                        enable(s, e)
-                    ));
+            let is_hsl_blend =
+                matches!(clip.composite.blend_mode, BlendMode::Hue | BlendMode::Saturation);
+            if is_hsl_blend {
+                // Hue/Saturation: stack base | top, run the HSL geq over the
+                // pair (right half = top), then keep the left half. Opacity
+                // and mask become the per-pixel mix factor.
+                let op = clip.composite.opacity.clamp(0.0, 1.0);
+                let eff = match mask_alpha_expr(&clip.composite.masks, width, height) {
+                    Some(a) => format!("({op:.3})*({a})/255"),
+                    None => format!("({op:.3})"),
+                };
+                let hue_mode = matches!(clip.composite.blend_mode, BlendMode::Hue);
+                let (r_expr, g_expr, b_expr) = hsl_blend_exprs(hue_mode, &eff);
+                graph.push(format!("{cur}format=rgb24[base{layer_no}]"));
+                graph.push(format!("[{label}]format=rgb24[top{layer_no}]"));
+                graph.push(format!("[base{layer_no}][top{layer_no}]hstack[hs{layer_no}]"));
+                graph.push(format!(
+                    "[hs{layer_no}]geq=r='{r_expr}':g='{g_expr}':b='{b_expr}'{}[bl{layer_no}]",
+                    enable(s, e)
+                ));
+                graph.push(format!("[bl{layer_no}]crop=iw/2:ih:0:0[vout{layer_no}]"));
+            } else {
+                match blend_mode_name(clip.composite.blend_mode) {
+                    Some(mode) => {
+                        let op = clip.composite.opacity.clamp(0.0, 1.0);
+                        graph.push(format!("{cur}format=gbrp[bfmt{layer_no}]"));
+                        graph.push(format!(
+                            "[bfmt{layer_no}][{label}]blend=all_mode={mode}:all_opacity={op:.3}{}[vout{layer_no}]",
+                            enable(s, e)
+                        ));
+                    }
+                    None => {
+                        let pos = clip.composite.transform.position;
+                        let x = format!(
+                            "({:.0}-(overlay_w/2))",
+                            (pos[0] as f64 * width as f64).round()
+                        );
+                        let y = format!(
+                            "({:.0}-(overlay_h/2))",
+                            (pos[1] as f64 * height as f64).round()
+                        );
+                        graph.push(format!(
+                            "{cur}[{label}]overlay=x='{x}':y='{y}':eof_action=pass{}[vout{layer_no}]",
+                            enable(s, e)
+                        ));
+                    }
                 }
             }
             cur = format!("[vout{layer_no}]");
@@ -2609,6 +2710,79 @@ mod tests {
         tl.track_mut(track).unwrap().clips[0].generator =
             Some(Generator::Solid { r: rgb.0, g: rgb.1, b: rgb.2 });
         track
+    }
+
+    #[test]
+    fn hue_saturation_and_dissolve_render() {
+        if !ffmpeg_available() {
+            return;
+        }
+        // Hue: top is pure green, base is red. Result keeps the green hue
+        // on the base's saturation/lightness -> green-dominant.
+        let mut tl = solid_timeline((220, 40, 40), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (0, 255, 0), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.blend_mode = BlendMode::Hue;
+        let out = tmp_out("freecuts-render-hue");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(g > r && g > b, "hue of green over red should stay greenish, got ({r}, {g}, {b})");
+        let _ = std::fs::remove_file(&out);
+
+        // Saturation: top is saturated red, base is gray -> saturated result.
+        let mut tl = solid_timeline((128, 128, 128), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (255, 0, 0), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.blend_mode = BlendMode::Saturation;
+        let out = tmp_out("freecuts-render-sat");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(
+            r as i32 - g as i32 > 40 && r as i32 - b as i32 > 40,
+            "saturation of red over gray should be reddish, got ({r}, {g}, {b})"
+        );
+        let _ = std::fs::remove_file(&out);
+
+        // Dissolve at half opacity: the dither leaves some pixels base and
+        // some top. Probe single pixels (the box probe would average them).
+        let mut tl = solid_timeline((0, 0, 0), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (255, 255, 255), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.blend_mode = BlendMode::Dissolve;
+        tl.track_mut(top).unwrap().clips[0].composite.opacity = 0.5;
+        let out = tmp_out("freecuts-render-dissolve");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let probe = |x: i64, y: i64| -> u8 {
+            let raw = Command::new(ffmpeg_bin())
+                .args(["-v", "error", "-i"])
+                .arg(&out)
+                .args([
+                    "-vf",
+                    &format!("format=rgb24,crop=1:1:{x}:{y}"),
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "rawvideo",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            assert!(raw.status.success() && raw.stdout.len() >= 3, "dissolve probe failed");
+            raw.stdout[0]
+        };
+        let samples: Vec<(i64, i64, u8)> =
+            (0..10).map(|i| (37 + i * 23, 41 + i * 17, probe(37 + i * 23, 41 + i * 17))).collect();
+        let expect_on = |x: i64, y: i64| ((x * 73 + y * 149) % 251) < 125;
+        let mut saw_on = false;
+        let mut saw_off = false;
+        for (x, y, got) in &samples {
+            if expect_on(*x, *y) {
+                assert!(*got > 200, "pixel ({x}, {y}) should be top (on), got {got}");
+                saw_on = true;
+            } else {
+                assert!(*got < 60, "pixel ({x}, {y}) should be base (off), got {got}");
+                saw_off = true;
+            }
+        }
+        assert!(saw_on && saw_off, "the sample set should hit both dither states");
+        let _ = std::fs::remove_file(&out);
     }
 
     #[test]

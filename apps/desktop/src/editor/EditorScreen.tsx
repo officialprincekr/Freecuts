@@ -132,6 +132,15 @@ export function EditorScreen({
   const [textContent, setTextContent] = useState("");
   const [toolPanel, setToolPanel] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
+  /** Looping text-animation preview in the Text sheet's Animate tab. */
+  const [animPreview, setAnimPreview] = useState<{
+    name: string;
+    states: { opacity: number; scale: number; offset: [number, number]; visible_chars: number | null; rotation_deg: number }[];
+  } | null>(null);
+  const [animPreviewFrame, setAnimPreviewFrame] = useState(0);
+  const animRafRef = useRef(0);
+  /** Filler-word scan result in the Captions sheet. */
+  const [fillerNote, setFillerNote] = useState("");
   const [textDraft, setTextDraft] = useState("Title");
   const history = useRef(new EditHistory());
   const [, setHistoryTick] = useState(0);
@@ -625,11 +634,47 @@ export function EditorScreen({
     }
   }, [project, thumbs]);
 
+  // Catalog items load lazily, only when an editing sheet that lists them
+  // actually opens (the landing page never preloads them).
+  const needsCatalog =
+    textSheet || filtersSheet || transitionSheet || stickersSheet || animateSheet;
   useEffect(() => {
+    if (!needsCatalog || Object.keys(catalog).length > 0) return;
     invoke<string>("ai_catalog")
       .then((json) => setCatalog(JSON.parse(json) as Record<string, string[]>))
       .catch(() => setCatalog({}));
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsCatalog]);
+
+  // Sample a text animation over one loop so the Animate tab can show it.
+  const startAnimPreview = async (name: string) => {
+    const states = [];
+    for (let frame = 0; frame <= 60; frame += 2) {
+      const json = await invoke<string>("sample_text_animation", {
+        name,
+        frame,
+        duration: 60,
+        charCount: "FreeCuts".length,
+      });
+      states.push(JSON.parse(json));
+    }
+    setAnimPreview({ name, states });
+  };
+
+  // Loop the sampled animation in real time while the preview is shown.
+  useEffect(() => {
+    if (!animPreview) return;
+    const started = performance.now();
+    const loop = (now: number) => {
+      const t = ((now - started) % 2200) / 2200;
+      setAnimPreviewFrame(
+        Math.min(animPreview.states.length - 1, Math.floor(t * animPreview.states.length)),
+      );
+      animRafRef.current = requestAnimationFrame(loop);
+    };
+    animRafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(animRafRef.current);
+  }, [animPreview]);
 
   const apply = (op: (p: Project) => Project | null) => {
     const next = op(project);
@@ -2058,17 +2103,48 @@ export function EditorScreen({
             <SheetHeader title="Captions" />
             <div className="row" style={{ margin: "8px 0 2px", justifyContent: "space-between" }}>
               <span className="hint">Paste SRT/VTT or pick a file</span>
-              <button
-                className="btn"
-                onClick={() => {
-                  void pickTextFile(".srt,.vtt,text/plain").then((picked) => {
-                    if (picked) setCaptionsText(picked.text);
-                  });
-                }}
-              >
-                From file…
-              </button>
+              <span className="row" style={{ gap: 6 }}>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const cuesJson = await invoke<string>("caption_import", {
+                          text: captionsText,
+                          fpsNum: 30,
+                          fpsDen: 1,
+                        });
+                        const cuts = JSON.parse(
+                          await invoke<string>("find_filler_cuts", { cuesJson }),
+                        ) as { start: number; end: number }[];
+                        const cues = JSON.parse(cuesJson) as unknown[];
+                        setFillerNote(
+                          `${cues.length} cues · ` +
+                            (cuts.length === 0
+                              ? "no filler words found"
+                              : `${cuts.length} filler cut(s)`),
+                        );
+                      } catch {
+                        setFillerNote("Could not read those captions");
+                      }
+                    })();
+                  }}
+                >
+                  Fillers
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    void pickTextFile(".srt,.vtt,text/plain").then((picked) => {
+                      if (picked) setCaptionsText(picked.text);
+                    });
+                  }}
+                >
+                  From file…
+                </button>
+              </span>
             </div>
+            {fillerNote && <p className="hint">{fillerNote}</p>}
             <textarea
               className="textarea"
               rows={5}
@@ -2496,27 +2572,60 @@ export function EditorScreen({
             )}
 
             {textSheetTab === "animate" && (
-              <div className="row" style={{ gap: 6 }}>
-                {(catalog["text_animations"] ?? []).map((animation) => (
-                  <button
-                    key={animation}
-                    className="chip"
-                    onClick={() =>
-                      void invoke<string>("set_text_animation", {
-                        richTextJson: JSON.stringify(
-                          selected.rich_text ?? { content: textContent },
-                        ),
-                        animation,
-                      }).then((json) => {
-                        const parsed = JSON.parse(json) as unknown;
-                        onChange(setRichText(project, selection.trackId, selection.clipId, parsed) ?? project);
-                      })
-                    }
-                  >
-                    {animation}
-                  </button>
-                ))}
-              </div>
+              <>
+                <div className="row" style={{ gap: 6 }}>
+                  {(catalog["text_animations"] ?? []).map((animation) => (
+                    <button
+                      key={animation}
+                      className={`chip${animPreview?.name === animation ? " chip-active" : ""}`}
+                      aria-pressed={animPreview?.name === animation}
+                      onClick={() => {
+                        void startAnimPreview(animation);
+                        void invoke<string>("set_text_animation", {
+                          richTextJson: JSON.stringify(
+                            selected.rich_text ?? { content: textContent },
+                          ),
+                          animation,
+                        }).then((json) => {
+                          const parsed = JSON.parse(json) as unknown;
+                          onChange(
+                            setRichText(project, selection.trackId, selection.clipId, parsed) ??
+                              project,
+                          );
+                        });
+                      }}
+                    >
+                      {animation}
+                    </button>
+                  ))}
+                </div>
+                {animPreview && (
+                  <div className="anim-stage">
+                    {(() => {
+                      const state = animPreview.states[animPreviewFrame];
+                      if (!state) return null;
+                      const text =
+                        state.visible_chars === null
+                          ? "FreeCuts"
+                          : "FreeCuts".slice(0, state.visible_chars);
+                      return (
+                        <span
+                          style={{
+                            display: "inline-block",
+                            fontSize: 28,
+                            fontWeight: 600,
+                            color: "var(--accent)",
+                            opacity: state.opacity,
+                            transform: `translate(${state.offset[0]}px, ${state.offset[1]}px) scale(${state.scale}) rotate(${state.rotation_deg}deg)`,
+                          }}
+                        >
+                          {text || " "}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                )}
+              </>
             )}
 
             {textSheetTab === "look" && (

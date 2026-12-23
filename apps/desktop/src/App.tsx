@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { AssetStrip } from "./AssetStrip";
-import { AiPanel } from "./AiPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { EditorScreen } from "./editor/EditorScreen";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -48,7 +47,12 @@ export function App() {
   const [opening, setOpening] = useState(false);
 
   const [projects, setProjects] = useState<ProjectRow[]>([]);
-  const [tab, setTab] = useState<"home" | "catalog" | "ai" | "settings">("home");
+  const [tab, setTab] = useState<"home" | "catalog" | "settings">("home");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const filteredProjects = query.trim()
+    ? projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
+    : projects;
   const dirty = project !== null && JSON.stringify(project) !== savedJson;
 
   // Focus follows the flow: after the welcome gate the primary action gets
@@ -211,7 +215,6 @@ export function App() {
     return (
       <main className="shell shell-phone">
         {only === "catalog" && <CatalogPanel />}
-        {only === "ai" && <AiPanel />}
         {only === "settings" && <SettingsPanel />}
       </main>
     );
@@ -303,21 +306,29 @@ export function App() {
           <button
             type="button"
             className="icon-btn"
-            aria-label="Search catalog"
-            onClick={() => switchTab("catalog")}
+            aria-label={searchOpen ? "Close search" : "Search projects"}
+            aria-expanded={searchOpen}
+            onClick={() => {
+              setSearchOpen((open) => !open);
+              setQuery("");
+            }}
           >
-            <Icon name="search" size={22} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Settings"
-            onClick={() => switchTab("settings")}
-          >
-            <Icon name="settings" size={22} />
+            <Icon name={searchOpen ? "close" : "search"} size={22} />
           </button>
         </span>
       </div>
+
+      {searchOpen && (
+        <input
+          className="search-input"
+          type="search"
+          autoFocus
+          placeholder="Search projects…"
+          aria-label="Search projects"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
 
       {tab === "home" && (
         <>
@@ -331,7 +342,7 @@ export function App() {
       <nav className="quick-grid" aria-label="Quick tools">
         {(
           [
-            { icon: "captions", label: "Auto captions", action: () => switchTab("ai") },
+            { icon: "captions", label: "Auto captions", action: () => switchTab("catalog") },
             { icon: "library", label: "Catalog", action: () => switchTab("catalog") },
             { icon: "settings", label: "Themes", action: () => switchTab("settings") },
             { icon: "plus", label: "Import", action: () => void importProject() },
@@ -361,11 +372,15 @@ export function App() {
             <Icon name="plus" size={16} /> Import…
           </button>
         </div>
-        {projects.length === 0 ? (
-          <p className="hint">No saved projects yet - create one above.</p>
+        {filteredProjects.length === 0 ? (
+          <p className="hint">
+            {query.trim()
+              ? `No projects match "${query.trim()}".`
+              : "No saved projects yet - create one above."}
+          </p>
         ) : (
           <ul className="project-list">
-            {projects.map((row) => (
+            {filteredProjects.map((row) => (
               <li key={row.path}>
                 <button
                   type="button"
@@ -442,11 +457,6 @@ export function App() {
           <CatalogPanel />
         </ErrorBoundary>
       )}
-      {tab === "ai" && (
-        <ErrorBoundary>
-          <AiPanel />
-        </ErrorBoundary>
-      )}
       {tab === "settings" && (
         <ErrorBoundary>
           <SettingsPanel />
@@ -458,7 +468,6 @@ export function App() {
           [
             { id: "home", icon: "home", label: "Home" },
             { id: "catalog", icon: "library", label: "Catalog" },
-            { id: "ai", icon: "sparkles", label: "AI" },
             { id: "settings", icon: "settings", label: "Settings" },
           ] as const
         ).map((item) => (

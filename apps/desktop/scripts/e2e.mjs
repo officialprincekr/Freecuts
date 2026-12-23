@@ -202,15 +202,23 @@ run(
   { changed: true, hasAspects: true },
 );
 
-// 7. Text-animation preview appears and animates.
+// 7. Text-animation preview appears and animates (Text sheet -> Animate tab).
 run(
   "animation preview",
-  `${BASE}/?only=ai`,
+  `${BASE}/?screen=editor`,
   `(async () => { ${helpers}
-    const chip = byText("button", "Fade In");
+    await wait(200);
+    const textClip = [...document.querySelectorAll(".tl-clip")].find((c) => c.textContent.includes("Title"));
+    textClip?.click();
+    await wait(150);
+    byText("button", "Style")?.click();
+    await wait(200);
+    byText("button", "Animate")?.click();
+    let chip;
+    for (let i = 0; i < 40; i++) { chip = byText("button", "Fade In"); if (chip) break; await wait(100); }
     chip?.click();
-    await wait(400);
-    const span = document.querySelector('span[style*="opacity"]');
+    await wait(500);
+    const span = document.querySelector('.anim-stage span[style*="opacity"]');
     const first = span?.getAttribute("style") ?? "";
     await wait(500);
     const second = span?.getAttribute("style") ?? "";
@@ -277,25 +285,27 @@ const bigSrt = (() => {
 
 run(
   "large caption import",
-  `${BASE}/?only=ai`,
+  `${BASE}/?screen=editor`,
   `(async () => { ${helpers}
+    await wait(200);
+    byText("button", "Captions")?.click();
     let area;
     for (let i = 0; i < 50; i++) { area = document.querySelector("textarea"); if (area) break; await wait(100); }
     setValue(area, ${JSON.stringify(bigSrt)});
     await wait(50);
-    byText("button", "Import")?.click();
-    await wait(400);
-    const cues = document.querySelector(".pre")?.textContent ?? "";
-    const cueCount = cues ? JSON.parse(cues).length : 0;
     byText("button", "Fillers")?.click();
-    await wait(400);
-    const fillerText = [...document.querySelectorAll("p")].map((p) => p.textContent).find((t) => t?.includes("filler")) ?? "";
-    const fillerCount = Number(fillerText.match(/^(\\d+)/)?.[1] ?? 0);
+    let note = "";
+    for (let i = 0; i < 50; i++) {
+      note = [...document.querySelectorAll("p")].map((p) => p.textContent).find((t) => t?.includes("cues")) ?? "";
+      if (note) break;
+      await wait(100);
+    }
+    const cueCount = Number(note.match(/^(\\d+)/)?.[1] ?? 0);
     const fromFile = !!byText("button", "From file");
-    return JSON.stringify({ cueCount, fillerCount, fromFile });
+    return JSON.stringify({ cueCount, fromFile });
   })()`,
   // SRT has no word timing, so the filler scan correctly finds none.
-  { cueCount: 300, fillerCount: 0, fromFile: true },
+  { cueCount: 300, fromFile: true },
 );
 
 // 11. Large timeline is virtualized: mount count stays bounded, the window

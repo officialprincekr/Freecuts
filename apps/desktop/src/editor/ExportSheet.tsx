@@ -35,6 +35,7 @@ export function ExportSheet({
   const [rate, setRate] = useState(Math.min(RATES.length - 1, 2));
   const [quality, setQuality] = useState(1); // low, recommended, high
   const [format, setFormat] = useState<"video" | "gif">("video");
+  const [container, setContainer] = useState<"mp4" | "mkv">("mp4");
   const [aspect, setAspect] = useState("16:9");
   const [smartHdr, setSmartHdr] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -101,6 +102,7 @@ export function ExportSheet({
         width,
         height,
         codec: "H264",
+        container,
       });
       setSavedPath(path);
       setSavedKind("video");
@@ -162,7 +164,10 @@ export function ExportSheet({
             </p>
             <pre className="pre" style={{ textAlign: "left" }}>{savedPath}</pre>
             {savedKind === "video" ? (
-              <p className="hint">The MP4 is in app storage - open or share it from the file manager.</p>
+              <p className="hint">
+                The {container.toUpperCase()} is in app storage - open or share it from the file
+                manager.
+              </p>
             ) : (
               <p className="hint">
                 Render it on a desktop or the CLI: <code>freecuts render &lt;project&gt; &lt;out&gt;</code>
@@ -226,6 +231,17 @@ export function ExportSheet({
                 {f.toUpperCase()}
               </button>
             ))}
+            {format === "video" &&
+              (["mp4", "mkv"] as const).map((c) => (
+                <button
+                  key={c}
+                  className={`chip${container === c ? " chip-active" : ""}`}
+                  onClick={() => setContainer(c)}
+                  aria-pressed={container === c}
+                >
+                  {c.toUpperCase()}
+                </button>
+              ))}
           </div>
         </div>
         <p className="hint" style={{ margin: "0 0 10px" }}>
@@ -305,11 +321,11 @@ export function ExportSheet({
             <button className="btn" disabled={!canSave} onClick={onSaveProject}>
               Save project
             </button>
-            <button className="btn" disabled={rendering} onClick={() => void renderOnDevice()}>
-              {rendering ? "Rendering…" : "Render"}
+            <button className="btn" title="Save the JSON job for the CLI/desktop renderer" onClick={() => void saveJob()}>
+              Save job…
             </button>
-            <button className="btn btn-accent" onClick={() => void saveJob()}>
-              Export
+            <button className="btn btn-accent" disabled={rendering} onClick={() => void renderOnDevice()}>
+              {rendering ? "Rendering…" : "Render video"}
             </button>
           </div>
         </div>

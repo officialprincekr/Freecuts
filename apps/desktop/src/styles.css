@@ -1958,6 +1958,17 @@ input[type="range"]::-webkit-slider-thumb {
   gap: 4px;
 }
 
+.search-input {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
 .hero-card {
   height: 118px;
   margin-top: 16px;
