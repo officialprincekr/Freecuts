@@ -946,5 +946,29 @@ run(
   { stored: "Prince", greeting: true },
 );
 
+// 30. Imported media appears in the picker and lands on the timeline.
+run(
+  "media import lands on the timeline",
+  `${BASE}/?screen=editor`,
+  `(async () => { ${helpers}
+    await wait(400);
+    const clipsBefore = document.querySelectorAll(".tl-clip").length;
+    // The same call the file picker makes after a file is chosen.
+    await window.__TAURI_INTERNALS__.invoke("import_media", { name: "testclip.mp4", dataBase64: "AAAA" });
+    await wait(200);
+    byText("button", "Media")?.click();
+    await wait(500);
+    const tile = [...document.querySelectorAll(".media-tile")].find((t) => t.textContent.includes("testclip.mp4"));
+    const listed = !!tile;
+    tile?.click();
+    await wait(200);
+    byText("button", "Add (")?.click();
+    await wait(500);
+    const clipsAfter = document.querySelectorAll(".tl-clip").length;
+    return JSON.stringify({ listed, added: clipsAfter > clipsBefore, clipsBefore, clipsAfter });
+  })()`,
+  { listed: true, added: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

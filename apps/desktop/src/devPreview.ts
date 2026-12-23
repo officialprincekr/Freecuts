@@ -62,6 +62,7 @@ const mockProject: MockProject = {
   },
 };
 
+const MEDIA_KEY = "freecuts-preview-media";
 const PROJECTS_KEY = "freecuts-preview-projects";
 const PROJECT_KEY_PREFIX = "freecuts-preview-project:";
 
@@ -73,6 +74,17 @@ function readPreviewProjects(): { path: string; name: string; modified: number }
     return Array.isArray(parsed)
       ? (parsed as { path: string; name: string; modified: number }[])
       : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Media imported in the browser preview (kept like the app's media dir). */
+function readPreviewMedia(): { path: string; name: string; size: number }[] {
+  try {
+    const raw = localStorage.getItem(MEDIA_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as { path: string; name: string; size: number }[]) : [];
   } catch {
     return [];
   }
@@ -170,6 +182,7 @@ export function installDevPreviewMock(): void {
     load_preset_packs: () => JSON.stringify([]),
     list_media: () =>
       JSON.stringify([
+        ...readPreviewMedia(),
         { path: "/data/app/media/beach.mp4", name: "beach.mp4", size: 4200000 },
         { path: "/data/app/media/voice.wav", name: "voice.wav", size: 880000 },
         { path: "/data/app/media/logo.png", name: "logo.png", size: 24000 },
@@ -286,7 +299,18 @@ export function installDevPreviewMock(): void {
       await new Promise((r) => setTimeout(r, 300));
       return "/data/app/exports/Preview project.mp4";
     },
-    import_media: (args) => `/data/app/media/${String(args?.name ?? "import.bin")}`,
+    import_media: (args) => {
+      const name = String(args?.name ?? "import.bin");
+      const path = `/data/app/media/${name}`;
+      try {
+        const rows = readPreviewMedia().filter((r) => r.path !== path);
+        rows.unshift({ path, name, size: String(args?.dataBase64 ?? "").length });
+        localStorage.setItem(MEDIA_KEY, JSON.stringify(rows));
+      } catch {
+        // Storage is optional.
+      }
+      return path;
+    },
     find_filler_cuts: () => JSON.stringify([]),
     set_text_animation: (args) => {
       const text = JSON.parse(String(args?.richTextJson ?? "{}"));
