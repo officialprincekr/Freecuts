@@ -729,24 +729,28 @@ run(
   { before: "80px", afterGapClose: "76px", afterRipple: "0", count: 99 },
 );
 
-// 25. Home catalog tabs switch the preview strip; See all opens Catalog.
+// 25. Home is minimal: no catalog strip or tabs, project search works,
+// and the nav has exactly Home + Settings.
 run(
-  "home catalog tabs",
+  "home stays minimal",
   `${BASE}/?frame=phone`,
   `(async () => { ${helpers}
     await wait(700);
-    const tabs = [...document.querySelectorAll(".tab-row .tab")];
-    const firstHasImage = !!document.querySelector(".asset-card img");
-    tabs[1]?.click();
-    await wait(250);
-    const secondHasImage = !!document.querySelector(".asset-card img");
-    const secondSrc = document.querySelector(".asset-card img")?.getAttribute("src") ?? "";
-    byText("button", "See all")?.click();
-    await wait(300);
-    const catalogOpen = !!document.querySelector(".panel");
-    return JSON.stringify({ tabCountAtLeastTwo: tabs.length >= 2, firstHasImage, secondHasImage, secondSrc, catalogOpen });
+    const catalogTabs = document.querySelectorAll(".tab-row .tab").length;
+    const assetCards = document.querySelectorAll(".asset-card").length;
+    const nav = [...document.querySelectorAll(".nav-item")].map((n) => n.textContent.trim());
+    const quick = [...document.querySelectorAll(".quick-tile")].map((n) => n.textContent.trim());
+    document.querySelector('button[aria-label="Search projects"]')?.click();
+    await wait(200);
+    const searchInput = !!document.querySelector('input[aria-label="Search projects"]');
+    return JSON.stringify({
+      noCatalog: catalogTabs === 0 && assetCards === 0,
+      nav,
+      quick,
+      searchInput,
+    });
   })()`,
-  { tabCountAtLeastTwo: true, firstHasImage: true, secondHasImage: true, catalogOpen: true },
+  { noCatalog: true, nav: ["Home", "Settings"], quick: ["Import"], searchInput: true },
 );
 
 console.log(`\n${passes} checks passed, ${failures} failed`);

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { AssetStrip } from "./AssetStrip";
 import { CatalogPanel } from "./CatalogPanel";
 import { EditorScreen } from "./editor/EditorScreen";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -351,8 +350,6 @@ export function App() {
           </button>
         ))}
       </nav>
-
-      <AssetStrip onOpen={() => switchTab("catalog")} />
 
       <section className="panel panel-plain">
         <div className="panel-head">
