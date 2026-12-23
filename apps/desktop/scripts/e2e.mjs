@@ -796,6 +796,16 @@ run(
     row.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: x0 - 100 }));
     await wait(250);
     const swiped = (document.querySelector(".project-swipe .project-row")?.style.transform ?? "").includes("-88");
+    // Tapping elsewhere closes it again (no stale reveal left behind).
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await wait(250);
+    const closedAfterOutside = !(document.querySelector(".project-swipe .project-row")?.style.transform ?? "").includes("-88");
+    // Re-open for the hold checks.
+    const row2 = document.querySelector(".project-swipe .project-row");
+    row2.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: x0 }));
+    row2.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x0 - 100 }));
+    row2.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: x0 - 100 }));
+    await wait(250);
     const del = () => document.querySelector(".project-swipe-delete");
     del()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await wait(300);
@@ -805,9 +815,9 @@ run(
     del()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await wait(1200);
     const afterDelete = rows();
-    return JSON.stringify({ created, renamed, afterDuplicate, swiped, afterShortHold, afterDelete });
+    return JSON.stringify({ created, renamed, afterDuplicate, swiped, closedAfterOutside, afterShortHold, afterDelete });
   })()`,
-  { created: 1, renamed: true, afterDuplicate: 2, swiped: true, afterShortHold: 2, afterDelete: 1 },
+  { created: 1, renamed: true, afterDuplicate: 2, swiped: true, closedAfterOutside: true, afterShortHold: 2, afterDelete: 1 },
 );
 
 // 27. Repeat toggle: playback loops by default, stops at the end when off.

@@ -793,9 +793,12 @@ export function App() {
                       onPointerMove={rowMove(row.path)}
                       onPointerUp={rowUp(row.path)}
                       onPointerCancel={rowUp(row.path)}
-                      style={
-                        swipeOpen === row.path ? { transform: "translateX(-88px)" } : undefined
-                      }
+                      // Always controlled: a stale imperative transform must never
+                      // leave the delete action showing after an outside tap.
+                      style={{
+                        transform:
+                          swipeOpen === row.path ? "translateX(-88px)" : "translateX(0px)",
+                      }}
                       onClick={() => {
                         if (suppressClick.current) {
                           suppressClick.current = false;
