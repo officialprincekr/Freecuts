@@ -783,17 +783,21 @@ run(
     byText("button", "Duplicate")?.click();
     await wait(500);
     const afterDuplicate = rows();
-    // Delete (two-step confirm).
+    // Delete is hold-to-confirm: a short press cancels, a full hold deletes.
     document.querySelector('.project-kebab')?.click();
     await wait(150);
-    byText("button", "Delete")?.click();
-    await wait(150);
-    byText("button", "Delete for good?")?.click();
-    await wait(500);
+    const holdBtn = () => byText("button", "Hold to delete") ?? byText("button", "Keep holding");
+    holdBtn()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await wait(300);
+    holdBtn()?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    await wait(900);
+    const afterShortHold = rows();
+    holdBtn()?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await wait(1200);
     const afterDelete = rows();
-    return JSON.stringify({ created, renamed, afterDuplicate, afterDelete });
+    return JSON.stringify({ created, renamed, afterDuplicate, afterShortHold, afterDelete });
   })()`,
-  { created: 1, renamed: true, afterDuplicate: 2, afterDelete: 1 },
+  { created: 1, renamed: true, afterDuplicate: 2, afterShortHold: 2, afterDelete: 1 },
 );
 
 console.log(`\n${passes} checks passed, ${failures} failed`);

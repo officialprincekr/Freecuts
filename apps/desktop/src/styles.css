@@ -1559,6 +1559,44 @@ body {
   color: #f87171 !important;
 }
 
+/* Hold-to-delete: a red fill sweeps across while the press is held. */
+.project-menu-hold {
+  position: relative;
+  overflow: hidden;
+}
+
+.project-menu-hold span {
+  position: relative;
+  z-index: 1;
+}
+
+.project-menu-hold::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(248, 113, 113, 0.3);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.project-menu-hold.holding::before {
+  animation: hold-fill 900ms linear forwards;
+}
+
+@keyframes hold-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-menu-hold.holding::before {
+    animation: none;
+    transform: scaleX(1);
+    opacity: 0.6;
+  }
+}
+
 .project-rename-row {
   display: flex;
   align-items: center;

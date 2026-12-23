@@ -137,7 +137,29 @@ export function App() {
   // ---- project row actions (rename / duplicate / delete) ----
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  /** Path whose delete button is being held down (fill animation runs). */
+  const [holding, setHolding] = useState<string | null>(null);
+  const holdTimer = useRef<number | null>(null);
+
+  const cancelHold = () => {
+    setHolding(null);
+    if (holdTimer.current !== null) {
+      window.clearTimeout(holdTimer.current);
+      holdTimer.current = null;
+    }
+  };
+
+  // Hold-to-delete: a full press deletes, letting go early cancels, so a
+  // stray tap can never remove a project.
+  const startHold = (p: string) => {
+    if (holdTimer.current !== null) return;
+    setHolding(p);
+    holdTimer.current = window.setTimeout(() => {
+      holdTimer.current = null;
+      setHolding(null);
+      void removeProject(p);
+    }, 900);
+  };
 
   const submitRename = async () => {
     if (!renaming) return;
@@ -171,7 +193,6 @@ export function App() {
       await invoke("delete_project", { path: p });
       if (path === p) setPath("");
       setMenuFor(null);
-      setDeleting(null);
       refreshProjects();
       toast("Project deleted");
     } catch (e) {
@@ -475,7 +496,7 @@ export function App() {
                       aria-expanded={menuFor === row.path}
                       onClick={() => {
                         setMenuFor(menuFor === row.path ? null : row.path);
-                        setDeleting(null);
+                        cancelHold();
                       }}
                     >
                       <Icon name="more" size={18} />
@@ -494,23 +515,24 @@ export function App() {
                         <button role="menuitem" onClick={() => void duplicateProject(row.path)}>
                           Duplicate
                         </button>
-                        {deleting === row.path ? (
-                          <button
-                            role="menuitem"
-                            className="project-menu-danger"
-                            onClick={() => void removeProject(row.path)}
-                          >
-                            Delete for good?
-                          </button>
-                        ) : (
-                          <button
-                            role="menuitem"
-                            className="project-menu-danger"
-                            onClick={() => setDeleting(row.path)}
-                          >
-                            Delete
-                          </button>
-                        )}
+                        <button
+                          role="menuitem"
+                          className={`project-menu-danger project-menu-hold${holding === row.path ? " holding" : ""}`}
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            startHold(row.path);
+                          }}
+                          onPointerUp={cancelHold}
+                          onPointerLeave={cancelHold}
+                          onPointerCancel={cancelHold}
+                          onKeyDown={(e) => {
+                            if ((e.key === "Enter" || e.key === " ") && !e.repeat) startHold(row.path);
+                          }}
+                          onKeyUp={cancelHold}
+                          onBlur={cancelHold}
+                        >
+                          <span>{holding === row.path ? "Keep holding…" : "Hold to delete"}</span>
+                        </button>
                       </div>
                     )}
                   </div>
