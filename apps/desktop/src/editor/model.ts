@@ -610,6 +610,74 @@ export function setRichText(
 }
 
 /** Adds several media items in order, each right after the previous one. */
+/** Per-clip placement in the export frame: center position (fraction of
+ * frame width/height), uniform scale vs the fitted frame, rotation. */
+export interface ClipTransform {
+  position: [number, number];
+  scale: number;
+  rotation_deg: number;
+}
+
+export const DEFAULT_CLIP_TRANSFORM: ClipTransform = {
+  position: [0.5, 0.5],
+  scale: 1,
+  rotation_deg: 0,
+};
+
+/** Merges a partial transform into the clip's composite state. */
+export function setClipTransform(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  patch: Partial<ClipTransform>,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const composite = (found[1].composite ?? {}) as Record<string, unknown>;
+  const prev = (composite.transform ?? {}) as Partial<ClipTransform>;
+  found[1].composite = {
+    ...composite,
+    transform: {
+      position: patch.position ?? prev.position ?? DEFAULT_CLIP_TRANSFORM.position,
+      scale: patch.scale ?? prev.scale ?? DEFAULT_CLIP_TRANSFORM.scale,
+      rotation_deg: patch.rotation_deg ?? prev.rotation_deg ?? 0,
+    },
+  };
+  return next;
+}
+
+/** Adds a catalog sticker image on its own Sticker track (composited over
+ * the video at render time), centered at half frame width. */
+export function addStickerClip(
+  project: Project,
+  name: string,
+  mediaPath: string,
+  at: number,
+): Project {
+  let next = project.timeline.tracks.some((t) => t.kind === "Sticker")
+    ? clone(project)
+    : addTrack(project, "Sticker");
+  const track = next.timeline.tracks.find((t) => t.kind === "Sticker")!;
+  track.clips.push({
+    id: nextClipId(next),
+    name,
+    start: at,
+    duration: 90,
+    source_in: 0,
+    reversed: false,
+    speed_milli: 1000,
+    freeze_frame: null,
+    media_path: mediaPath,
+    composite: {
+      opacity: 1,
+      transform: { position: [0.5, 0.5], scale: 0.5, rotation_deg: 0 },
+    },
+  });
+  track.clips.sort((a, b) => a.start - b.start);
+  return next;
+}
+
 export function addMediaClips(
   project: Project,
   items: { kind: "audio" | "image" | "video"; name: string; path: string }[],

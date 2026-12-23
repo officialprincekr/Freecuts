@@ -19,8 +19,9 @@ pub mod sequence;
 pub mod stabilize;
 
 use freecuts_core::color::ColorFilter;
+use freecuts_core::compositing::MaskShape;
 use freecuts_core::time::{Fps, Frame};
-use freecuts_core::{Generator, Timeline};
+use freecuts_core::{BlendMode, ClipTransform, Generator, Mask, Timeline};
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -326,8 +327,8 @@ impl From<std::io::Error> for RenderError {
 }
 
 /// One contiguous span of the flattened video timeline.
-#[derive(Clone, Debug, PartialEq, Eq)]
 /// A clip span collected before gap-filling.
+#[derive(Clone, Debug, PartialEq)]
 struct Span {
     start: Frame,
     end: Frame,
@@ -342,6 +343,9 @@ struct Span {
     source_in: i64,
     reversed: bool,
     freeze_frame: Option<i64>,
+    opacity: f32,
+    masks: Vec<Mask>,
+    transform: ClipTransform,
 }
 
 struct Segment {
@@ -359,6 +363,9 @@ struct Segment {
     clip_offset: i64,
     reversed: bool,
     freeze_frame: Option<i64>,
+    opacity: f32,
+    masks: Vec<Mask>,
+    transform: ClipTransform,
 }
 
 /// What an imported file is, decided by extension for input wiring.
@@ -368,6 +375,9 @@ enum MediaKind {
     Image,
     Audio,
 }
+
+/// Pass-2 media inputs in wiring order: (path, kind).
+type MediaInputs = Vec<(String, MediaKind)>;
 
 fn media_kind(path: &str) -> MediaKind {
     let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
@@ -402,15 +412,39 @@ pub(crate) fn clip_color(name: &str) -> (u8, u8, u8) {
 ///
 /// Overlaps composite with a painter's algorithm: the first track in the
 /// timeline (the top row in the editor, and what the preview shows) wins.
-fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
+/// True when compositing needs the overlay pass: more than one video
+/// track carries clips, or a sticker track carries any.
+fn has_overlay_layers(timeline: &Timeline) -> bool {
+    let mut video_tracks_with_clips = 0;
+    for track in &timeline.tracks {
+        if track.hidden || track.clips.is_empty() {
+            continue;
+        }
+        match track.kind {
+            freecuts_core::TrackKind::Video => video_tracks_with_clips += 1,
+            freecuts_core::TrackKind::Sticker => return true,
+            _ => {}
+        }
+    }
+    video_tracks_with_clips > 1
+}
+
+fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, RenderError> {
     let duration = timeline.duration();
     if duration.as_i64() == 0 {
         return Err(RenderError::EmptyTimeline);
     }
+    // With base_only, pass 1 renders just the first video track and the
+    // overlay pass composites the layers above it (opacity/blend/masks).
+    let first_video =
+        timeline.tracks.iter().position(|t| matches!(t.kind, freecuts_core::TrackKind::Video));
     // Spans with their layer: 0 is topmost.
     let mut spans: Vec<(usize, Span)> = Vec::new();
     for (layer, track) in timeline.tracks.iter().enumerate() {
         if !matches!(track.kind, freecuts_core::TrackKind::Video) || track.hidden {
+            continue;
+        }
+        if base_only && Some(layer) != first_video {
             continue;
         }
         for clip in &track.clips {
@@ -427,6 +461,9 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                     source_in: clip.source_in.as_i64(),
                     reversed: clip.reversed,
                     freeze_frame: clip.freeze_frame.map(|f| f.as_i64()),
+                    opacity: clip.composite.opacity,
+                    masks: clip.composite.masks.clone(),
+                    transform: clip.composite.transform,
                 },
             ));
         }
@@ -461,6 +498,9 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                 clip_offset: (a.as_i64() - s.start.as_i64()).max(0),
                 reversed: s.reversed,
                 freeze_frame: s.freeze_frame,
+                opacity: s.opacity,
+                masks: s.masks.clone(),
+                transform: s.transform,
             },
             None => Segment {
                 start: a,
@@ -474,6 +514,9 @@ fn segments(timeline: &Timeline) -> Result<Vec<Segment>, RenderError> {
                 clip_offset: 0,
                 reversed: false,
                 freeze_frame: None,
+                opacity: 1.0,
+                masks: Vec::new(),
+                transform: ClipTransform::default(),
             },
         };
         // Merge neighbours only within one clip, or gap-to-gap: merging two
@@ -805,6 +848,122 @@ fn source_expr(
     }
 }
 
+/// Alpha expression (0..255) for a clip's rect/ellipse masks, intersected.
+/// Other shape kinds are skipped (no expressible alpha); None = no mask.
+fn mask_alpha_expr(masks: &[Mask], width: u32, height: u32) -> Option<String> {
+    let (w, h) = (width as f64, height as f64);
+    let mut parts: Vec<String> = Vec::new();
+    for m in masks {
+        let feather = (m.feather_px as f64).max(0.5);
+        let mut a = match &m.shape {
+            MaskShape::Rect { x, y, w: mw, h: mh } => {
+                let (x0, x1, y0, y1) = (
+                    (*x as f64) * w,
+                    ((*x + *mw) as f64) * w,
+                    ((*y as f64) * h),
+                    ((*y + *mh) as f64) * h,
+                );
+                format!(
+                    "clip(0.5-(max(max({x0:.1}-X\\,X-{x1:.1})\\,max({y0:.1}-Y\\,Y-{y1:.1})))/{feather:.1}\\,0\\,1)*255"
+                )
+            }
+            MaskShape::Ellipse { cx, cy, rx, ry } => {
+                let (ex, ey) = (((*rx as f64) * w).max(1.0), ((*ry as f64) * h).max(1.0));
+                let soft = ex.min(ey);
+                format!(
+                    "clip(0.5-((sqrt(pow((X-{:.1})/{ex:.1}\\,2)+pow((Y-{:.1})/{ey:.1}\\,2))-1.0)*{soft:.1})/{feather:.1}\\,0\\,1)*255",
+                    (*cx as f64) * w,
+                    (*cy as f64) * h
+                )
+            }
+            _ => continue,
+        };
+        if m.invert {
+            a = format!("255-({a})");
+        }
+        parts.push(a);
+    }
+    match parts.len() {
+        0 => None,
+        1 => Some(parts.into_iter().next().unwrap()),
+        _ => {
+            let mut acc = parts.into_iter();
+            let mut expr = acc.next().unwrap();
+            for p in acc {
+                expr = format!("min({expr}\\,{p})");
+            }
+            Some(expr)
+        }
+    }
+}
+
+/// Fit chain for a base segment: rotation, then scale/position into the
+/// export frame (pad to an oversized canvas, crop back — offsets stay
+/// non-negative even when the clip center sits at a frame edge).
+fn fit_expr(seg: &Segment, fps: &str, width: u32, height: u32) -> String {
+    let t = seg.transform;
+    let rot = if t.rotation_deg.abs() > 0.001 {
+        format!("rotate={:.4}:ow=iw:oh=ih,", t.rotation_deg.to_radians())
+    } else {
+        String::new()
+    };
+    if (t.scale - 1.0).abs() < f32::EPSILON
+        && (t.position[0] - 0.5).abs() < f32::EPSILON
+        && (t.position[1] - 0.5).abs() < f32::EPSILON
+    {
+        return format!(
+            "{rot}scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
+        );
+    }
+    let sw = ((width as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
+    let sh = ((height as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
+    let px = (t.position[0] as f64 * width as f64).clamp(0.0, width as f64);
+    let py = (t.position[1] as f64 * height as f64).clamp(0.0, height as f64);
+    format!(
+        "{rot}scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1,pad={}:{}:({px:.0}-(iw/2)+({sw}/2)):({py:.0}-(ih/2)+({sh}/2)),crop={width}:{height}:0:0,fps={fps}",
+        width as i64 + sw,
+        height as i64 + sh
+    )
+}
+
+/// Base-segment opacity/mask premultiply (the base composites over black).
+fn opacity_mask_expr(seg: &Segment, width: u32, height: u32) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if seg.opacity < 0.999 {
+        let op = seg.opacity.clamp(0.0, 1.0);
+        parts.push(format!(
+            "format=rgb24,geq=r='r(X\\,Y)*{op:.3}':g='g(X\\,Y)*{op:.3}':b='b(X\\,Y)*{op:.3}',format=yuv420p"
+        ));
+    }
+    if let Some(a) = mask_alpha_expr(&seg.masks, width, height) {
+        parts.push(format!(
+            "format=rgba,geq=r='r(X\\,Y)*({a})/255':g='g(X\\,Y)*({a})/255':b='b(X\\,Y)*({a})/255':a='255',format=yuv420p"
+        ));
+    }
+    if parts.is_empty() { String::new() } else { format!(",{}", parts.join(",")) }
+}
+
+/// ffmpeg `blend` mode for a core blend mode (None = plain alpha overlay).
+fn blend_mode_name(m: BlendMode) -> Option<&'static str> {
+    use BlendMode::*;
+    Some(match m {
+        Multiply => "multiply",
+        Screen => "screen",
+        Overlay => "overlay",
+        Darken => "darken",
+        Lighten => "lighten",
+        Difference => "difference",
+        Exclusion => "exclusion",
+        Subtract => "subtract",
+        ColorBurn | LinearBurn => "burn",
+        ColorDodge => "dodge",
+        LinearDodge => "addition",
+        SoftLight => "softlight",
+        HardLight => "hardlight",
+        _ => return None,
+    })
+}
+
 fn filter_graph(
     segments: &[Segment],
     fps: &str,
@@ -814,9 +973,6 @@ fn filter_graph(
     media_index: &std::collections::HashMap<String, usize>,
 ) -> String {
     let fps_v = fps_value(fps);
-    let scale_pad = format!(
-        "scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
-    );
     let mut parts = Vec::with_capacity(segments.len() + 1);
     for (i, seg) in segments.iter().enumerate() {
         let speed = seg.speed_milli as f64 / 1000.0;
@@ -832,6 +988,7 @@ fn filter_graph(
         } else {
             format!(",setpts=PTS/{speed},fps={fps}")
         };
+        let fit = fit_expr(seg, fps, width, height);
         let chain = match (
             &seg.media_path,
             media_index.get(seg.media_path.as_deref().unwrap_or("")),
@@ -843,12 +1000,12 @@ fn filter_graph(
                 {
                     // Hold one source frame for the whole segment.
                     format!(
-                        "[{idx}:v]trim=start_frame={frozen}:end_frame={},setpts=PTS-STARTPTS,{scale_pad},loop=loop=-1:size=1:start=0",
+                        "[{idx}:v]trim=start_frame={frozen}:end_frame={},setpts=PTS-STARTPTS,{fit},loop=loop=-1:size=1:start=0",
                         frozen + 1
                     )
                 } else if media_kind(path) == MediaKind::Image {
                     // Looped image input: one still, held for the segment.
-                    format!("[{idx}:v]setpts=PTS-STARTPTS,{scale_pad}")
+                    format!("[{idx}:v]setpts=PTS-STARTPTS,{fit}")
                 } else {
                     // Video: trim the window this segment plays (source-in plus
                     // frames already elapsed in the clip, at playback speed),
@@ -859,20 +1016,21 @@ fn filter_graph(
                     let reverse = if seg.reversed { ",reverse" } else { "" };
                     let pad_secs = seg.frames as f64 / fps_v.max(1.0) + 1.0;
                     format!(
-                        "[{idx}:v]trim=start_frame={src_start}:end_frame={}{reverse},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={pad_secs:.3},{scale_pad}",
+                        "[{idx}:v]trim=start_frame={src_start}:end_frame={}{reverse},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={pad_secs:.3},{fit}",
                         src_start + src_frames
                     )
                 }
             }
-            _ => source_expr(seg, fps, width, height, font),
+            _ => format!("{},{fit}", source_expr(seg, fps, width, height, font)),
         };
         // Retime applies to generator and video-media segments; a frozen
         // frame and a still image have no frame rate to remap.
         let is_still = seg.freeze_frame.is_some()
             || matches!(&seg.media_path, Some(p) if media_kind(p) == MediaKind::Image);
         let retime = if is_still { String::new() } else { retime };
+        let om = opacity_mask_expr(seg, width, height);
         parts.push(format!(
-            "{chain}{retime},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]",
+            "{chain}{retime}{om},trim=end_frame={},setpts=PTS-STARTPTS[v{i}]",
             seg.frames
         ));
     }
@@ -977,30 +1135,229 @@ fn drawtext_color(raw: &Option<String>) -> String {
     }
 }
 
-/// Builds the overlay pass filter chain (per-clip filters with time enables,
-/// then text), or None when the timeline has neither. `range` clips windows
-/// to a frame range and rebases times to its start (range exports).
-/// Returns the chain and temp text files the caller must delete.
+/// Builds one overlay clip's chain (source -> fit -> retime -> opacity/
+/// mask -> timeline offset), without its output label. Media files are
+/// registered in `media_inputs` in first-use order so the caller can wire
+/// them as inputs 1.. of the pass-2 command.
+#[allow(clippy::too_many_arguments)]
+fn overlay_clip_chain(
+    clip: &freecuts_core::Clip,
+    win_start: i64,
+    win_frames: i64,
+    start_sec: f64,
+    fps: &str,
+    width: u32,
+    height: u32,
+    font: Option<&std::path::Path>,
+    media_inputs: &mut MediaInputs,
+) -> String {
+    let fps_v = fps_value(fps);
+    let speed = clip.speed_milli as f64 / 1000.0;
+    let elapsed = (win_start - clip.start.as_i64()).max(0);
+    let kind = clip.media_path.as_deref().map(media_kind);
+    let mut chain = match (&clip.media_path, kind) {
+        (Some(path), Some(MediaKind::Video)) => {
+            let pos = match media_inputs.iter().position(|(p, _)| p == path) {
+                Some(i) => i,
+                None => {
+                    media_inputs.push((path.clone(), MediaKind::Video));
+                    media_inputs.len() - 1
+                }
+            };
+            let idx = pos + 1;
+            if let Some(frozen) = clip.freeze_frame {
+                let f = frozen.as_i64();
+                format!(
+                    "[{idx}:v]trim=start_frame={f}:end_frame={},setpts=PTS-STARTPTS,loop=loop=-1:size=1:start=0",
+                    f + 1
+                )
+            } else {
+                let src_start =
+                    (clip.source_in.as_i64() as f64 + elapsed as f64 * speed).round() as i64;
+                let src_frames = ((win_frames as f64 * speed).round() as i64).max(1);
+                let reverse = if clip.reversed { ",reverse" } else { "" };
+                let pad_secs = win_frames as f64 / fps_v.max(1.0) + 1.0;
+                format!(
+                    "[{idx}:v]trim=start_frame={src_start}:end_frame={}{reverse},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={pad_secs:.3}",
+                    src_start + src_frames
+                )
+            }
+        }
+        (Some(path), Some(MediaKind::Image)) => {
+            let pos = match media_inputs.iter().position(|(p, _)| p == path) {
+                Some(i) => i,
+                None => {
+                    media_inputs.push((path.clone(), MediaKind::Image));
+                    media_inputs.len() - 1
+                }
+            };
+            format!("[{}:v]setpts=PTS-STARTPTS", pos + 1)
+        }
+        (Some(path), Some(MediaKind::Audio)) => {
+            // An audio file on a visual track has no picture; show black.
+            let _ = path;
+            format!("color=c=black:s={width}x{height}:r={fps}:d={}", win_frames + 1)
+        }
+        _ => {
+            // Generator clip: lavfi source for the clip's full span, then the
+            // same window trim a media clip gets.
+            let tmp = Segment {
+                start: clip.start,
+                frames: clip.duration.as_i64(),
+                color: clip_color(&clip.name),
+                generator: clip.generator,
+                speed_milli: clip.speed_milli,
+                clip_id: Some(clip.id.0),
+                media_path: None,
+                source_in: 0,
+                clip_offset: 0,
+                reversed: false,
+                freeze_frame: None,
+                opacity: 1.0,
+                masks: Vec::new(),
+                transform: ClipTransform::default(),
+            };
+            let src = source_expr(&tmp, fps, width, height, font);
+            format!(
+                "{src},trim=start_frame={elapsed}:end_frame={},setpts=PTS-STARTPTS",
+                elapsed + win_frames
+            )
+        }
+    };
+    // Fit: rotation, then scale into the transform box (no pad — overlay
+    // positions the result; blend modes need a full-frame plate instead).
+    let t = clip.composite.transform;
+    if t.rotation_deg.abs() > 0.001 {
+        chain.push_str(&format!(",rotate={:.4}:ow=iw:oh=ih", t.rotation_deg.to_radians()));
+    }
+    let sw = ((width as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
+    let sh = ((height as f64 * t.scale as f64).round() as i64).clamp(2, 16384);
+    chain.push_str(&format!(",scale={sw}:{sh}:force_original_aspect_ratio=decrease,setsar=1"));
+    if blend_mode_name(clip.composite.blend_mode).is_some() {
+        chain.push_str(&format!(",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"));
+    }
+    // Retime (still images and frozen frames have nothing to remap).
+    let is_still = kind == Some(MediaKind::Image) || clip.freeze_frame.is_some();
+    if !is_still && (speed - 1.0).abs() >= f64::EPSILON {
+        if speed < 1.0 {
+            chain.push_str(&format!(
+                ",setpts=PTS/{speed},minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
+            ));
+        } else {
+            chain.push_str(&format!(",setpts=PTS/{speed},fps={fps}"));
+        }
+    }
+    if blend_mode_name(clip.composite.blend_mode).is_some() {
+        // Blend filters mangle subsampled chroma; gbrp is exact.
+        chain.push_str(",format=gbrp");
+    } else {
+        chain.push_str(",format=rgba");
+        let op = clip.composite.opacity.clamp(0.0, 1.0);
+        if op < 0.999 {
+            chain.push_str(&format!(",colorchannelmixer=aa={op:.3}"));
+        }
+        if let Some(a) = mask_alpha_expr(&clip.composite.masks, width, height) {
+            chain.push_str(&format!(",geq=r='r(X\\,Y)':g='g(X\\,Y)':b='b(X\\,Y)':a='({a})'"));
+        }
+    }
+    chain.push_str(&format!(",setpts=PTS+{start_sec:.3}/TB"));
+    chain
+}
+
+/// Builds the overlay pass graph: compositing of every video track above
+/// the base layer (plus sticker tracks) with per-clip opacity/blend/mask/
+/// transform, then per-clip color looks and text. Returns the `-vf` graph,
+/// temp text files, and media inputs (in pass-2 input order, after the
+/// pass-1 file at index 0). None when there is nothing to overlay.
 fn overlay_chain(
     timeline: &Timeline,
+    width: u32,
     height: u32,
+    fps: &str,
     range: Option<(i64, i64)>,
-) -> Result<Option<(String, Vec<PathBuf>)>, RenderError> {
+) -> Result<Option<(String, Vec<PathBuf>, MediaInputs)>, RenderError> {
     let fps_v = {
         let r = timeline.fps.rational();
         if r.den() == 0 { 30.0 } else { r.num() as f64 / r.den() as f64 }
     };
     let (r0, r1) = range.unwrap_or((0, timeline.duration().as_i64()));
-    let window = |start: i64, end: i64| -> Option<(f64, f64)> {
+    let window = |start: i64, end: i64| -> Option<(i64, i64, f64, f64)> {
         let a = start.max(r0);
         let b = end.min(r1);
-        (b > a).then(|| ((a - r0) as f64 / fps_v, (b - r0) as f64 / fps_v))
+        (b > a).then(|| (a, b - a, (a - r0) as f64 / fps_v, (b - r0) as f64 / fps_v))
     };
     let enable = |s: f64, e: f64| format!(":enable='between(t,{s:.3},{e:.3})'");
     let mut steps: Vec<String> = Vec::new();
     let mut text_files: Vec<PathBuf> = Vec::new();
+    let mut media_inputs: MediaInputs = Vec::new();
 
-    // Per-clip color looks.
+    // --- Composite overlay layers (video tracks above the base, stickers).
+    let first_video =
+        timeline.tracks.iter().position(|t| matches!(t.kind, freecuts_core::TrackKind::Video));
+    let needs_font = timeline.tracks.iter().any(|t| {
+        t.clips
+            .iter()
+            .any(|c| matches!(c.generator, Some(Generator::Timecode | Generator::Counter { .. })))
+    });
+    let font_holder = if needs_font { Some(write_font()?) } else { None };
+    let mut graph: Vec<String> = Vec::new();
+    let mut cur = "[0:v]".to_string();
+    let mut layer_no = 0usize;
+    for (ti, track) in timeline.tracks.iter().enumerate() {
+        let is_sticker = matches!(track.kind, freecuts_core::TrackKind::Sticker);
+        let is_overlay_video =
+            matches!(track.kind, freecuts_core::TrackKind::Video) && Some(ti) != first_video;
+        if track.hidden || (!is_sticker && !is_overlay_video) {
+            continue;
+        }
+        let mut clips: Vec<&freecuts_core::Clip> = track.clips.iter().collect();
+        clips.sort_by_key(|c| c.start.as_i64());
+        for clip in clips {
+            let Some((win_start, win_frames, s, e)) =
+                window(clip.start.as_i64(), clip.end().as_i64())
+            else {
+                continue;
+            };
+            let chain = overlay_clip_chain(
+                clip,
+                win_start,
+                win_frames,
+                s,
+                fps,
+                width,
+                height,
+                font_holder.as_deref(),
+                &mut media_inputs,
+            );
+            let label = format!("ov{layer_no}");
+            graph.push(format!("{chain}[{label}]"));
+            match blend_mode_name(clip.composite.blend_mode) {
+                Some(mode) => {
+                    let op = clip.composite.opacity.clamp(0.0, 1.0);
+                    graph.push(format!("{cur}format=gbrp[bfmt{layer_no}]"));
+                    graph.push(format!(
+                        "[bfmt{layer_no}][{label}]blend=all_mode={mode}:all_opacity={op:.3}{}[vout{layer_no}]",
+                        enable(s, e)
+                    ));
+                }
+                None => {
+                    let pos = clip.composite.transform.position;
+                    let x =
+                        format!("({:.0}-(overlay_w/2))", (pos[0] as f64 * width as f64).round());
+                    let y =
+                        format!("({:.0}-(overlay_h/2))", (pos[1] as f64 * height as f64).round());
+                    graph.push(format!(
+                        "{cur}[{label}]overlay=x='{x}':y='{y}':eof_action=pass{}[vout{layer_no}]",
+                        enable(s, e)
+                    ));
+                }
+            }
+            cur = format!("[vout{layer_no}]");
+            layer_no += 1;
+        }
+    }
+
+    // --- Per-clip color looks (applied to the composited result).
     for track in &timeline.tracks {
         if track.hidden || !matches!(track.kind, freecuts_core::TrackKind::Video) {
             continue;
@@ -1014,7 +1371,7 @@ fn overlay_chain(
             if strength <= 0.01 {
                 continue;
             }
-            let Some((s, e)) = window(clip.start.as_i64(), clip.end().as_i64()) else {
+            let Some((_, _, s, e)) = window(clip.start.as_i64(), clip.end().as_i64()) else {
                 continue;
             };
             for f in look_filters(filter, strength) {
@@ -1023,7 +1380,7 @@ fn overlay_chain(
         }
     }
 
-    // Text clips (titles and captions).
+    // --- Text clips (titles and captions).
     let has_text = timeline
         .tracks
         .iter()
@@ -1044,7 +1401,7 @@ fn overlay_chain(
                 if content.trim().is_empty() {
                     continue;
                 }
-                let Some((s, e)) = window(clip.start.as_i64(), clip.end().as_i64()) else {
+                let Some((_, _, s, e)) = window(clip.start.as_i64(), clip.end().as_i64()) else {
                     continue;
                 };
                 let file = std::env::temp_dir().join(format!(
@@ -1088,20 +1445,28 @@ fn overlay_chain(
         }
     }
 
-    if steps.is_empty() {
+    if graph.is_empty() && steps.is_empty() {
         for f in text_files {
             let _ = std::fs::remove_file(f);
         }
         return Ok(None);
     }
-    Ok(Some((steps.join(","), text_files)))
+    let vf = if graph.is_empty() {
+        steps.join(",")
+    } else {
+        let inline = if steps.is_empty() { "null".to_string() } else { steps.join(",") };
+        format!("{};{cur}{inline}[out]", graph.join(";"))
+    };
+    Ok(Some((vf, text_files, media_inputs)))
 }
 
-/// Second encode pass applying the overlay chain; audio and chapters copy.
+/// Second encode pass applying the overlay graph; audio and chapters copy.
+/// `media_inputs` become inputs 1.. (index 0 is the pass-1 file).
 fn apply_overlay_pass(
     input: &Path,
     out_path: &Path,
     chain: &str,
+    media_inputs: &MediaInputs,
     settings: &RenderSettings,
     warnings: &mut Vec<String>,
 ) -> Result<(), RenderError> {
@@ -1109,7 +1474,30 @@ fn apply_overlay_pass(
     warnings.extend(selection_warnings);
     let mut cmd = Command::new(ffmpeg_bin());
     cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i"]).arg(input);
-    cmd.args(["-vf", chain, "-map_chapters", "0", "-c:a", "copy"]);
+    for (path, kind) in media_inputs {
+        if *kind == MediaKind::Image {
+            cmd.args(["-loop", "1", "-framerate", "30"]);
+        }
+        cmd.arg("-i").arg(path);
+    }
+    // Labeled multi-input graphs (overlay compositing) need
+    // -filter_complex; plain inline chains (filter/text only) use -vf.
+    if chain.contains("[0:v]") {
+        cmd.args([
+            "-filter_complex",
+            chain,
+            "-map",
+            "[out]",
+            "-map",
+            "0:a?",
+            "-map_chapters",
+            "0",
+            "-c:a",
+            "copy",
+        ]);
+    } else {
+        cmd.args(["-vf", chain, "-map_chapters", "0", "-c:a", "copy"]);
+    }
     if encoder == software_encoder(settings.codec) {
         cmd.args(settings.encoder_args());
     } else {
@@ -1149,14 +1537,14 @@ fn render_with_overlays(
     settings: &RenderSettings,
     warnings: &mut Vec<String>,
 ) -> Result<(), RenderError> {
-    let overlay = match overlay_chain(timeline, settings.height, range) {
+    let overlay = match overlay_chain(timeline, settings.width, settings.height, fps, range) {
         Ok(v) => v,
         Err(e) => {
             warnings.push(format!("overlay setup failed ({e}); exporting without text/filters"));
             None
         }
     };
-    let Some((chain, text_files)) = overlay else {
+    let Some((chain, text_files, media_inputs)) = overlay else {
         return render_segments(segments, audio, fps, chapters, out_path, settings, warnings);
     };
     let temp = std::env::temp_dir().join(format!(
@@ -1169,7 +1557,7 @@ fn render_with_overlays(
     ));
     let result = (|| -> Result<(), RenderError> {
         render_segments(segments, audio, fps, chapters, &temp, settings, warnings)?;
-        match apply_overlay_pass(&temp, out_path, &chain, settings, warnings) {
+        match apply_overlay_pass(&temp, out_path, &chain, &media_inputs, settings, warnings) {
             Ok(()) => Ok(()),
             Err(e) => {
                 warnings.push(format!("text/filter pass failed ({e}); exporting without overlays"));
@@ -1363,7 +1751,7 @@ pub fn render_timeline(
     out_path: &Path,
     settings: &RenderSettings,
 ) -> Result<RenderReport, RenderError> {
-    let segments = segments(timeline)?;
+    let segments = segments(timeline, has_overlay_layers(timeline))?;
     let fps = format!("{}/{}", timeline.fps.rational().num(), timeline.fps.rational().den());
     let chapter_path = std::env::temp_dir().join(format!(
         "freecuts-chapters-{}-{}.txt",
@@ -1405,7 +1793,7 @@ pub fn render_timeline_range(
     if range.end <= range.start || range.start.as_i64() < 0 {
         return Err(RenderError::EmptyRange);
     }
-    let segments = segments(timeline)?;
+    let segments = segments(timeline, has_overlay_layers(timeline))?;
     let clipped: Vec<Segment> = segments
         .iter()
         .filter_map(|s| {
@@ -1425,6 +1813,9 @@ pub fn render_timeline_range(
                 clip_offset: s.clip_offset + (r0 - s0),
                 reversed: s.reversed,
                 freeze_frame: s.freeze_frame,
+                opacity: s.opacity,
+                masks: s.masks.clone(),
+                transform: s.transform,
             })
         })
         .collect();
@@ -1788,6 +2179,44 @@ mod tests {
         (out.stdout[0], out.stdout[1], out.stdout[2])
     }
 
+    /// RGB averaged over a small region at fractional frame coordinates
+    /// (320x240 renders; ffmpeg rejects 1x1 crops, hence region + scale).
+    fn pixel_at(path: &Path, fx: f64, fy: f64) -> (u8, u8, u8) {
+        let x = ((fx * 320.0).round() as i64 - 12).clamp(0, 320 - 24);
+        let y = ((fy * 240.0).round() as i64 - 12).clamp(0, 240 - 24);
+        let out = Command::new(ffmpeg_bin())
+            .args(["-v", "error", "-i"])
+            .arg(path)
+            .args([
+                "-vf",
+                &format!("crop=24:24:{x}:{y},scale=1:1,format=rgb24"),
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success() && out.stdout.len() >= 3, "pixel probe failed");
+        (out.stdout[0], out.stdout[1], out.stdout[2])
+    }
+
+    fn solid_timeline(rgb: (u8, u8, u8), frames: i64) -> Timeline {
+        let mut tl = Timeline::new(Fps::FPS_30);
+        let track = tl.add_track(TrackKind::Video, "V1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, "base", Frame(0), Frame(frames))), &mut tl)
+            .unwrap();
+        tl.track_mut(track).unwrap().clips[0].generator =
+            Some(Generator::Solid { r: rgb.0, g: rgb.1, b: rgb.2 });
+        tl
+    }
+
+    fn settings_320() -> RenderSettings {
+        RenderSettings { width: 320, height: 240, ..Default::default() }
+    }
+
     #[test]
     fn proxy_generation_halves_dimensions() {
         if !ffmpeg_available() {
@@ -1824,7 +2253,7 @@ mod tests {
     #[test]
     fn segments_cover_timeline_with_gaps() {
         let tl = sample_timeline();
-        let segs = segments(&tl).unwrap();
+        let segs = segments(&tl, false).unwrap();
         // [0,30) intro, [30,45) gap, [45,90) main
         assert_eq!(segs.len(), 3);
         assert_eq!(segs[0].frames, 30);
@@ -1889,7 +2318,7 @@ mod tests {
     #[test]
     fn empty_timeline_is_an_error() {
         let tl = Timeline::new(Fps::FPS_30);
-        assert!(matches!(segments(&tl), Err(RenderError::EmptyTimeline)));
+        assert!(matches!(segments(&tl, false), Err(RenderError::EmptyTimeline)));
     }
 
     #[test]
@@ -1900,7 +2329,7 @@ mod tests {
         let mut h = History::new();
         h.execute(Box::new(InsertClipCmd::new(a, "a", Frame(0), Frame(30))), &mut tl).unwrap();
         h.execute(Box::new(InsertClipCmd::new(b, "b", Frame(10), Frame(30))), &mut tl).unwrap();
-        let segs = segments(&tl).unwrap();
+        let segs = segments(&tl, false).unwrap();
         // V1 (the first track) covers [0,30); V2 shows only where V1 is absent.
         assert_eq!(segs.iter().map(|s| s.frames).collect::<Vec<_>>(), vec![30, 10]);
         assert_eq!(segs[0].color, clip_color("a"));
@@ -2065,6 +2494,183 @@ mod tests {
         assert!(
             (r as i32 - g as i32).abs() < 10 && (g as i32 - b as i32).abs() < 10 && r > 40,
             "mono filter should gray the red frame, got ({r}, {g}, {b})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    fn add_solid_clip(
+        tl: &mut Timeline,
+        kind: TrackKind,
+        name: &str,
+        rgb: (u8, u8, u8),
+        start: i64,
+        frames: i64,
+    ) -> freecuts_core::TrackId {
+        let track = tl.add_track(kind, name);
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(track, name, Frame(start), Frame(frames))), tl)
+            .unwrap();
+        tl.track_mut(track).unwrap().clips[0].generator =
+            Some(Generator::Solid { r: rgb.0, g: rgb.1, b: rgb.2 });
+        track
+    }
+
+    #[test]
+    fn overlay_opacity_blends_over_base() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut tl = solid_timeline((0, 0, 255), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (255, 0, 0), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.opacity = 0.5;
+        let out = tmp_out("freecuts-render-ovopacity");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(
+            (90..170).contains(&r) && (90..170).contains(&b) && g < 70,
+            "50% red over blue should be purple-ish, got ({r}, {g}, {b})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn multiply_blend_multiplies_layers() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut tl = solid_timeline((255, 0, 0), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (128, 128, 128), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.blend_mode = BlendMode::Multiply;
+        let out = tmp_out("freecuts-render-multiply");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(
+            (90..170).contains(&r) && g < 50 && b < 50,
+            "gray multiply over red should be dark red, got ({r}, {g}, {b})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn ellipse_mask_reveals_only_the_inside_on_base() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut tl = solid_timeline((255, 255, 255), 30);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].composite.masks.push(Mask {
+            shape: MaskShape::Ellipse { cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25 },
+            invert: false,
+            feather_px: 2.0,
+            tracked_target_id: None,
+        });
+        let out = tmp_out("freecuts-render-mask");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (cr, cg, cb) = pixel_at(&out, 0.5, 0.5);
+        let (kr, kg, kb) = pixel_at(&out, 0.05, 0.05);
+        assert!(
+            cr > 200 && cg > 200 && cb > 200,
+            "mask center should be white, got ({cr}, {cg}, {cb})"
+        );
+        assert!(
+            kr < 50 && kg < 50 && kb < 50,
+            "mask corner should be black, got ({kr}, {kg}, {kb})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn overlay_transform_scales_and_positions() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut tl = solid_timeline((0, 0, 255), 30);
+        let top = add_solid_clip(&mut tl, TrackKind::Video, "top", (255, 0, 0), 0, 30);
+        tl.track_mut(top).unwrap().clips[0].composite.transform =
+            ClipTransform { position: [0.25, 0.5], scale: 0.5, rotation_deg: 0.0 };
+        let out = tmp_out("freecuts-render-transform");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.25, 0.5);
+        assert!(
+            r > 150 && g < 80 && b < 80,
+            "transformed clip center should be red, got ({r}, {g}, {b})"
+        );
+        let (r2, g2, b2) = pixel_at(&out, 0.8, 0.5);
+        assert!(
+            b2 > 150 && r2 < 80,
+            "outside the transformed clip should stay blue, got ({r2}, {g2}, {b2})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn sticker_png_composites_with_alpha() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let dir = test_dir("sticker");
+        let png = dir.join("sticker.png");
+        // Diamond-shaped opaque blue sticker on transparency, via rawvideo.
+        let mut rgba = vec![0u8; 320 * 240 * 4];
+        for y in 0..240i32 {
+            for x in 0..320i32 {
+                if (x - 160).abs() + (y - 120).abs() < 90 {
+                    let i = ((y * 320 + x) * 4) as usize;
+                    rgba[i] = 30;
+                    rgba[i + 1] = 80;
+                    rgba[i + 2] = 255;
+                    rgba[i + 3] = 255;
+                }
+            }
+        }
+        let mut child = Command::new(ffmpeg_bin())
+            .args([
+                "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "320x240", "-i",
+                "-",
+            ])
+            .args(["-frames:v", "1"])
+            .arg(&png)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.as_mut().unwrap().write_all(&rgba).unwrap();
+        assert!(child.wait().unwrap().success());
+
+        let mut tl = solid_timeline((0, 200, 0), 30);
+        let sticker = tl.add_track(TrackKind::Sticker, "S1");
+        let mut h = History::new();
+        h.execute(Box::new(InsertClipCmd::new(sticker, "sticker", Frame(0), Frame(30))), &mut tl)
+            .unwrap();
+        tl.track_mut(sticker).unwrap().clips[0].media_path = Some(png.display().to_string());
+        let out = tmp_out("freecuts-render-sticker");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(b > 150 && r < 90, "sticker center should be blue, got ({r}, {g}, {b})");
+        let (r2, g2, b2) = pixel_at(&out, 0.05, 0.05);
+        assert!(
+            g2 > 140 && b2 < 80,
+            "sticker corner should stay green base, got ({r2}, {g2}, {b2})"
+        );
+        let _ = std::fs::remove_file(&out);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn base_opacity_dims_over_black() {
+        if !ffmpeg_available() {
+            return;
+        }
+        let mut tl = solid_timeline((255, 0, 0), 30);
+        let track = tl.tracks[0].id;
+        tl.track_mut(track).unwrap().clips[0].composite.opacity = 0.5;
+        let out = tmp_out("freecuts-render-baseopacity");
+        render_timeline(&tl, &out, &settings_320()).unwrap();
+        let (r, g, b) = pixel_at(&out, 0.5, 0.5);
+        assert!(
+            (90..170).contains(&r) && g < 50,
+            "50% red over black should be dark red, got ({r}, {g}, {b})"
         );
         let _ = std::fs::remove_file(&out);
     }

@@ -10,7 +10,8 @@ import {
   addAnimationPreset,
   addKeyframe,
   addCaptionClips,
-  addMediaClip,
+  addStickerClip,
+  setClipTransform,
   addMediaClips,
   addTextClip,
   addTrack,
@@ -559,7 +560,7 @@ export function EditorScreen({
         name: sticker.file,
         dataBase64: btoa(binary),
       });
-      onChange(addMediaClip(project, "image", sticker.file, path, playhead));
+      onChange(addStickerClip(project, sticker.file, path, playhead));
       setStickersSheet(false);
     } catch {
       // Keep the sheet open; the button stays usable.
@@ -1472,6 +1473,72 @@ export function EditorScreen({
                 return g.filter ? ` · filter ${g.filter}` : "";
               })()}
             </p>
+            <h3 className="section-title">Transform</h3>
+            {(() => {
+              const comp = (selected.composite ?? {}) as {
+                transform?: { position?: [number, number]; scale?: number; rotation_deg?: number };
+              };
+              const tr = comp.transform ?? {};
+              const pos: [number, number] = tr.position ?? [0.5, 0.5];
+              const scale = tr.scale ?? 1;
+              const rot = tr.rotation_deg ?? 0;
+              const setT = (patch: { position?: [number, number]; scale?: number; rotation_deg?: number }) =>
+                onChange(setClipTransform(project, selection.trackId, selection.clipId, patch) ?? project);
+              const clipKey = `${selection.trackId}-${selection.clipId}`;
+              return (
+                <div>
+                  <label className="hint" style={{ display: "block", marginTop: 8 }}>
+                    Scale {Math.round(scale * 100)}%
+                    <input
+                      type="range"
+                      min={10}
+                      max={300}
+                      key={`scale-${clipKey}`}
+                      defaultValue={Math.round(scale * 100)}
+                      aria-label="Clip scale percent"
+                      style={{ width: "100%" }}
+                      onChange={(e) => setT({ scale: Number(e.target.value) / 100 })}
+                    />
+                  </label>
+                  <label className="hint" style={{ display: "block", marginTop: 8 }}>
+                    Position X {Math.round(pos[0] * 100)}% · Y {Math.round(pos[1] * 100)}%
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      key={`posx-${clipKey}`}
+                      defaultValue={Math.round(pos[0] * 100)}
+                      aria-label="Clip position X percent"
+                      style={{ width: "100%" }}
+                      onChange={(e) => setT({ position: [Number(e.target.value) / 100, pos[1]] })}
+                    />
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      key={`posy-${clipKey}`}
+                      defaultValue={Math.round(pos[1] * 100)}
+                      aria-label="Clip position Y percent"
+                      style={{ width: "100%" }}
+                      onChange={(e) => setT({ position: [pos[0], Number(e.target.value) / 100] })}
+                    />
+                  </label>
+                  <label className="hint" style={{ display: "block", marginTop: 8 }}>
+                    Rotation {Math.round(rot)}°
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      key={`rot-${clipKey}`}
+                      defaultValue={Math.round(rot)}
+                      aria-label="Clip rotation degrees"
+                      style={{ width: "100%" }}
+                      onChange={(e) => setT({ rotation_deg: Number(e.target.value) })}
+                    />
+                  </label>
+                </div>
+              );
+            })()}
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
               <button className="btn btn-accent" onClick={() => setClipSheet(false)}>
                 Done

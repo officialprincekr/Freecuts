@@ -6,6 +6,7 @@
 use freecuts_core::color::ColorFilter;
 use freecuts_core::command::History;
 use freecuts_core::commands::InsertClipCmd;
+use freecuts_core::compositing::ClipTransform;
 use freecuts_core::model::TrackKind;
 use freecuts_core::time::{Fps, Frame};
 use freecuts_core::{RichText, Timeline};
@@ -76,6 +77,46 @@ fn main() {
     let mut rich = RichText::plain("HELLO ALPHA");
     rich.font_size_px = 120;
     tl.track_mut(t1).unwrap().clips[0].rich_text = Some(rich);
+
+    // Diamond sticker (transparent corners) via rawvideo stdin.
+    let sticker = dir.join("sticker.png");
+    let mut rgba = vec![0u8; 640 * 360 * 4];
+    for y in 0..360i32 {
+        for x in 0..640i32 {
+            if (x - 320).abs() + (y - 180).abs() < 150 {
+                let i = ((y * 640 + x) * 4) as usize;
+                rgba[i] = 30;
+                rgba[i + 1] = 80;
+                rgba[i + 2] = 255;
+                rgba[i + 3] = 255;
+            }
+        }
+    }
+    {
+        use std::io::Write;
+        let mut child = Command::new(freecuts_render::ffmpeg_bin())
+            .args([
+                "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "640x360", "-i",
+                "-",
+            ])
+            .args(["-frames:v", "1"])
+            .arg(&sticker)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.as_mut().unwrap().write_all(&rgba).unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+    let s1 = tl.add_track(TrackKind::Sticker, "S1");
+    h.execute(Box::new(InsertClipCmd::new(s1, "sticker", Frame(60), Frame(60))), &mut tl).unwrap();
+    {
+        let clip = &mut tl.track_mut(s1).unwrap().clips[0];
+        clip.media_path = Some(sticker.display().to_string());
+        clip.composite.transform =
+            ClipTransform { position: [0.5, 0.5], scale: 0.5, rotation_deg: 0.0 };
+    }
 
     let out = dir.join("final.mp4");
     let settings =

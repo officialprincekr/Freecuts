@@ -55,8 +55,9 @@ pub use commands::{
     SplitClipCmd, TrimClipCmd,
 };
 pub use compositing::{
-    BackgroundRemovalState, BlendMode, ChromaKey, CompositeState, HairRefinementConfig, Mask,
-    MaskShape, MaskStroke, MaskStrokeMode, PerFrameMaskEdit, despill_pixel,
+    BackgroundRemovalState, BlendMode, ChromaKey, ClipTransform, CompositeState,
+    HairRefinementConfig, Mask, MaskShape, MaskStroke, MaskStrokeMode, PerFrameMaskEdit,
+    despill_pixel,
 };
 pub use compound::CompoundClipsCmd;
 pub use editing::{

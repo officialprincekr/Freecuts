@@ -405,6 +405,38 @@ impl BackgroundRemovalState {
     }
 }
 
+/// Per-clip placement inside the export frame: center position as a
+/// fraction of frame width/height, uniform scale relative to the fitted
+/// frame, and clockwise rotation in degrees.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipTransform {
+    pub position: [f32; 2],
+    pub scale: f32,
+    pub rotation_deg: f32,
+}
+
+impl Default for ClipTransform {
+    fn default() -> Self {
+        ClipTransform { position: [0.5, 0.5], scale: 1.0, rotation_deg: 0.0 }
+    }
+}
+
+impl ClipTransform {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if !self.position.iter().all(|v| v.is_finite())
+            || !self.scale.is_finite()
+            || !(0.01..=10.0).contains(&self.scale)
+            || !self.rotation_deg.is_finite()
+        {
+            return Err(DomainError::OutOfBounds {
+                msg: "clip transform must be finite with scale in [0.01, 10]".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Full clip compositing state (#38–#51).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -419,6 +451,9 @@ pub struct CompositeState {
     /// Optional AI background removal, hair refinement, and per-frame edits (#51).
     #[serde(default)]
     pub background_removal: Option<BackgroundRemovalState>,
+    /// Placement/scale/rotation inside the frame.
+    #[serde(default)]
+    pub transform: ClipTransform,
 }
 
 impl Default for CompositeState {
@@ -430,6 +465,7 @@ impl Default for CompositeState {
             masks: Vec::new(),
             chroma_key: ChromaKey::default(),
             background_removal: None,
+            transform: ClipTransform::default(),
         }
     }
 }
@@ -439,6 +475,7 @@ impl CompositeState {
         if !self.opacity.is_finite() || !(0.0..=1.0).contains(&self.opacity) {
             return Err(DomainError::OutOfBounds { msg: "opacity must be in 0.0..=1.0".into() });
         }
+        self.transform.validate()?;
         for m in &self.masks {
             m.validate()?;
         }
