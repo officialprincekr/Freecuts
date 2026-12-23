@@ -750,7 +750,7 @@ run(
       searchInput,
     });
   })()`,
-  { noCatalog: true, nav: ["Home", "Settings"], quick: ["Import"], searchInput: true },
+  { noCatalog: true, nav: ["Home", "Settings"], quick: [], searchInput: true },
 );
 
 console.log(`\n${passes} checks passed, ${failures} failed`);

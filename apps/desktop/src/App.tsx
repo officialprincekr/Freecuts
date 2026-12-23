@@ -338,19 +338,6 @@ export function App() {
         <strong>New project</strong>
       </button>
 
-      <nav className="quick-grid" aria-label="Quick tools">
-        {(
-          [{ icon: "plus", label: "Import", action: () => void importProject() }] as const
-        ).map((tool) => (
-          <button key={tool.label} type="button" className="quick-tile" onClick={tool.action}>
-            <span className="quick-icon">
-              <Icon name={tool.icon} size={22} />
-            </span>
-            {tool.label}
-          </button>
-        ))}
-      </nav>
-
       <section className="panel panel-plain">
         <div className="panel-head">
           <h2 className="panel-title">Projects</h2>

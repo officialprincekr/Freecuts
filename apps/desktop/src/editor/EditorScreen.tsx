@@ -1411,7 +1411,13 @@ export function EditorScreen({
             <button className="tool" onClick={() => setAspectSheet(true)}>
               <Icon name="aspect" /> Aspect ratio
             </button>
-            <button className="tool" onClick={() => setFiltersSheet(true)}>
+            <button
+              className="tool"
+              onClick={() => {
+                if (selectClipAtPlayhead()) setFiltersSheet(true);
+                else toast("Move the playhead over a clip first");
+              }}
+            >
               <Icon name="filters" /> Filters
             </button>
             <button
@@ -1457,11 +1463,32 @@ export function EditorScreen({
           </div>
         </div>
       )}
-      {(toolPanel === "effects" || toolPanel === "filters") && (
+      {toolPanel === "effects" && (
         <div className="tool-sheet">
-          <p className="hint">
-            <strong>{toolPanel === "effects" ? "Effects" : "Color filters"}</strong>:{" "}
-            {(catalog[toolPanel === "effects" ? "text_animations" : "color_filters"] ?? []).join(", ")}
+          <div className="row" style={{ gap: 6 }}>
+            {(
+              [
+                ["Filters", () => setFiltersSheet(true)],
+                ["Animations", () => setAnimateSheet(true)],
+                ["Transition", () => setTransitionSheet(true)],
+                ["Mask", () => setMaskSheet(true)],
+                ["Stickers", () => void openStickers()],
+              ] as const
+            ).map(([label, open]) => (
+              <button
+                key={label}
+                className="btn"
+                onClick={() => {
+                  if (selectClipAtPlayhead()) open();
+                  setToolPanel(null);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="hint" style={{ margin: "6px 0 0" }}>
+            These open on the clip under the playhead.
           </p>
         </div>
       )}
