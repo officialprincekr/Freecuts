@@ -897,5 +897,28 @@ run(
   { hasSection: true, toggled: true, colorInput: true },
 );
 
+// 29. A name set in Settings becomes the greeting clip of new projects.
+run(
+  "new project greeting clip",
+  `${BASE}/?frame=phone`,
+  `(async () => { ${helpers}
+    await wait(500);
+    byText("button", "Settings")?.click();
+    await wait(300);
+    const nameInput = document.querySelector('input[aria-label="Your name"]');
+    setValue(nameInput, "Prince");
+    await wait(150);
+    const stored = localStorage.getItem("freecuts-user-name");
+    byText("button", "Home")?.click();
+    await wait(300);
+    byText("button", "New project")?.click();
+    await wait(600);
+    const texts = [...document.querySelectorAll(".tl-clip")].map((c) => c.textContent);
+    const greeting = texts.some((t) => t.includes("Edited by Prince"));
+    return JSON.stringify({ stored, greeting });
+  })()`,
+  { stored: "Prince", greeting: true },
+);
+
 console.log(`\n${passes} checks passed, ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { savedUserName, saveUserName } from "./profile";
 import {
   PALETTES,
   THEME_MODES,
@@ -13,6 +14,7 @@ export function SettingsPanel() {
   const initial = applySavedTheme();
   const [mode, setMode] = useState<ThemeMode>(initial.mode);
   const [palette, setPalette] = useState<Palette>(initial.palette);
+  const [name, setName] = useState(savedUserName());
 
   const choose = (nextMode: ThemeMode, nextPalette: Palette) => {
     setMode(nextMode);
@@ -24,6 +26,21 @@ export function SettingsPanel() {
   return (
     <section className="panel">
       <h2 className="panel-title">Settings</h2>
+
+      <h3 className="section-title" style={{ marginTop: 4 }}>Your name</h3>
+      <input
+        className="input"
+        aria-label="Your name"
+        placeholder="e.g. Prince"
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          saveUserName(e.target.value);
+        }}
+      />
+      <p className="hint" style={{ marginTop: 4 }}>
+        New projects start with an “Edited by {name.trim() || "…"}” title clip.
+      </p>
 
       <h3 className="section-title" style={{ marginTop: 4 }}>Theme</h3>
       <div className="row">

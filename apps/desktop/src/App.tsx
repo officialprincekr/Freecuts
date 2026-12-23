@@ -4,8 +4,10 @@ import { CatalogPanel } from "./CatalogPanel";
 import { EditorScreen } from "./editor/EditorScreen";
 import { ErrorBoundary } from "./ErrorBoundary";
 import type { Project } from "./editor/model";
+import { addTextClip } from "./editor/model";
 import { Icon } from "./icons";
 import { pickFile } from "./importMedia";
+import { savedUserName } from "./profile";
 
 interface ProjectRow {
   path: string;
@@ -275,7 +277,15 @@ export function App() {
     try {
       const defaultPath: string = await invoke("default_project_path", { name });
       setPath(defaultPath);
-      showEditor({ schema_version: 1, name, timeline: { fps: { num: 30, den: 1 }, tracks: [] } });
+      const who = savedUserName();
+      const greeting = who ? `Edited by ${who}` : "Made with FreeCuts";
+      const base: Project = {
+        schema_version: 1,
+        name,
+        timeline: { fps: { num: 30, den: 1 }, tracks: [] },
+      };
+      // A fresh project opens with a greeting title clip on a text track.
+      showEditor(addTextClip(base, 0, greeting));
       setSavedJson("");
       setError(null);
     } catch (e) {
@@ -417,14 +427,7 @@ export function App() {
     <main className={`shell shell-with-nav${phoneFrame() ? " shell-phone" : ""}`}>
       <h1 className="sr-only">FreeCuts</h1>
       <div className="home-topbar">
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Profile and settings"
-          onClick={() => switchTab("settings")}
-        >
-          <Icon name="user" size={22} />
-        </button>
+        <span />
         <span className="home-top-actions">
           <button
             type="button"
