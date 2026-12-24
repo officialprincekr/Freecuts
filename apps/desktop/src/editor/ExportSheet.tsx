@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
 import { exportText } from "../exportFile";
@@ -47,6 +47,132 @@ export function ExportSheet({
   const [sharedText, setSharedText] = useState<string>("");
   const [rendering, setRendering] = useState(false);
 
+  // ---------- Audio codec presets (same as Android) ----------
+  const AUDIO_CODECS: { id: string; name: string; mime: string }[] = [
+    { id: "AAC", name: "AAC", mime: "audio/mp4a-latm" },
+    { id: "MP3", name: "MP3", mime: "audio/mpeg" },
+    { id: "FLAC", name: "FLAC", mime: "audio/flac" },
+    { id: "OPUS", name: "OPUS", mime: "audio/opus" },
+    { id: "VORBIS", name: "VORBIS", mime: "audio/vorbis" },
+  ];
+
+  const [audioCodec, setAudioCodec] = useState("AAC");
+  const [audioSampleRate, setAudioSampleRate] = useState(44100);
+  const [audioChannels, setAudioChannels] = useState(1);
+  const [audioBitRate, setAudioBitRate] = useState(128_000);
+
+  interface AudioExportPreset {
+    id: string;
+    name: string;
+    codec: string;
+    sampleRate: number;
+    channelCount: number;
+    bitRate: number;
+  }
+
+  const [presets, setPresets] = useState<AudioExportPreset[]>([]);
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+  const [newPresetName, setNewPresetName] = useState("");
+  const [showRenameDialog, setShowRenameDialog] = useState(false);
+  const [renameInput, setRenameInput] = useState("");
+  const [presetToRenameId, setPresetToRenameId] = useState<string | null>(null);
+
+  const PRESET_STORAGE_KEY = `freecuts_audio_presets_${project.name}`;
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PRESET_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as AudioExportPreset[];
+        setPresets(parsed);
+        if (!selectedPresetId) {
+          const aac = parsed.find((p) => p.codec === "AAC");
+          if (aac) {
+            setSelectedPresetId(aac.id);
+            setAudioCodec(aac.codec);
+            setAudioSampleRate(aac.sampleRate);
+            setAudioChannels(aac.channelCount);
+            setAudioBitRate(aac.bitRate);
+          } else if (parsed.length > 0) {
+            const first = parsed[0];
+            setSelectedPresetId(first.id);
+            setAudioCodec(first.codec);
+            setAudioSampleRate(first.sampleRate);
+            setAudioChannels(first.channelCount);
+            setAudioBitRate(first.bitRate);
+          }
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [project.name]);
+
+  const savePresets = (list: AudioExportPreset[]) => {
+    setPresets(list);
+    try {
+      localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(list));
+    } catch {
+      // ignore
+    }
+  };
+
+  const applyPreset = (id: string) => {
+    const p = presets.find((x) => x.id === id);
+    if (!p) return;
+    setSelectedPresetId(id);
+    setAudioCodec(p.codec);
+    setAudioSampleRate(p.sampleRate);
+    setAudioChannels(p.channelCount);
+    setAudioBitRate(p.bitRate);
+  };
+
+  const saveCurrentAsPreset = (name: string) => {
+    const preset: AudioExportPreset = {
+      id: crypto.randomUUID(),
+      name,
+      codec: audioCodec,
+      sampleRate: audioSampleRate,
+      channelCount: audioChannels,
+      bitRate: audioBitRate,
+    };
+    savePresets([...presets, preset]);
+    setSelectedPresetId(preset.id);
+  };
+
+  const deletePreset = (id: string) => {
+    const next = presets.filter((p) => p.id !== id);
+    savePresets(next);
+    if (selectedPresetId === id) {
+      const aac = next.find((p) => p.codec === "AAC");
+      if (aac) {
+        setSelectedPresetId(aac.id);
+        applyPreset(aac.id);
+      } else if (next.length > 0) {
+        const first = next[0];
+        setSelectedPresetId(first.id);
+        applyPreset(first.id);
+      } else {
+        setSelectedPresetId(null);
+      }
+    }
+  };
+
+  const startRename = (id: string, currentName: string) => {
+    setPresetToRenameId(id);
+    setRenameInput(currentName);
+    setShowRenameDialog(true);
+  };
+
+  const confirmRename = () => {
+    const id = presetToRenameId;
+    if (!id) return;
+    savePresets(presets.map((p) => (p.id === id ? { ...p, name: renameInput } : p)));
+    setShowRenameDialog(false);
+    setPresetToRenameId(null);
+    setRenameInput("");
+  };
+
   const height = RESOLUTIONS[resolution];
   const ratio = ASPECTS.find((a) => a.id === aspect)?.ratio ?? 16 / 9;
   const width = Math.round((height * ratio) / 2) * 2;
@@ -70,6 +196,12 @@ export function ExportSheet({
         fps: { num: fps, den: 1 },
         codec: "H264",
         bitrate_kbps: Math.round(bitrateMbps * 1000),
+        audio: {
+          codec: audioCodec,
+          sample_rate: audioSampleRate,
+          channels: audioChannels,
+          bit_rate: audioBitRate,
+        },
       },
       encoder: "Software",
       prefer_stream_copy: false,
@@ -104,6 +236,10 @@ export function ExportSheet({
         container,
         fps,
         crf: [28, 23, 18][quality],
+        audio_codec: audioCodec,
+        audio_sample_rate: audioSampleRate,
+        audio_channels: audioChannels,
+        audio_bit_rate: audioBitRate,
       });
       setSavedPath(path);
       setSavedKind("video");
@@ -274,8 +410,158 @@ export function ExportSheet({
           {bitrateMbps.toFixed(1)} Mbps
         </div>
 
+        {/* ---------- Audio preset selection ---------- */}
+        <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+          <strong>
+            <Icon name="audio" size={16} /> Audio preset
+          </strong>
+        </div>
+        <div style={{ marginBottom: 8 }}>
+          {[
+            { id: "default", name: "Default (AAC)", codec: "AAC", sampleRate: 44100, channels: 1, bitRate: 128_000 },
+            ...presets,
+          ].map((p) => {
+            const isSelected =
+              (selectedPresetId === null && p.id === "default") || selectedPresetId === p.id;
+            return (
+              <button
+                key={p.id}
+                className={`chip${isSelected ? " chip-active" : ""}`}
+                onClick={() => {
+                  if (p.id === "default") {
+                    setAudioCodec("AAC");
+                    setAudioSampleRate(44100);
+                    setAudioChannels(1);
+                    setAudioBitRate(128_000);
+                    setSelectedPresetId(null);
+                  } else {
+                    applyPreset(p.id);
+                  }
+                }}
+                aria-pressed={isSelected}
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
+              >
+                <span>{p.name}</span>
+                {p.id !== "default" && (
+                  <div className="row" style={{ gap: 2 }}>
+                    <button
+                      className="chip"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startRename(p.id, p.name);
+                      }}
+                      style={{ fontSize: 10, padding: "2px 6px" }}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      className="chip"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deletePreset(p.id);
+                      }}
+                      style={{ fontSize: 10, padding: "2px 6px", color: "var(--accent-red)" }}
+                    >
+                      🗑
+                    </button>
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+          <input
+            className="input"
+            value={newPresetName}
+            onChange={(e) => setNewPresetName(e.target.value)}
+            placeholder="Preset name"
+          />
+          <button
+            className="btn"
+            onClick={() => {
+              if (newPresetName.trim()) {
+                saveCurrentAsPreset(newPresetName.trim());
+                setNewPresetName("");
+              }
+            }}
+            disabled={!newPresetName.trim()}
+          >
+            Save
+          </button>
+        </div>
+
+        {/* ---------- Manual overrides ---------- */}
         <label className="row" style={{ fontSize: 12, margin: "6px 0", opacity: 0.7 }}>
-          Codec: H.264 · AAC audio
+          Audio codec
+        </label>
+        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          {AUDIO_CODECS.map((c) => {
+            const isSelected = audioCodec === c.id;
+            return (
+              <button
+                key={c.id}
+                className={`chip${isSelected ? " chip-active" : ""}`}
+                onClick={() => setAudioCodec(c.id)}
+                aria-pressed={isSelected}
+              >
+                {c.name}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          {[44100, 48000, 96000].map((sr) => {
+            const isSelected = audioSampleRate === sr;
+            return (
+              <button
+                key={sr}
+                className={`chip${isSelected ? " chip-active" : ""}`}
+                onClick={() => setAudioSampleRate(sr)}
+                aria-pressed={isSelected}
+              >
+                {sr} Hz
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          {[1, 2].map((ch) => {
+            const isSelected = audioChannels === ch;
+            return (
+              <button
+                key={ch}
+                className={`chip${isSelected ? " chip-active" : ""}`}
+                onClick={() => setAudioChannels(ch)}
+                aria-pressed={isSelected}
+              >
+                {ch}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          {[64_000, 128_000, 256_000, 320_000].map((br) => {
+            const isSelected = audioBitRate === br;
+            return (
+              <button
+                key={br}
+                className={`chip${isSelected ? " chip-active" : ""}`}
+                onClick={() => setAudioBitRate(br)}
+                aria-pressed={isSelected}
+              >
+                {br / 1000}k
+              </button>
+            );
+          })}
+        </div>
+
+        <label className="row" style={{ fontSize: 12, margin: "6px 0", opacity: 0.7 }}>
+          Video codec: H.264 · Audio: {audioCodec}
         </label>
 
         <p className="hint" style={{ textAlign: "center", margin: "12px 0" }}>
@@ -330,5 +616,33 @@ export function ExportSheet({
         )}
       </div>
     </div>
+
+    {showRenameDialog && presetToRenameId != null && (
+      <div className="sheet-backdrop" onClick={() => setShowRenameDialog(false)}>
+        <div className="sheet" onClick={(e) => e.stopPropagation()}>
+          <div style={{ fontWeight: 600, marginBottom: 10 }}>Rename preset</div>
+          <input
+            className="input"
+            value={renameInput}
+            onChange={(e) => setRenameInput(e.target.value)}
+            placeholder="New name"
+            autoFocus
+          />
+          <div className="row" style={{ justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+            <button className="btn" onClick={() => setShowRenameDialog(false)}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-accent"
+              onClick={() => {
+                confirmRename();
+              }}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
   );
 }
