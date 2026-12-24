@@ -46,6 +46,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import android.net.Uri
+import com.freecuts.app.nle.engine.AudioCodec
+import com.freecuts.app.nle.engine.AudioExportConfig
+import com.freecuts.app.nle.data.AudioExportPreset
 import com.freecuts.app.nle.engine.Exporter
 import com.freecuts.app.nle.engine.GlPreviewView
 import com.freecuts.app.nle.engine.ThumbnailFactory
@@ -101,6 +104,81 @@ fun EditorScreen(
     var exportResult by remember { mutableStateOf<String?>(null) }
     var exportError by remember { mutableStateOf<String?>(null) }
     var exportHeight by remember { mutableStateOf(720) }
+    var audioCodec by remember { mutableStateOf(AudioCodec.AAC) }
+    var audioSampleRate by remember { mutableStateOf(44100) }
+    var audioChannels by remember { mutableStateOf(1) }
+    var audioBitRate by remember { mutableStateOf(128_000) }
+    // Per-project audio export presets.
+    var presets by remember { mutableStateOf<List<AudioExportPreset>>(emptyList()) }
+    var selectedPresetId by remember { mutableStateOf<String?>(null) }
+    var newPresetName by remember { mutableStateOf("") }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameInput by remember { mutableStateOf("") }
+    var presetToRenameId by remember { mutableStateOf<String?>(null) }
+
+    fun loadPresets() {
+        scope.launch {
+            presets = store.loadPresets(path)
+            if (presets.isNotEmpty() && selectedPresetId == null) {
+                selectedPresetId = presets.firstOrNull { it.codec == AudioCodec.AAC }?.id
+                    ?: presets.first().id
+                applyPreset(selectedPresetId!!)
+            }
+        }
+    }
+
+    fun applyPreset(presetId: String) {
+        val preset = presets.find { it.id == presetId } ?: return
+        selectedPresetId = presetId
+        audioCodec = preset.codec
+        audioSampleRate = preset.sampleRate
+        audioChannels = preset.channelCount
+        audioBitRate = preset.bitRate
+    }
+
+    fun saveCurrentAsPreset(name: String) {
+        val preset = AudioExportPreset(
+            name = name,
+            codec = audioCodec,
+            sampleRate = audioSampleRate,
+            channelCount = audioChannels,
+            bitRate = audioBitRate,
+        )
+        scope.launch {
+            store.savePreset(path, preset)
+            presets = store.loadPresets(path)
+            selectedPresetId = preset.id
+        }
+    }
+
+    fun deletePreset(presetId: String) {
+        scope.launch {
+            store.deletePreset(path, presetId)
+            presets = store.loadPresets(path)
+            if (selectedPresetId == presetId) {
+                selectedPresetId = presets.firstOrNull { it.codec == AudioCodec.AAC }?.id
+                    ?: presets.firstOrNull()?.id
+                if (selectedPresetId != null) applyPreset(selectedPresetId)
+            }
+        }
+    }
+
+    fun startRename(presetId: String, currentName: String) {
+        presetToRenameId = presetId
+        renameInput = currentName
+        showRenameDialog = true
+    }
+
+    fun confirmRename() {
+        val id = presetToRenameId ?: return
+        scope.launch {
+            store.renamePreset(path, id, renameInput)
+            presets = store.loadPresets(path)
+            showRenameDialog = false
+            presetToRenameId = null
+            renameInput = ""
+        }
+    }
 
     fun apply(next: NleProject) {
         undo = (undo + project).takeLast(50)
@@ -129,6 +207,11 @@ fun EditorScreen(
             val total = project.durationFrames
             if (total > 0) playhead %= total
         }
+    }
+
+    // Load per-project presets on init.
+    LaunchedEffect(Unit) {
+        loadPresets()
     }
 
     val selected: NleClip? = project.tracks.flatMap { it.clips }.firstOrNull { it.id == selectedId }
@@ -513,7 +596,7 @@ fun EditorScreen(
             onDismissRequest = { if (!exporting) exportOpen = false },
             title = { Text(if (exportResult != null) "Exported" else "Export MP4") },
             text = {
-                Column {
+                Column(modifier = Modifier.width(300.dp)) {
                     when {
                         exportResult != null ->
                             Text(
@@ -529,14 +612,163 @@ fun EditorScreen(
                             )
                         }
                         else -> {
-                            Text("Resolution", color = NleColors.TextMuted)
-                            Row {
-                                listOf(720, 1080).forEach { h ->
-                                    TextButton(onClick = { exportHeight = h }) {
-                                        Text(
-                                            if (exportHeight == h) "${h}p ✓" else "${h}p",
-                                            color = if (exportHeight == h) NleColors.Accent else NleColors.Text,
-                                        )
+                            // Preset selection.
+                            Text("Audio Preset", color = NleColors.TextMuted, fontSize = 11.sp)
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                val supportedCodecs = listOf(
+                                    AudioCodec.AAC, AudioCodec.MP3, AudioCodec.FLAC, AudioCodec.OPUS, AudioCodec.VORBIS
+                                ).filter { AudioCodec.isSupported(it.mime) }
+                                val defaultPreset = AudioExportPreset(
+                                    name = "Default (AAC)",
+                                    codec = AudioCodec.AAC,
+                                    sampleRate = 44100,
+                                    channelCount = 1,
+                                    bitRate = 128_000,
+                                )
+                                (listOf(defaultPreset) + presets).forEach { preset ->
+                                    val isSelected = selectedPresetId == null && preset.name == "Default (AAC)"
+                                        || selectedPresetId == preset.id
+                                    TextButton(
+                                        onClick = {
+                                            if (preset.name == "Default (AAC)") {
+                                                audioCodec = AudioCodec.AAC
+                                                audioSampleRate = 44100
+                                                audioChannels = 1
+                                                audioBitRate = 128_000
+                                                selectedPresetId = null
+                                            } else {
+                                                applyPreset(preset.id)
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.textButtonColors(
+                                            contentColor = if (isSelected) NleColors.Accent else NleColors.TextMuted,
+                                        ),
+                                    ) {
+                                        Row(modifier = Modifier.fillMaxWidth()) {
+                                            Text(
+                                                preset.name,
+                                                color = if (isSelected) NleColors.Accent else NleColors.Text,
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (preset.name != "Default (AAC)") {
+                                                TextButton(
+                                                    onClick = { startRename(preset.id, preset.name) },
+                                                    modifier = Modifier.width(24.dp),
+                                                ) { Text("✎", fontSize = 10.sp) }
+                                                TextButton(
+                                                    onClick = { deletePreset(preset.id) },
+                                                    modifier = Modifier.width(24.dp),
+                                                    colors = ButtonDefaults.textButtonColors(
+                                                        contentColor = NleColors.AccentRed,
+                                                    ),
+                                                ) { Text("🗑", fontSize = 10.sp) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Save current as preset.
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = newPresetName,
+                                    onValueChange = { newPresetName = it },
+                                    placeholder = { Text("Preset name", fontSize = 10.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = {
+                                        if (newPresetName.isNotBlank()) {
+                                            saveCurrentAsPreset(newPresetName.trim())
+                                            newPresetName = ""
+                                        }
+                                    },
+                                    enabled = newPresetName.isNotBlank(),
+                                ) { Text("Save", fontSize = 10.sp) }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Manual overrides.
+                            Column {
+                                Text("Resolution", color = NleColors.TextMuted, fontSize = 11.sp)
+                                Row {
+                                    listOf(720, 1080).forEach { h ->
+                                        TextButton(onClick = { exportHeight = h }) {
+                                            Text(
+                                                if (exportHeight == h) "${h}p ✓" else "${h}p",
+                                                color = if (exportHeight == h) NleColors.Accent else NleColors.Text,
+                                                fontSize = 11.sp,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Text("Audio Codec", color = NleColors.TextMuted, fontSize = 11.sp)
+                                Column {
+                                    supportedCodecs.forEach { codec ->
+                                        val isSelected = audioCodec == codec
+                                        TextButton(
+                                            onClick = { audioCodec = codec },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.textButtonColors(
+                                                contentColor = if (isSelected) NleColors.Accent else NleColors.TextMuted,
+                                            ),
+                                        ) {
+                                            Text(
+                                                codec.name + (if (isSelected) " ✓" else ""),
+                                                color = if (isSelected) NleColors.Accent else NleColors.Text,
+                                                fontSize = 10.sp,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Text("Sample Rate", color = NleColors.TextMuted, fontSize = 11.sp)
+                                Row {
+                                    listOf(44100, 48000, 96000).forEach { sr ->
+                                        TextButton(onClick = { audioSampleRate = sr }) {
+                                            Text(
+                                                if (audioSampleRate == sr) "${sr}Hz ✓" else "${sr}Hz",
+                                                color = if (audioSampleRate == sr) NleColors.Accent else NleColors.Text,
+                                                fontSize = 10.sp,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text("Channels", color = NleColors.TextMuted, fontSize = 11.sp)
+                                Row {
+                                    listOf(1, 2).forEach { ch ->
+                                        TextButton(onClick = { audioChannels = ch }) {
+                                            Text(
+                                                if (audioChannels == ch) "$ch ✓" else "$ch",
+                                                color = if (audioChannels == ch) NleColors.Accent else NleColors.Text,
+                                                fontSize = 10.sp,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text("Bit Rate (kbps)", color = NleColors.TextMuted, fontSize = 11.sp)
+                                Row {
+                                    listOf(64_000, 128_000, 256_000, 320_000).forEach { br ->
+                                        TextButton(onClick = { audioBitRate = br }) {
+                                            Text(
+                                                if (audioBitRate == br) "${br / 1000}k ✓" else "${br / 1000}k",
+                                                color = if (audioBitRate == br) NleColors.Accent else NleColors.Text,
+                                                fontSize = 10.sp,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -563,12 +795,19 @@ fun EditorScreen(
                                     context.filesDir,
                                     "exports/${project.name.replace(' ', '_')}-${System.currentTimeMillis()}.mp4",
                                 )
+                                val audioConfig = AudioExportConfig(
+                                    codec = audioCodec,
+                                    sampleRate = audioSampleRate,
+                                    channelCount = audioChannels,
+                                    bitRate = audioBitRate,
+                                )
                                 val result = Exporter(context).export(
                                     project = project,
                                     outFile = file,
                                     width = width,
                                     height = exportHeight,
                                     onProgress = { exportProgress = it },
+                                    audioConfig = audioConfig,
                                 )
                                 exportResult = result.path
                             } catch (e: Exception) {
@@ -584,6 +823,34 @@ fun EditorScreen(
                 if (!exporting) {
                     TextButton(onClick = { exportOpen = false }) { Text("Cancel") }
                 }
+            },
+            containerColor = NleColors.Panel,
+        )
+    }
+
+    // Rename preset dialog.
+    if (showRenameDialog && presetToRenameId != null) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Rename Preset") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = renameInput,
+                        onValueChange = { renameInput = it },
+                        placeholder = { Text("New name", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRename()
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
             },
             containerColor = NleColors.Panel,
         )
