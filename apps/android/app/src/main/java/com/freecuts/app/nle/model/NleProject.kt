@@ -29,6 +29,16 @@ data class NleClip(
     val reversed: Boolean = false,
     /** Source frame held for the whole clip, when frozen. */
     val freezeFrame: Int? = null,
+    /** Fades in frames, applied to decoded audio at export. */
+    val fadeInFrames: Int = 0,
+    val fadeOutFrames: Int = 0,
+    /** Video adjustment values (defaults are neutral). */
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val rotation: Int = 0,
+    /** Text content for clips on a Text track. */
+    val text: String? = null,
 ) {
     val end: Int get() = start + duration
 }
@@ -79,6 +89,13 @@ data class NleProject(
                 c.put("volume", clip.volume.toDouble())
                 c.put("reversed", clip.reversed)
                 c.put("freezeFrame", clip.freezeFrame ?: JSONObject.NULL)
+                c.put("fadeInFrames", clip.fadeInFrames)
+                c.put("fadeOutFrames", clip.fadeOutFrames)
+                c.put("brightness", clip.brightness.toDouble())
+                c.put("contrast", clip.contrast.toDouble())
+                c.put("saturation", clip.saturation.toDouble())
+                c.put("rotation", clip.rotation)
+                c.put("text", clip.text ?: JSONObject.NULL)
                 val fx = JSONArray()
                 clip.effects.forEach { fx.put(it) }
                 c.put("effects", fx)
@@ -142,6 +159,13 @@ data class NleProject(
                             keyframes = keys,
                             reversed = c.optBoolean("reversed"),
                             freezeFrame = if (c.isNull("freezeFrame")) null else c.optInt("freezeFrame"),
+                            fadeInFrames = c.optInt("fadeInFrames"),
+                            fadeOutFrames = c.optInt("fadeOutFrames"),
+                            brightness = c.optDouble("brightness", 0.0).toFloat(),
+                            contrast = c.optDouble("contrast", 1.0).toFloat(),
+                            saturation = c.optDouble("saturation", 1.0).toFloat(),
+                            rotation = c.optInt("rotation"),
+                            text = if (c.isNull("text")) null else c.optString("text"),
                         ),
                     )
                 }

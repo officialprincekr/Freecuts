@@ -24,10 +24,26 @@ const char* kFragment = R"(#version 300 es
 #extension GL_OES_EGL_image_external_essl3 : require
 precision mediump float;
 uniform samplerExternalOES uTex;
+uniform float uBrightness;
+uniform float uContrast;
+uniform float uSaturation;
+uniform int uRotation;
 in vec2 vTex;
 out vec4 fragColor;
 void main() {
-    fragColor = texture(uTex, vTex);
+    vec2 uv = vTex;
+    if (uRotation == 90) {
+        uv = vec2(uv.y, 1.0 - uv.x);
+    } else if (uRotation == 180) {
+        uv = 1.0 - uv;
+    } else if (uRotation == 270) {
+        uv = vec2(1.0 - uv.y, uv.x);
+    }
+    vec3 c = texture(uTex, uv).rgb;
+    c = (c - 0.5) * uContrast + 0.5 + uBrightness;
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(luma), c, uSaturation);
+    fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 )";
 
@@ -74,6 +90,10 @@ bool GlRenderer::init() {
     uMvp_ = glGetUniformLocation(program_, "uMvp");
     uSt_ = glGetUniformLocation(program_, "uSt");
     uTex_ = glGetUniformLocation(program_, "uTex");
+    uBrightness_ = glGetUniformLocation(program_, "uBrightness");
+    uContrast_ = glGetUniformLocation(program_, "uContrast");
+    uSaturation_ = glGetUniformLocation(program_, "uSaturation");
+    uRotation_ = glGetUniformLocation(program_, "uRotation");
 
     // Full-screen triangle strip; tex Y is flipped for SurfaceTexture.
     const float quad[] = {
@@ -114,6 +134,17 @@ void GlRenderer::setSizes(int videoW, int videoH, int surfaceW, int surfaceH) {
 
 void GlRenderer::setTransform(const float st[16]) { std::memcpy(st_, st, sizeof(st_)); }
 
+void GlRenderer::viewport(int out[4]) const {
+    for (int i = 0; i < 4; ++i) out[i] = viewport_[i];
+}
+
+void GlRenderer::setAdjustments(float brightness, float contrast, float saturation, int rotationDeg) {
+    brightness_ = brightness;
+    contrast_ = contrast;
+    saturation_ = saturation;
+    rotation_ = ((rotationDeg % 360) + 360) % 360;
+}
+
 void GlRenderer::draw(GLuint texture) {
     glViewport(viewport_[0], viewport_[1], viewport_[2], viewport_[3]);
     glClearColor(0.f, 0.f, 0.f, 1.f);
@@ -126,6 +157,10 @@ void GlRenderer::draw(GLuint texture) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
     glUniform1i(uTex_, 0);
+    glUniform1f(uBrightness_, brightness_);
+    glUniform1f(uContrast_, contrast_);
+    glUniform1f(uSaturation_, saturation_);
+    glUniform1i(uRotation_, rotation_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glEnableVertexAttribArray(static_cast<GLuint>(aPos_));
     glVertexAttribPointer(static_cast<GLuint>(aPos_), 2, GL_FLOAT, GL_FALSE, 16, nullptr);

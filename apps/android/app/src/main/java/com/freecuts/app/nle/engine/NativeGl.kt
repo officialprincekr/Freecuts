@@ -16,6 +16,9 @@ object NativeGl {
 
     external fun setTransform(handle: Long, matrix: FloatArray)
 
+    /** Sets brightness, contrast, saturation and rotation (degrees) for subsequent draws. */
+    external fun setAdjustments(handle: Long, brightness: Float, contrast: Float, saturation: Float, rotationDeg: Int)
+
     external fun draw(handle: Long, texture: Int)
 
     /** Draws one frame into a MediaCodec input surface at `ptsNanos`. */

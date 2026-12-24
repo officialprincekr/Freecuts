@@ -18,6 +18,10 @@ public:
     /// inside a surface of `surfaceW`x`surfaceH`.
     void setSizes(int videoW, int videoH, int surfaceW, int surfaceH);
     void setTransform(const float st[16]);
+    /// Current letterboxed viewport as {x, y, w, h}.
+    void viewport(int out[4]) const;
+    /// Color / rotation adjustments applied when drawing.
+    void setAdjustments(float brightness, float contrast, float saturation, int rotationDeg);
     /// `texture` must be a bound GL_TEXTURE_EXTERNAL_OES texture.
     void draw(GLuint texture);
     void release();
@@ -30,6 +34,14 @@ private:
     GLint uMvp_ = -1;
     GLint uSt_ = -1;
     GLint uTex_ = -1;
+    GLint uBrightness_ = -1;
+    GLint uContrast_ = -1;
+    GLint uSaturation_ = -1;
+    GLint uRotation_ = -1;
     int viewport_[4] = {0, 0, 0, 0};
     float st_[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    float brightness_ = 0.f;
+    float contrast_ = 1.f;
+    float saturation_ = 1.f;
+    int rotation_ = 0;
 };

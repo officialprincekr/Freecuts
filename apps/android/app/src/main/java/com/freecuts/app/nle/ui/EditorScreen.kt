@@ -22,7 +22,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +55,7 @@ import com.freecuts.app.nle.data.AudioExportPreset
 import com.freecuts.app.nle.engine.Exporter
 import com.freecuts.app.nle.engine.GlPreviewView
 import com.freecuts.app.nle.engine.ThumbnailFactory
+import com.freecuts.app.nle.engine.WaveformView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.freecuts.app.nle.data.ProjectStore
@@ -97,6 +101,11 @@ fun EditorScreen(
     var playing by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
+    // Tool panels and the track that "+ Media" targets when a track button is tapped.
+    var activeTrackKind by remember { mutableStateOf<TrackKind?>(null) }
+    var showAudioEditor by remember { mutableStateOf(false) }
+    var showAdjust by remember { mutableStateOf(false) }
+    var showTextEditor by remember { mutableStateOf(false) }
     // Export dialog state.
     var exportOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -180,10 +189,20 @@ fun EditorScreen(
         }
     }
 
-    fun apply(next: NleProject) {
-        undo = (undo + project).takeLast(50)
-        redo = emptyList()
+    fun apply(next: NleProject, recordUndo: Boolean = true) {
+        if (recordUndo) {
+            undo = (undo + project).takeLast(50)
+            redo = emptyList()
+        }
         project = next
+    }
+
+    /** Returns the single track of [kind], creating it once if absent. */
+    fun ensureTrack(kind: TrackKind): NleTrack {
+        project.tracks.firstOrNull { it.kind == kind }?.let { return it }
+        val track = NleTrack(UUID.randomUUID().toString(), kind, kind.name)
+        apply(project.copy(tracks = project.tracks + track))
+        return track
     }
 
     // Autosave (debounced by the write itself) whenever the document changes.
@@ -216,7 +235,11 @@ fun EditorScreen(
 
     val selected: NleClip? = project.tracks.flatMap { it.clips }.firstOrNull { it.id == selectedId }
 
-    fun updateClip(clipId: String, transform: (NleClip) -> NleClip?) {
+    fun updateClip(
+        clipId: String,
+        transform: (NleClip) -> NleClip?,
+        recordUndo: Boolean = true,
+    ) {
         val tracks = project.tracks.map { track ->
             track.copy(
                 clips = track.clips.mapNotNull { clip ->
@@ -224,7 +247,34 @@ fun EditorScreen(
                 },
             )
         }
-        apply(project.copy(tracks = tracks))
+        apply(project.copy(tracks = tracks), recordUndo = recordUndo)
+    }
+
+    /** Opens the text editor on the selected text clip, the one at the playhead, or a new one. */
+    fun openTextEditor() {
+        val track = ensureTrack(TrackKind.Text)
+        val selectedOnTextTrack = selected?.takeIf { id ->
+            project.tracks.any { t -> t.kind == TrackKind.Text && t.clips.any { c -> c.id == id } }
+        }
+        val target = selectedOnTextTrack
+            ?: track.clips.firstOrNull { playhead >= it.start && playhead < it.end }
+        if (target != null) {
+            selectedId = target.id
+        } else {
+            val clip = NleClip(
+                id = UUID.randomUUID().toString(),
+                name = "Text",
+                mediaPath = null,
+                start = playhead,
+                duration = 90,
+                text = "",
+            )
+            apply(project.copy(tracks = project.tracks.map {
+                if (it.id == track.id) it.copy(clips = it.clips + clip) else it
+            }))
+            selectedId = clip.id
+        }
+        showTextEditor = true
     }
 
     fun splitSelected() {
@@ -260,7 +310,7 @@ fun EditorScreen(
         for (item in media) {
             val kind = when (item.kind) {
                 MediaKind.Audio -> TrackKind.Audio
-                else -> TrackKind.Main
+                else -> if (activeTrackKind == TrackKind.Pip) TrackKind.Pip else TrackKind.Main
             }
             var track = next.tracks.firstOrNull { it.kind == kind }
             if (track == null) {
@@ -287,23 +337,6 @@ fun EditorScreen(
                 },
             )
             selectedId = clip.id
-// Handle selection changes with proper Compose state management
-if (clip.id != selectedId) {
-    // Update selection state to trigger Compose recomposition
-    val newId = clip.id
-    selectedId = newId
-    
-    // Get the selected clip data
-    val clipData = project.tracks.flatMap { it.clips }.firstOrNull { it.id == newId }
-    
-    // If this is a text clip, ensure text input UI refreshes properly
-    if (clipData?.kind == TrackKind.Text) {
-        // Update the selected reference for text editing UI
-        selected = clipData
-        // Force a minimal state update to ensure text input recomposes
-        selectedId = clipData.id // Re-assert to ensure proper propagation
-    }
-}
         }
         apply(next)
         picking = false
@@ -353,6 +386,13 @@ if (clip.id != selectedId) {
                             update = { view ->
                                 view.setMedia(Uri.parse(media))
                                 view.setPlaying(playing)
+                                val adj = selected
+                                view.setAdjustments(
+                                    adj?.brightness ?: 0f,
+                                    adj?.contrast ?: 1f,
+                                    adj?.saturation ?: 1f,
+                                    adj?.rotation ?: 0,
+                                )
                             },
                             onRelease = { view -> view.setMedia(null) },
                             modifier = Modifier.fillMaxSize(),
@@ -380,12 +420,10 @@ if (clip.id != selectedId) {
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     playing = !playing
-                    if (!playing) {
-                        // When pausing, reset playhead to start of current clip
-                        val clip = selected ?: return@TextButton
-                        playhead = clip.start
-                    }
-                }) { Text(if (playing) "Pause" else "Play", color = NleColors.Text) }
+                    if (!playing) selected?.let { playhead = it.start }
+                }) {
+                    Text(if (playing) "Pause" else "Play", color = NleColors.Text)
+                }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(
                     enabled = undo.isNotEmpty(),
@@ -454,7 +492,7 @@ if (clip.id != selectedId) {
                                             if (selectedHere) NleColors.Accent else NleColors.Border,
                                             RoundedCornerShape(6.dp),
                                         )
-                                        .clickable { selectedId = clip.id }
+                                        .clickable { selectedId = clip.id },
                                 ) {
                                     // Thumbnails decode off the UI thread and cache.
                                     val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
@@ -507,25 +545,7 @@ if (clip.id != selectedId) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Button(
-                    onClick = { val kind = when (label) {
-    "Audio" -> TrackKind.Audio
-    "Overlay" -> TrackKind.Pip
-    else -> TrackKind.Text
-}
-val existingTrack = project.tracks.firstOrNull { t -> t.kind == kind }
-if (existingTrack == null) {
-    apply(
-        project.copy(
-            tracks = project.tracks + NleTrack(
-                UUID.randomUUID().toString(),
-                kind,
-                kind.name,
-            ),
-        ),
-    )
-} else {
-    // Switch to existing track
-} },
+                    onClick = { picking = true },
                     colors = ButtonDefaults.buttonColors(containerColor = NleColors.Pill),
                 ) { Text("+ Media", fontSize = 12.sp) }
                 if (selected == null) {
@@ -540,44 +560,27 @@ if (existingTrack == null) {
                                                 .firstOrNull { playhead >= it.start && playhead < it.end }
                                             selectedId = clip?.id
                                         }
-                                        "Audio", "Overlay", "Text" -> {
-    val kind = when (label) {
-        "Audio" -> TrackKind.Audio
-        "Overlay" -> TrackKind.Pip
-        else -> TrackKind.Text
-    }
-    val existingTrack = project.tracks.firstOrNull { t -> t.kind == kind }
-    if (existingTrack == null) {
-        apply(
-            project.copy(
-                tracks = project.tracks + NleTrack(
-                    UUID.randomUUID().toString(),
-                    kind,
-                    kind.name,
-                ),
-            ),
-        )
-    } else {
-        // Switch to existing track
-    }
-                                            val kind = when (label) {
-                                                "Audio" -> TrackKind.Audio
-                                                "Overlay" -> TrackKind.Pip
-                                                else -> TrackKind.Text
-                                            }
-                                            val existingTrack = project.tracks.firstOrNull { t -> t.kind == kind }
-                                            if (existingTrack == null) {
-                                                apply(
-                                                    project.copy(
-                                                        tracks = project.tracks + NleTrack(
-                                                            UUID.randomUUID().toString(),
-                                                            kind,
-                                                            kind.name,
-                                                        ),
-                                                    ),
-                                                )
-                                            } else {
-                                                // Switch to existing track
+                                        "Overlay" -> {
+                                            ensureTrack(TrackKind.Pip)
+                                            activeTrackKind = TrackKind.Pip
+                                            picking = true
+                                        }
+                                        "Audio" -> {
+                                            ensureTrack(TrackKind.Audio)
+                                            activeTrackKind = TrackKind.Audio
+                                            picking = true
+                                        }
+                                        "Text" -> {
+                                            activeTrackKind = TrackKind.Text
+                                            openTextEditor()
+                                        }
+                                        "Filters" -> {
+                                            val clip = project.tracks
+                                                .flatMap { it.clips }
+                                                .firstOrNull { playhead >= it.start && playhead < it.end }
+                                            if (clip != null) {
+                                                selectedId = clip.id
+                                                showAdjust = true
                                             }
                                         }
                                         else -> Unit
@@ -588,7 +591,7 @@ if (existingTrack == null) {
                         }
                 } else {
                     val clip = selected
-                    listOf("Split", "Speed", "Del", "Extract", "Freeze", "Rev", "Dup", "Audio", "Adjust")
+                    listOf("Split", "Speed", "Del", "Extract", "Freeze", "Rev", "Dup", "Audio", "Adjust", "Text")
                         .forEach { label ->
                             Button(
                                 onClick = {
@@ -624,28 +627,26 @@ if (existingTrack == null) {
                                             )
                                         }
                                         "Extract" -> {
-                                            val track = project.tracks.firstOrNull { t -> t.clips.any { it.id == clip.id } }
-                                            if (track != null) {
-                                                val audio = NleTrack(UUID.randomUUID().toString(), TrackKind.Audio, "Audio")
-                                                apply(
-                                                    project.copy(
-                                                        tracks = project.tracks + audio.copy(
-                                                            clips = listOf(
-                                                                NleClip(
-                                                                    id = UUID.randomUUID().toString(),
-                                                                    name = clip.name + " (audio)",
-                                                                    mediaPath = clip.mediaPath,
-                                                                    start = clip.start,
-                                                                    duration = clip.duration,
-                                                                ),
-                                                            ),
-                                                        ),
-                                                    ),
-                                                )
-                                            }
+                                            val audio = ensureTrack(TrackKind.Audio)
+                                            apply(
+                                                project.copy(
+                                                    tracks = project.tracks.map { t ->
+                                                        if (t.id == audio.id) {
+                                                            t.copy(clips = t.clips + NleClip(
+                                                                id = UUID.randomUUID().toString(),
+                                                                name = clip.name + " (audio)",
+                                                                mediaPath = clip.mediaPath,
+                                                                start = clip.start,
+                                                                duration = clip.duration,
+                                                            ))
+                                                        } else t
+                                                    },
+                                                ),
+                                            )
                                         }
                                         "Audio" -> showAudioEditor = true
-                                        "Adjust" -> showVideoAdjustments = true
+                                        "Adjust" -> showAdjust = true
+                                        "Text" -> openTextEditor()
                                         else -> Unit
                                     }
                                 },
@@ -922,43 +923,230 @@ if (existingTrack == null) {
         )
     }
 
-    // Define tools for the bottom toolbar (Audio / Video adjustments)
-    // Audio Editor State
-    var showAudioEditor by remember { mutableStateOf(false) }
-    // Video Adjustments State
-    var showVideoAdjustments by remember { mutableStateOf(false) }
-
-    // Placeholder for Video Adjustment UI
-    if (showVideoAdjustments && selected != null) {
+    // ---- Text editor: text lives on the clip in [project], so it survives
+    // selection changes, timeline edits, autosave and reopening the project. ----
+    if (showTextEditor) {
+        val textClip = selected?.takeIf { id ->
+            project.tracks.any { t -> t.kind == TrackKind.Text && t.clips.any { c -> c.id == id } }
+        }
         AlertDialog(
-            onDismissRequest = { showVideoAdjustments = false },
-            title = { Text("Video Adjustments") },
+            onDismissRequest = { showTextEditor = false },
+            title = { Text("Edit Text") },
             text = {
-                Column {
-                    Text("Contrast, Saturation, Brightness (Mockup)")
-                    // Add Sliders for adjustments here
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (textClip == null) {
+                        Text(
+                            "Select a text clip on the timeline.",
+                            color = NleColors.TextMuted,
+                            fontSize = 12.sp,
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = textClip.text.orEmpty(),
+                            onValueChange = { value ->
+                                updateClip(
+                                    textClip.id,
+                                    { it.copy(text = value, name = value.take(24).ifBlank { "Text" }) },
+                                    recordUndo = false,
+                                )
+                            },
+                            placeholder = { Text("Type caption text…", fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 4,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Saved automatically · ${textClip.duration} frames",
+                            color = NleColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { showVideoAdjustments = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showTextEditor = false }) { Text("Done") } },
             containerColor = NleColors.Panel,
         )
     }
 
-    // Placeholder for Audio Editor UI
-    if (showAudioEditor && selected != null) {
+    // ---- Audio Editor: waveform, gain, fade in/out and track mute ----
+    if (showAudioEditor) {
+        val audioClip = selected
+        val audioTrack = audioClip?.let { c ->
+            project.tracks.firstOrNull { t -> t.clips.any { it.id == c.id } }
+        }
         AlertDialog(
             onDismissRequest = { showAudioEditor = false },
             title = { Text("Audio Editor") },
             text = {
-                Column {
-                    Text("Waveform visualization & Gain Control (Mockup)")
-                    // Add Audio waveform & gain slider here
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (audioClip == null) {
+                        Text("Select a clip on the timeline first.", color = NleColors.TextMuted, fontSize = 12.sp)
+                    } else {
+                        val maxFade = (audioClip.duration / 2).coerceAtLeast(0)
+                        Text(audioClip.name, color = NleColors.Text, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        WaveformView(
+                            mediaPath = audioClip.mediaPath,
+                            color = NleColors.Accent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(72.dp)
+                                .background(NleColors.Timeline, RoundedCornerShape(6.dp)),
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            "Gain  %.2fx".format(audioClip.volume),
+                            color = NleColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Slider(
+                            value = audioClip.volume.coerceIn(0f, 2f),
+                            onValueChange = { v ->
+                                updateClip(audioClip.id, { it.copy(volume = v) }, recordUndo = false)
+                            },
+                            valueRange = 0f..2f,
+                        )
+                        if (maxFade > 0) {
+                            Text(
+                                "Fade In  ${audioClip.fadeInFrames} frames",
+                                color = NleColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                            Slider(
+                                value = audioClip.fadeInFrames.toFloat().coerceIn(0f, maxFade.toFloat()),
+                                onValueChange = { v ->
+                                    updateClip(
+                                        audioClip.id,
+                                        { it.copy(fadeInFrames = v.toInt()) },
+                                        recordUndo = false,
+                                    )
+                                },
+                                valueRange = 0f..maxFade.toFloat(),
+                            )
+                            Text(
+                                "Fade Out  ${audioClip.fadeOutFrames} frames",
+                                color = NleColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                            Slider(
+                                value = audioClip.fadeOutFrames.toFloat().coerceIn(0f, maxFade.toFloat()),
+                                onValueChange = { v ->
+                                    updateClip(
+                                        audioClip.id,
+                                        { it.copy(fadeOutFrames = v.toInt()) },
+                                        recordUndo = false,
+                                    )
+                                },
+                                valueRange = 0f..maxFade.toFloat(),
+                            )
+                        }
+                        if (audioTrack != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Mute ${audioTrack.name} track", color = NleColors.Text, fontSize = 12.sp)
+                                Spacer(modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = audioTrack.muted,
+                                    onCheckedChange = { muted ->
+                                        apply(
+                                            project.copy(
+                                                tracks = project.tracks.map { t ->
+                                                    if (t.id == audioTrack.id) t.copy(muted = muted) else t
+                                                },
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                        TextButton(onClick = {
+                            updateClip(audioClip.id) {
+                                it.copy(volume = 1f, fadeInFrames = 0, fadeOutFrames = 0)
+                            }
+                        }) { Text("Reset Audio", fontSize = 11.sp) }
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { showAudioEditor = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showAudioEditor = false }) { Text("Done") } },
             containerColor = NleColors.Panel,
         )
     }
+
+    // ---- Video Adjustments: brightness, contrast, saturation and rotation ----
+    if (showAdjust) {
+        val adjustClip = selected
+        AlertDialog(
+            onDismissRequest = { showAdjust = false },
+            title = { Text("Video Adjustments") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (adjustClip == null) {
+                        Text("Select a clip on the timeline first.", color = NleColors.TextMuted, fontSize = 12.sp)
+                    } else {
+                        Text(
+                            "Brightness  %+.2f".format(adjustClip.brightness),
+                            color = NleColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Slider(
+                            value = adjustClip.brightness.coerceIn(-0.5f, 0.5f),
+                            onValueChange = { v ->
+                                updateClip(adjustClip.id, { it.copy(brightness = v) }, recordUndo = false)
+                            },
+                            valueRange = -0.5f..0.5f,
+                        )
+                        Text(
+                            "Contrast  %.2f".format(adjustClip.contrast),
+                            color = NleColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Slider(
+                            value = adjustClip.contrast.coerceIn(0.5f, 1.5f),
+                            onValueChange = { v ->
+                                updateClip(adjustClip.id, { it.copy(contrast = v) }, recordUndo = false)
+                            },
+                            valueRange = 0.5f..1.5f,
+                        )
+                        Text(
+                            "Saturation  %.2f".format(adjustClip.saturation),
+                            color = NleColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Slider(
+                            value = adjustClip.saturation.coerceIn(0f, 2f),
+                            onValueChange = { v ->
+                                updateClip(adjustClip.id, { it.copy(saturation = v) }, recordUndo = false)
+                            },
+                            valueRange = 0f..2f,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Rotation", color = NleColors.TextMuted, fontSize = 11.sp)
+                        Row {
+                            listOf(0, 90, 180, 270).forEach { deg ->
+                                TextButton(onClick = {
+                                    updateClip(adjustClip.id) { it.copy(rotation = deg) }
+                                }) {
+                                    Text(
+                                        if (adjustClip.rotation == deg) "$deg° ✓" else "$deg°",
+                                        color = if (adjustClip.rotation == deg) NleColors.Accent else NleColors.Text,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(onClick = {
+                            updateClip(adjustClip.id) {
+                                it.copy(brightness = 0f, contrast = 1f, saturation = 1f, rotation = 0)
+                            }
+                        }) { Text("Reset Adjustments", fontSize = 11.sp) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAdjust = false }) { Text("Done") } },
+            containerColor = NleColors.Panel,
+        )
+    }
+
+    if (picking) {
+        PickerScreen(onClose = { picking = false }, onAdd = { addMedia(it) })
+    }
 }
-// Force rebuild
-// CI trigger fix

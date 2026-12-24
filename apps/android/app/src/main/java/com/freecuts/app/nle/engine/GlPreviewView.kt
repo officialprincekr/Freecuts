@@ -19,6 +19,7 @@ import android.view.SurfaceView
 class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     private var thread: RenderThread? = null
     private var pendingUri: Uri? = null
+    @Volatile private var adjustments = floatArrayOf(0f, 1f, 1f, 0f)
     var onError: ((String) -> Unit)? = null
 
     init {
@@ -35,10 +36,18 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         thread?.setPlaying(playing)
     }
 
+    /** Live brightness/contrast/saturation/rotation for the current clip. */
+    fun setAdjustments(brightness: Float, contrast: Float, saturation: Float, rotationDeg: Int) {
+        adjustments = floatArrayOf(brightness, contrast, saturation, rotationDeg.toFloat())
+        thread?.setAdjustments(brightness, contrast, saturation, rotationDeg)
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
         val t = RenderThread(holder.surface, context.applicationContext)
         t.onError = { message -> post { onError?.invoke(message) } }
         thread = t
+        val a = adjustments
+        t.setAdjustments(a[0], a[1], a[2], a[3].toInt())
         pendingUri?.let(t::setMedia)
         t.start()
     }
@@ -65,6 +74,10 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         private var surfaceWidth = 0
         private var surfaceHeight = 0
         private var frameAvailable = false
+        @Volatile private var brightness = 0f
+        @Volatile private var contrast = 1f
+        @Volatile private var saturation = 1f
+        @Volatile private var rotationDeg = 0
 
         override fun run() {
             val handle = NativeGl.init(surface)
@@ -112,6 +125,13 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
                 playing = value
                 lock.notifyAll()
             }
+        }
+
+        fun setAdjustments(b: Float, c: Float, s: Float, rotation: Int) {
+            brightness = b
+            contrast = c
+            saturation = s
+            rotationDeg = rotation
         }
 
         fun setSurfaceSize(width: Int, height: Int) {
@@ -247,6 +267,7 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
             val matrix = FloatArray(16)
             st.getTransformMatrix(matrix)
             NativeGl.setTransform(handle, matrix)
+            NativeGl.setAdjustments(handle, brightness, contrast, saturation, rotationDeg)
             NativeGl.draw(handle, texture)
         }
     }

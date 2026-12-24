@@ -9,6 +9,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.view.Surface
+import com.freecuts.app.nle.model.NleClip
 import com.freecuts.app.nle.model.NleProject
 import com.freecuts.app.nle.model.TrackKind
 import java.io.File
@@ -235,7 +236,7 @@ class Exporter(private val context: Context) {
 
         var lastVideoPtsUs = -1L
 
-        fun awaitAndDraw(timelineFrame: Int) {
+        fun awaitAndDraw(timelineFrame: Int, clip: NleClip) {
             synchronized(frameLock) {
                 var waited = 0
                 while (!frameAvailable && waited < 200) {
@@ -248,6 +249,7 @@ class Exporter(private val context: Context) {
             val matrix = FloatArray(16)
             st.getTransformMatrix(matrix)
             NativeGl.setTransform(handle, matrix)
+            NativeGl.setAdjustments(handle, clip.brightness, clip.contrast, clip.saturation, clip.rotation)
             val ptsUs = timelineFrame.toLong() * 1_000_000L / fps
             if (ptsUs <= lastVideoPtsUs) return
             lastVideoPtsUs = ptsUs
@@ -260,13 +262,14 @@ class Exporter(private val context: Context) {
             val ptsUs = timelineFrame.toLong() * 1_000_000L / fps
             if (ptsUs <= lastVideoPtsUs) return
             lastVideoPtsUs = ptsUs
+            NativeGl.setAdjustments(handle, 0f, 1f, 1f, 0)
             NativeGl.clearToEncoder(handle, ptsUs * 1000)
             drainVideoEncoder(false)
             onProgress((timelineFrame + 1).toFloat() / total)
         }
 
-        // ---------- Decode + encode audio for a clip ----------
-        fun decodeAndEncodeAudio(uri: Uri) {
+        // ---------- Decode + encode audio for a clip (gain + fades) ----------
+        fun decodeAndEncodeAudio(uri: Uri, clip: NleClip) {
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(context, uri, null)
@@ -294,6 +297,11 @@ class Exporter(private val context: Context) {
             val decoder = MediaCodec.createDecoderByType(mime)
             decoder.configure(audioTrackFormat, null, null, 0)
             decoder.start()
+            val fadeInUs = clip.fadeInFrames * 1_000_000L / fps
+            val fadeOutUs = clip.fadeOutFrames * 1_000_000L / fps
+            val clipDurationUs = clip.duration * 1_000_000L / fps
+            val clipStartUs = clip.start * 1_000_000L / fps
+            var firstPtsUs = -1L
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             try {
@@ -314,38 +322,51 @@ class Exporter(private val context: Context) {
                             }
                         }
                     }
-                    val outIndex = decoder.dequeueOutputBuffer(audioInfo, 10_000)
+                    val outIndex = decoder.dequeueOutputBuffer(info, 10_000)
                     if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) continue
                     if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) continue
-                    if (outIndex >= 0 && audioInfo.size > 0) {
+                    if (outIndex >= 0 && info.size > 0) {
                         val buf = decoder.getOutputBuffer(outIndex)
                         if (buf != null) {
-                            buf.position(audioInfo.offset)
-                            buf.limit(audioInfo.offset + audioInfo.size)
-                            // Feed decoded PCM to selected audio encoder
-                            var remaining = buf.remaining()
-                            while (remaining > 0) {
-                                val inIndex = audioEncoder.dequeueInputBuffer(10_000)
-                                if (inIndex < 0) break
-                                val inputBuf = audioEncoder.getInputBuffer(inIndex) ?: break
-                                val copy = minOf(remaining, inputBuf.remaining())
-                                val chunk = ByteArray(copy)
-                                buf.get(chunk, 0, copy)
-                                inputBuf.put(chunk)
-                                audioEncoder.queueInputBuffer(
-                                    inIndex, 0, copy, audioInfo.presentationTimeUs, 0,
-                                )
-                                remaining -= copy
-                            }
+                            if (firstPtsUs < 0) firstPtsUs = info.presentationTimeUs
+                            val elapsedUs = (info.presentationTimeUs - firstPtsUs).coerceAtLeast(0)
+                            val fadeIn = if (fadeInUs > 0) (elapsedUs.toFloat() / fadeInUs).coerceIn(0f, 1f) else 1f
+                            val remainingUs = (clipDurationUs - elapsedUs).coerceAtLeast(0)
+                            val fadeOut = if (fadeOutUs > 0) (remainingUs.toFloat() / fadeOutUs).coerceIn(0f, 1f) else 1f
+                            val gain = clip.volume * minOf(fadeIn, fadeOut)
+                            if (gain != 1f) applyPcmGain(buf, info.offset, info.size, gain)
+                            buf.position(info.offset)
+                            buf.limit(info.offset + info.size)
+                            val ptsUs = (clipStartUs + elapsedUs).coerceAtMost(
+                                (total - 1).toLong() * 1_000_000L / fps,
+                            )
+                            feedAudioEncoder(buf, ptsUs)
                         }
                         decoder.releaseOutputBuffer(outIndex, false)
                     }
-                    if (audioInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
             } finally {
                 decoder.stop()
                 decoder.release()
                 extractor.release()
+            }
+        }
+
+        /** Scales signed 16-bit little-endian PCM samples in place. */
+        fun applyPcmGain(buf: ByteBuffer, offset: Int, size: Int, gain: Float) {
+            if (gain == 0f) {
+                for (i in offset until offset + size) buf.put(i, 0)
+                return
+            }
+            var i = offset
+            val end = offset + size
+            while (i + 1 < end) {
+                val raw = (buf.get(i).toInt() and 0xFF) or (buf.get(i + 1).toInt() shl 8)
+                val scaled = (raw * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                buf.put(i, (scaled and 0xFF).toByte())
+                buf.put(i + 1, ((scaled shr 8) and 0xFF).toByte())
+                i += 2
             }
         }
 
@@ -377,14 +398,22 @@ class Exporter(private val context: Context) {
                         val timelineFrame = clip.start + frameInClip
                         if (timelineFrame in cursor until clipEnd) {
                             while (cursor < timelineFrame) writeBlack(cursor++)
-                            awaitAndDraw(timelineFrame)
+                            awaitAndDraw(timelineFrame, clip)
                             cursor = timelineFrame + 1
                         }
                     },
                     shouldStop = { cursor >= clipEnd },
                 )
-                // Decode and encode audio for this clip
-                decodeAndEncodeAudio(uri)
+            }
+            // Audio from every unmuted clip (including Audio / Overlay tracks),
+            // with per-clip gain and fade envelopes from the Audio Editor.
+            val audioClips = project.tracks
+                .filter { !it.muted && it.kind != TrackKind.Text && it.kind != TrackKind.Adjust }
+                .flatMap { it.clips }
+                .filter { it.mediaPath != null && it.start < total }
+                .sortedBy { it.start }
+            for (clip in audioClips) {
+                decodeAndEncodeAudio(Uri.parse(clip.mediaPath!!), clip)
             }
             // Remaining black frames
             while (cursor < total) writeBlack(cursor++)

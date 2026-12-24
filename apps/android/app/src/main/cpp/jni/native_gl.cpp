@@ -1,3 +1,4 @@
+#include <EGL/eglext.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
@@ -69,10 +70,47 @@ Java_com_freecuts_app_nle_engine_NativeGl_setTransform(
 }
 
 JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_setAdjustments(
+    JNIEnv*, jclass, jlong handle, jfloat brightness, jfloat contrast, jfloat saturation,
+    jint rotationDeg) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.setAdjustments(brightness, contrast, saturation, rotationDeg);
+}
+
+JNIEXPORT void JNICALL
 Java_com_freecuts_app_nle_engine_NativeGl_draw(JNIEnv*, jclass, jlong handle, jint texture) {
     Engine* engine = fromHandle(handle);
     if (engine == nullptr) return;
     engine->renderer.draw(static_cast<GLuint>(texture));
+    engine->egl.swapBuffers();
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_drawToEncoder(
+    JNIEnv*, jclass, jlong handle, jint texture, jlong ptsNanos) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.draw(static_cast<GLuint>(texture));
+    eglPresentationTimeANDROID(
+        engine->egl.display(), eglGetCurrentSurface(EGL_DRAW),
+        static_cast<khronos_stime_nanoseconds_t>(ptsNanos));
+    engine->egl.swapBuffers();
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_clearToEncoder(
+    JNIEnv*, jclass, jlong handle, jlong ptsNanos) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    int viewport[4];
+    engine->renderer.viewport(viewport);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    glClearColor(0.f, 0.f, 0.f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    eglPresentationTimeANDROID(
+        engine->egl.display(), eglGetCurrentSurface(EGL_DRAW),
+        static_cast<khronos_stime_nanoseconds_t>(ptsNanos));
     engine->egl.swapBuffers();
 }
 
