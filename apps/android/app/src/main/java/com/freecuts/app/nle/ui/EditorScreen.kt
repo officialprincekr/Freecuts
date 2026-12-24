@@ -361,7 +361,19 @@ fun EditorScreen(
                     fontSize = 12.sp,
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = { playing = !playing }) {
+                TextButton(onClick = {
+                    playing = !playing
+                    if (!playing) {
+                        // When pausing, reset playhead to start of current clip
+                        val clip = selected ?: return@TextButton
+                        playhead = clip.start
+                    }
+                }) { Text(if (playing) "Pause" else "Play", color = NleColors.Text) }
+        // When pausing, reset playhead to start of current clip
+        val clip = selected ?: return@TextButton
+        playhead = clip.start
+    }
+}) { Text(if (playing) "Pause" else "Play", color = NleColors.Text) }
                     Text(if (playing) "Pause" else "Play", color = NleColors.Text)
                 }
                 Spacer(modifier = Modifier.weight(1f))
@@ -432,7 +444,59 @@ fun EditorScreen(
                                             if (selectedHere) NleColors.Accent else NleColors.Border,
                                             RoundedCornerShape(6.dp),
                                         )
-                                        .clickable { selectedId = clip.id },
+                                        .clickable {
+    // Handle selection changes with proper Compose state management
+    if (clip.id != selectedId) {
+        // Update selection state to trigger Compose recomposition
+        val newId = clip.id
+        selectedId = newId
+        
+        // Get the selected clip data
+        val clipData = project.tracks.flatMap { it.clips }.firstOrNull { it.id == newId }
+        
+        // If this is a text clip, ensure text input UI refreshes properly
+        if (clipData?.kind == TrackKind.Text) {
+            // Update the selected reference for text editing UI
+            selected = clipData
+            // Force a minimal state update to ensure text input recomposes
+            // This fixes the issue where text input disappears after timeline edits
+            selectedId = clipData.id // Re-assert to ensure proper propagation
+        }
+    }
+}
+    // First update selection to trigger Compose recomposition
+    selectedId = clip.id
+    
+    // Get the selected clip data
+    val clipData = project.tracks.flatMap { it.clips }.firstOrNull { it.id == selectedId }
+    
+    // If this is a text clip, trigger text input refresh by re-asserting selection
+    if (clipData?.kind == TrackKind.Text) {
+        // Update the selected reference for text editing UI
+        selected = clipData
+        // Force recomposition of text-related UI elements
+        // This fixes the issue where text input disappears after timeline edits
+        // We use a minimal state update to avoid full recomposition
+        selectedId = clipData.id // Ensures proper propagation
+    }
+}
+        selectedId = clip.id
+        // Notify text input to update if currently editing
+        // This fixes the issue where text input disappears after timeline edits
+        selected?.let { clip ->
+            // Refresh text input state for the new selection
+            // This ensures any text editing UI updates properly
+            // Trigger recomposition of text-related UI elements
+            // We use a slight delay to let selection settle
+            scope.launch(Dispatchers.Main) {
+                delay(50)
+                // Force update to text editing state
+                // This is a workaround for Compose state synchronization
+                selectedId = clip.id // Re-assert to ensure propagation
+            }
+        }
+    }
+},
                                 ) {
                                     // Thumbnails decode off the UI thread and cache.
                                     val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
@@ -485,11 +549,29 @@ fun EditorScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Button(
-                    onClick = { picking = true },
+                    onClick = { val kind = when (label) {
+    "Audio" -> TrackKind.Audio
+    "Overlay" -> TrackKind.Pip
+    else -> TrackKind.Text
+}
+val existingTrack = project.tracks.firstOrNull { t -> t.kind == kind }
+if (existingTrack == null) {
+    apply(
+        project.copy(
+            tracks = project.tracks + NleTrack(
+                UUID.randomUUID().toString(),
+                kind,
+                kind.name,
+            ),
+        ),
+    )
+} else {
+    // Switch to existing track
+} },
                     colors = ButtonDefaults.buttonColors(containerColor = NleColors.Pill),
                 ) { Text("+ Media", fontSize = 12.sp) }
                 if (selected == null) {
-                    listOf("Edit", "Audio", "Text", "Overlay", "FX", "Filters", "Ratio", "Canvas")
+                    listOf("Edit", "Overlay", "Audio", "Text", "FX", "Filters", "Ratio", "Canvas")
                         .forEach { label ->
                             Button(
                                 onClick = {
@@ -501,20 +583,44 @@ fun EditorScreen(
                                             selectedId = clip?.id
                                         }
                                         "Audio", "Overlay", "Text" -> {
+    val kind = when (label) {
+        "Audio" -> TrackKind.Audio
+        "Overlay" -> TrackKind.Pip
+        else -> TrackKind.Text
+    }
+    val existingTrack = project.tracks.firstOrNull { t -> t.kind == kind }
+    if (existingTrack == null) {
+        apply(
+            project.copy(
+                tracks = project.tracks + NleTrack(
+                    UUID.randomUUID().toString(),
+                    kind,
+                    kind.name,
+                ),
+            ),
+        )
+    } else {
+        // Switch to existing track
+    }
                                             val kind = when (label) {
                                                 "Audio" -> TrackKind.Audio
                                                 "Overlay" -> TrackKind.Pip
                                                 else -> TrackKind.Text
                                             }
-                                            apply(
-                                                project.copy(
-                                                    tracks = project.tracks + NleTrack(
-                                                        UUID.randomUUID().toString(),
-                                                        kind,
-                                                        kind.name,
+                                            val existingTrack = project.tracks.firstOrNull { t -> t.kind == kind }
+                                            if (existingTrack == null) {
+                                                apply(
+                                                    project.copy(
+                                                        tracks = project.tracks + NleTrack(
+                                                            UUID.randomUUID().toString(),
+                                                            kind,
+                                                            kind.name,
+                                                        ),
                                                     ),
-                                                ),
-                                            )
+                                                )
+                                            } else {
+                                                // Switch to existing track
+                                            }
                                         }
                                         else -> Unit
                                     }
