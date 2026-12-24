@@ -19,9 +19,11 @@ android {
         ndkVersion = "27.0.12077973"
     }
 
-    sourceSets.main {
-        java.srcDirs("src/main/java")
-        jniLibs.srcDirs("src/main/jniLibs")
+    sourceSets {
+        getByName("main") {
+            java.srcDirs("src/main/java")
+            jniLibs.srcDirs("src/main/jniLibs")
+        }
     }
 
     externalNativeBuild {
