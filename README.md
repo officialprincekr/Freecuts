@@ -43,6 +43,32 @@ cargo clippy --workspace -- -D warnings
 ./target/debug/freecuts demo "$TMPDIR/demo.fctsproj" && ./target/debug/freecuts info "$TMPDIR/demo.fctsproj"
 ```
 
+### Android App
+
+The FreeCuts Android client lives in [`apps/android/`](apps/android/). It provides template browsing, video import, multi-track timeline editing, and FFmpeg-based export.
+
+**Structure:**
+```
+apps/android/
+  app/
+    src/main/java/com/freecuts/app/
+      editor/              VideoEditor, FreecutsRenderer, TemplateApplier
+      model/               VideoClip, Timeline, TimelineTrack, Template
+      network/             FreecutsTemplateLoader, ResourceClient, ResourceManager
+      service/             RenderService (foreground export/render)
+      ui/                  MainActivity, TemplateSelector, PreviewBridge, tool items
+    src/main/res/          layouts, drawables, values
+  docs/                    integration notes
+```
+
+**Build:**
+```sh
+cd apps/android
+./gradlew assembleDebug
+```
+
+See [apps/android/README.md](apps/android/README.md) for detailed Android-specific documentation.
+
 Clean-room assets (LUTs, transitions, fonts, VFX, SFX, templates) live in [assets/catalog/README.md](assets/catalog/README.md) with a lazy-preview manifest (`scripts/build-asset-manifest.py`).
 
 See [docs/development.md](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
