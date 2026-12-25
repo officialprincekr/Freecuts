@@ -14,6 +14,22 @@ export interface Clip {
   animations?: Record<string, unknown>;
   transition_in?: { kind: string; duration: number } | null;
   rich_text?: { content: string } | null;
+  /** Audio: gain multiplier (0 = silent, 1 = unity, 2 = +6 dB). Default 1. */
+  volume?: number;
+  /** Audio: fade-in length in frames. Default 0. */
+  fade_in_frames?: number;
+  /** Audio: fade-out length in frames. Default 0. */
+  fade_out_frames?: number;
+  /** Video: brightness offset (-0.5 .. 0.5). Default 0. */
+  brightness?: number;
+  /** Video: contrast multiplier (0.5 .. 1.5). Default 1. */
+  contrast?: number;
+  /** Video: saturation multiplier (0 .. 2). Default 1. */
+  saturation?: number;
+  /** Video: rotation degrees (0, 90, 180, 270). Default 0. */
+  rotation?: number;
+  /** Text: caption text content. */
+  text?: string;
   [key: string]: unknown;
 }
 
@@ -265,6 +281,120 @@ export function setOpacity(project: Project, trackId: number, clipId: number, op
   if (!found) return null;
   const composite = (found[1].composite ?? {}) as Record<string, unknown>;
   found[1].composite = { ...composite, opacity: Math.min(1, Math.max(0, opacity)) };
+  return next;
+}
+
+/** Audio: set clip volume/gain (0 = silent, 1 = unity, 2 = +6 dB). */
+export function setVolume(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  volume: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].volume = Math.min(2, Math.max(0, volume));
+  return next;
+}
+
+/** Audio: set fade-in length in frames. */
+export function setFadeIn(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  frames: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].fade_in_frames = Math.max(0, frames);
+  return next;
+}
+
+/** Audio: set fade-out length in frames. */
+export function setFadeOut(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  frames: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].fade_out_frames = Math.max(0, frames);
+  return next;
+}
+
+/** Video: set brightness offset (-0.5 .. 0.5). */
+export function setBrightness(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  brightness: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].brightness = Math.min(0.5, Math.max(-0.5, brightness));
+  return next;
+}
+
+/** Video: set contrast multiplier (0.5 .. 1.5). */
+export function setContrast(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  contrast: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].contrast = Math.min(1.5, Math.max(0.5, contrast));
+  return next;
+}
+
+/** Video: set saturation multiplier (0 .. 2). */
+export function setSaturation(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  saturation: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].saturation = Math.min(2, Math.max(0, saturation));
+  return next;
+}
+
+/** Video: set rotation degrees (0, 90, 180, 270). */
+export function setRotation(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  rotation: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].rotation = ((rotation % 360) + 360) % 360;
+  return next;
+}
+
+/** Text: set caption text content. */
+export function setText(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  text: string,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].text = text;
+  if (found[1].rich_text) found[1].rich_text.content = text;
+  found[1].name = text.slice(0, 24) || "Text";
   return next;
 }
 

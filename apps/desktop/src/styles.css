@@ -49,11 +49,16 @@ body {
 /* ---------- shell ---------- */
 
 .shell {
-  /* Phone-first product: the web preview keeps the phone column even on a
-     desktop browser, so what you see is what the APK shows. */
-  max-width: 480px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 16px 16px 48px;
+  padding: 24px 32px 48px;
+}
+
+/* Desktop: full-width home layout with a proper sidebar feel. */
+@media (min-width: 900px) {
+  .shell {
+    padding: 32px 48px 64px;
+  }
 }
 
 .header {
@@ -707,20 +712,16 @@ body {
 .editor {
   display: flex;
   flex-direction: column;
-  /* dvh keeps the toolbar visible under mobile browser chrome */
   height: 100dvh;
   background: var(--bg);
   color: var(--text);
-  /* Same phone column as the rest of the app on wide screens. */
-  max-width: 480px;
-  margin: 0 auto;
   position: relative;
 }
 
-@media (min-width: 520px) {
+/* Desktop: full-width editor, no phone column constraints. */
+@media (min-width: 768px) {
   .editor {
-    border-left: 1px solid var(--border);
-    border-right: 1px solid var(--border);
+    height: calc(100vh - 48px);
   }
 }
 
@@ -797,32 +798,44 @@ body {
 
 .preview {
   flex: 1 1 auto;
-  min-height: 120px;
+  min-height: 300px;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px;
+  padding: 24px;
   background: #000;
 }
 
 .preview-frame {
   position: relative;
   width: 100%;
-  max-width: min(640px, 100%);
+  max-width: none;
   max-height: 100%;
   aspect-ratio: 16 / 9;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 16px;
   /* The video canvas stays dark in every theme. */
   background:
     radial-gradient(ellipse at center, #201a32 0%, #000 80%);
-  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.6);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Desktop: preview takes most of the horizontal space. */
+@media (min-width: 900px) {
+  .preview {
+    min-height: 420px;
+    padding: 32px;
+  }
+  .preview-frame {
+    max-width: 1280px;
+    border-radius: 20px;
+  }
 }
 
 [data-theme="light"] .preview {
@@ -950,11 +963,19 @@ body {
 
 .timeline {
   position: relative;
-  flex: 0 1 38%;
-  min-height: 132px;
+  flex: 0 0 240px;
+  min-height: 240px;
   overflow: hidden;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
+}
+
+/* Desktop: taller timeline with more vertical room for tracks. */
+@media (min-width: 900px) {
+  .timeline {
+    flex: 0 0 320px;
+    min-height: 320px;
+  }
 }
 
 .timeline-ruler {
@@ -1207,12 +1228,21 @@ body {
 
 .toolbar {
   display: flex;
-  gap: 2px;
-  padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px));
-  overflow-x: auto;
+  gap: 4px;
+  padding: 12px 24px;
+  overflow-x: visible;
   background: var(--surface);
   border-top: 1px solid var(--border);
   scrollbar-width: none;
+}
+
+/* Desktop: toolbar as a wrapped grid instead of a horizontal scroll. */
+@media (min-width: 768px) {
+  .toolbar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding: 14px 32px;
+  }
 }
 
 .toolbar::-webkit-scrollbar {
@@ -1312,6 +1342,23 @@ body {
   max-height: 80vh;
   overflow-y: auto;
   animation: sheet-in var(--motion-enter) var(--ease);
+}
+
+/* Desktop: wider sheets centered in the viewport. */
+@media (min-width: 768px) {
+  .sheet-backdrop {
+    align-items: center;
+    justify-content: center;
+  }
+  .sheet {
+    max-width: 700px;
+    border-radius: 16px;
+    margin: 24px;
+    max-height: 85vh;
+  }
+  .sheet::before {
+    display: none;
+  }
 }
 
 .sheet > strong {
@@ -1440,6 +1487,18 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Desktop: project list as a responsive grid. */
+@media (min-width: 900px) {
+  .project-list {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    display: grid;
+    gap: 12px;
+  }
+  .project-row {
+    width: auto;
+  }
 }
 
 .project-row {

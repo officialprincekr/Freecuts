@@ -14,10 +14,26 @@ export function pickFile(accept: string): Promise<ImportedFile | null> {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = accept;
-    input.style.display = "none";
+    // Off-screen but still focusable/clickable: no z-index, just pushed out
+    // of the viewport. Some browsers block click() on display:none inputs.
+    input.style.position = "fixed";
+    input.style.left = "-9999px";
+    input.style.top = "-9999px";
+    input.style.width = "0";
+    input.style.height = "0";
+    input.style.opacity = "0";
+    input.style.margin = "0";
+    input.style.padding = "0";
+    input.style.border = "none";
+    input.style.outline = "none";
+    input.tabIndex = -1;
     // Some webviews only deliver the change event for an attached input.
     document.body.appendChild(input);
-    const done = () => input.remove();
+    const done = () => {
+      clearTimeout(timeout);
+      input.remove();
+    };
+    let timeout: ReturnType<typeof setTimeout>;
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) {
@@ -36,9 +52,48 @@ export function pickFile(accept: string): Promise<ImportedFile | null> {
         },
       );
     };
-    // Some webviews never fire a change event on cancel; that is fine, the
-    // promise just stays pending until the next pick.
-    input.click();
+    // Some webviews never fire a change event on cancel; give up after 30s
+    // so the promise never hangs forever.
+    timeout = setTimeout(() => {
+      done();
+      resolve(null);
+    }, 30_000);
+    try {
+      // showPicker() resolves with a FileList directly (no onchange event),
+      // click() fires onchange instead. Handle both.
+      if (typeof input.showPicker === "function") {
+        (input.showPicker() as unknown as Promise<FileList>).then(
+          (fileList: FileList) => {
+            const file = fileList[0];
+            if (!file) {
+              done();
+              resolve(null);
+              return;
+            }
+            importFile(file).then(
+              (r) => {
+                done();
+                resolve(r);
+              },
+              (e: unknown) => {
+                done();
+                reject(e);
+              },
+            );
+          },
+          (e: unknown) => {
+            done();
+            reject(e);
+          },
+        );
+      } else {
+        input.focus();
+        input.click();
+      }
+    } catch (e) {
+      done();
+      reject(e);
+    }
   });
 }
 
@@ -75,19 +130,58 @@ export async function importFile(file: File): Promise<ImportedFile> {
  * Resolves null when the user cancels.
  */
 export function pickTextFile(accept: string): Promise<{ name: string; text: string } | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = accept;
+    input.style.position = "fixed";
+    input.style.left = "-9999px";
+    input.style.top = "-9999px";
+    input.style.width = "0";
+    input.style.height = "0";
+    input.style.opacity = "0";
+    input.style.margin = "0";
+    input.style.padding = "0";
+    input.style.border = "none";
+    input.style.outline = "none";
+    input.tabIndex = -1;
+    document.body.appendChild(input);
+    const done = () => {
+      clearTimeout(timeout);
+      input.remove();
+    };
+    let timeout: ReturnType<typeof setTimeout>;
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) {
+        done();
         resolve(null);
         return;
       }
       void file.text().then((text) => resolve({ name: file.name, text }));
     };
-    input.click();
+    timeout = setTimeout(() => {
+      done();
+      resolve(null);
+    }, 30_000);
+    try {
+      if (typeof input.showPicker === "function") {
+        (input.showPicker() as unknown as Promise<FileList>).then(
+          (fileList: FileList) => {
+            const file = fileList[0];
+            if (!file) { done(); resolve(null); return; }
+            void file.text().then((text) => resolve({ name: file.name, text }));
+          },
+          (e: unknown) => { done(); reject(e); },
+        );
+      } else {
+        input.focus();
+        input.click();
+      }
+    } catch (e) {
+      done();
+      reject(e);
+    }
   });
 }
 

@@ -22,7 +22,6 @@ import {
   detachAudio,
   fpsOf,
   rippleDeleteClip,
-  setOpacity,
   keyframeCount,
   closeGap,
   moveTrack,
@@ -41,10 +40,11 @@ import {
   toggleTrackFlag,
   setTransition,
   splitClip,
-  trimClip,
-  toggleFreeze,
-  toggleReverse,
   totalFrames,
+  setBrightness,
+  setContrast,
+  setSaturation,
+  setRotation,
   type Clip,
   type ClipClipboard,
   type Project,
@@ -123,6 +123,7 @@ export function EditorScreen({
   const [maskSheet, setMaskSheet] = useState(false);
   const [transitionSheet, setTransitionSheet] = useState(false);
   const [audioSheet, setAudioSheet] = useState(false);
+  const [showAdjust, setShowAdjust] = useState(false);
   const [captionsSheet, setCaptionsSheet] = useState(false);
   const [stickersSheet, setStickersSheet] = useState(false);
   const [animateSheet, setAnimateSheet] = useState(false);
@@ -193,6 +194,7 @@ export function EditorScreen({
     maskSheet ||
     transitionSheet ||
     audioSheet ||
+    showAdjust ||
     captionsSheet ||
     stickersSheet ||
     animateSheet ||
@@ -217,6 +219,7 @@ export function EditorScreen({
     setMaskSheet(false);
     setTransitionSheet(false);
     setAudioSheet(false);
+    setShowAdjust(false);
     setCaptionsSheet(false);
     setStickersSheet(false);
     setAnimateSheet(false);
@@ -1335,179 +1338,115 @@ export function EditorScreen({
         <div className="playhead" />
       </div>
 
-      {/* ---- context toolbar ---- */}
+      {/* ---- context toolbar (permanent, CapCut-style) ---- */}
       <div className="toolbar">
-        {selected && selection ? (
-          <>
-            <button className="tool tool-back" aria-label="Back" onClick={() => setSelection(null)}>
-              <Icon name="back" size={22} />
-              <span className="sr-only">Back</span>
-            </button>
-            <button
-              className="tool"
-              onClick={() => apply((p) => splitClip(p, selection.trackId, selection.clipId, playhead))}
-            >
-              <Icon name="split" /> Split
-            </button>
-            <button
-              className="tool"
-              title="Trim 5 frames from the start"
-              onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, 5, 0))}
-            >
-              <Icon name="trim_left" /> Trim in
-            </button>
-            <button
-              className="tool"
-              title="Extend 5 frames at the start"
-              onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, -5, 0))}
-            >
-              <Icon name="trim_right" /> Extend
-            </button>
-            <button
-              className="tool"
-              title="Trim 5 frames from the end"
-              onClick={() => apply((p) => trimClip(p, selection.trackId, selection.clipId, 0, -5))}
-            >
-              <Icon name="trim_left" /> Trim end
-            </button>
-            <button className="tool" onClick={() => setSpeedSheet(true)}>
-              <Icon name="speed" /> Speed {selected.speed_milli / 1000}x
-            </button>
-            <button className="tool" onClick={() => setAnimateSheet(true)}>
-              <Icon name="effects" /> Animations
-            </button>
-            <button className="tool" onClick={() => setFiltersSheet(true)}>
-              <Icon name="filters" /> Filters
-            </button>
-            <button className="tool" onClick={() => setClipSheet(true)}>
-              <Icon name="sliders" /> Basic
-            </button>
-            <button className="tool" onClick={() => setMaskSheet(true)}>
-              <Icon name="eye" /> Mask
-            </button>
-            <button className="tool" onClick={() => setTransitionSheet(true)}>
-              <Icon name="speed" /> Transition
-            </button>
-            <button className="tool" onClick={() => setAudioSheet(true)}>
-              <Icon name="audio" /> Audio
-            </button>
-            {(selected.rich_text || selected.name === "Title") && (
-              <button
-                className="tool"
-                onClick={() => {
-                  setTextContent(selected.rich_text?.content ?? selected.name);
-                  setTextSheet(true);
-                }}
-              >
-                <Icon name="text" /> Style
-              </button>
-            )}
-            <button
-              className="tool"
-              onClick={() => apply((p) => duplicateClip(p, selection.trackId, selection.clipId))}
-            >
-              <Icon name="duplicate" /> Duplicate
-            </button>
-            <button
-              className="tool"
-              onClick={() => apply((p) => toggleReverse(p, selection.trackId, selection.clipId))}
-            >
-              <Icon name="reverse" /> Reverse
-            </button>
-            <button
-              className="tool"
-              onClick={() => apply((p) => toggleFreeze(p, selection.trackId, selection.clipId, playhead))}
-            >
-              {selected.freeze_frame !== null ? "Unfreeze" : "Freeze"}
-            </button>
-            <label className="tool" style={{ cursor: "default" }}>
-              Opacity
-              <input
-                type="range"
-                min={0}
-                max={100}
-                key={`${selection.trackId}-${selection.clipId}`}
-                defaultValue={Math.round(
-                  Number((selected.composite as { opacity?: number } | undefined)?.opacity ?? 1) * 100,
-                )}
-                onChange={(e) => {
-                  const v = Number(e.target.value) / 100;
-                  apply((p) => setOpacity(p, selection.trackId, selection.clipId, v));
-                }}
-              />
-            </label>
-            <button
-              className="tool tool-danger"
-              onClick={() => {
-                apply((p) => deleteClip(p, selection.trackId, selection.clipId));
-                setSelection(null);
-              }}
-            >
-              <Icon name="trash" /> Delete
-            </button>
-          </>
-        ) : (
-          <>
-            <button className="tool" onClick={() => setMediaOpen(true)}>
-              <Icon name="plus" /> Media
-            </button>
-            <button
-              className="tool"
-              title="Select the clip under the playhead"
-              onClick={() => selectClipAtPlayhead()}
-            >
-              <Icon name="scissors" /> Edit
-            </button>
-            <button className="tool" onClick={() => onChange(addTrack(project, "Audio"))}>
-              <Icon name="audio" /> Audio
-            </button>
-            <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
-              <Icon name="text" /> Text
-            </button>
-            <button className="tool" onClick={() => onChange(addTrack(project, "Video"))}>
-              <Icon name="overlay" /> Overlay
-            </button>
-            <button className="tool" onClick={() => setToolPanel(toolPanel === "effects" ? null : "effects")}>
-              <Icon name="effects" /> Effects
-            </button>
-            <button className="tool" onClick={() => setCaptionsSheet(true)}>
-              <Icon name="captions" /> Captions
-            </button>
-            <button className="tool" onClick={() => setAspectSheet(true)}>
-              <Icon name="aspect" /> Aspect ratio
-            </button>
-            <button
-              className="tool"
-              onClick={() => {
-                if (selectClipAtPlayhead()) setFiltersSheet(true);
-                else toast("Move the playhead over a clip first");
-              }}
-            >
-              <Icon name="filters" /> Filters
-            </button>
-            <button
-              className="tool"
-              title="Adjust the clip under the playhead"
-              onClick={() => {
-                if (selectClipAtPlayhead()) setClipSheet(true);
-              }}
-            >
-              <Icon name="sliders" /> Adjust
-            </button>
-            <button className="tool" onClick={() => void openStickers()}>
-              <Icon name="sparkles" /> Stickers
-            </button>
-            <button className="tool" onClick={() => setProjectSheet(true)}>
-              <Icon name="background" /> Background
-            </button>
-            <button className="tool" onClick={() => setCollageSheet(true)}>
-              <Icon name="collage" /> Collage
-            </button>
-            <button className="tool" onClick={onSave} disabled={!canSave}>
-              <Icon name="save" /> Save
-            </button>
-          </>
-        )}
+        <button className="tool" onClick={() => setMediaOpen(true)}>
+          <Icon name="plus" /> Media
+        </button>
+        <button
+          className="tool"
+          title="Select the clip under the playhead"
+          onClick={() => selectClipAtPlayhead()}
+        >
+          <Icon name="scissors" /> Cut
+        </button>
+        <button
+          className="tool"
+          title="Split the selected clip at the playhead"
+          onClick={() => {
+            if (selected) apply((p) => splitClip(p, selection.trackId, selection.clipId, playhead));
+            else toast("Select a clip first");
+          }}
+          disabled={!selected}
+        >
+          <Icon name="scissors" /> Split
+        </button>
+        <button className="tool" onClick={() => onChange(addTrack(project, "Audio"))}>
+          <Icon name="audio" /> Audio
+        </button>
+        <button
+          className="tool"
+          title="Detach audio from selected video clip"
+          onClick={() => {
+            if (selected)
+              onChange(detachAudio(project, selection.trackId, selection.clipId) ?? project);
+            else toast("Select a clip first");
+          }}
+          disabled={!selected}
+        >
+          <Icon name="audio" /> Detach
+        </button>
+        <button className="tool" onClick={() => setToolPanel(toolPanel === "text" ? null : "text")}>
+          <Icon name="text" /> Text
+        </button>
+        <button className="tool" onClick={() => onChange(addTrack(project, "Video"))}>
+          <Icon name="overlay" /> Overlay
+        </button>
+        <button className="tool" onClick={() => setToolPanel(toolPanel === "effects" ? null : "effects")}>
+          <Icon name="effects" /> Effects
+        </button>
+        <button className="tool" onClick={() => setCaptionsSheet(true)}>
+          <Icon name="captions" /> Captions
+        </button>
+        <button className="tool" onClick={() => setAspectSheet(true)}>
+          <Icon name="aspect" /> Aspect ratio
+        </button>
+        <button
+          className="tool"
+          onClick={() => {
+            if (selectClipAtPlayhead()) setFiltersSheet(true);
+            else toast("Move playhead over a clip first");
+          }}
+        >
+          <Icon name="filters" /> Filters
+        </button>
+        <button
+          className="tool"
+          title="Brightness, Contrast, Saturation, Rotation"
+          onClick={() => {
+            if (selectClipAtPlayhead()) setShowAdjust(true);
+            else toast("Move playhead over a clip first");
+          }}
+        >
+          <Icon name="sliders" /> Adjust
+        </button>
+        <button className="tool" onClick={() => void openStickers()}>
+          <Icon name="sparkles" /> Stickers
+        </button>
+        <button className="tool" onClick={() => setProjectSheet(true)}>
+          <Icon name="background" /> Background
+        </button>
+        <button className="tool" onClick={() => setCollageSheet(true)}>
+          <Icon name="collage" /> Collage
+        </button>
+        <button className="tool tool-danger" onClick={() => setSpeedSheet(true)}>
+          <Icon name="speed" /> Speed
+        </button>
+        <button className="tool tool-danger" onClick={() => setAnimateSheet(true)}>
+          <Icon name="animate" /> Animate
+        </button>
+        <button className="tool tool-danger" onClick={() => setTransitionSheet(true)}>
+          <Icon name="transition" /> Transition
+        </button>
+        <button
+          className="tool tool-danger"
+          onClick={() => {
+            if (selected) {
+              apply((p) => deleteClip(p, selection.trackId, selection.clipId));
+              setSelection(null);
+            } else {
+              toast("Select a clip first");
+            }
+          }}
+        >
+          <Icon name="trash" /> Delete
+        </button>
+        <button className="tool tool-danger" onClick={() => setMaskSheet(true)}>
+          <Icon name="mask" /> Mask
+        </button>
+        <button className="tool" onClick={onSave} disabled={!canSave}>
+          <Icon name="save" /> Save
+        </button>
       </div>
       {toolPanel === "text" && (
         <div className="tool-sheet">
@@ -2544,6 +2483,94 @@ export function EditorScreen({
           </div>
         );
       })()}
+
+      {showAdjust && selected && selection && (
+        <div className="sheet-backdrop" onClick={() => setShowAdjust(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <SheetHeader title="Video Adjustments" icon="sliders" />
+
+            <label className="hint" style={{ display: "block", marginTop: 10 }}>
+              Brightness {Number(selected.brightness ?? 0).toFixed(2)}
+              <input
+                type="range"
+                min={-50}
+                max={50}
+                defaultValue={Math.round((selected.brightness ?? 0) * 100)}
+                style={{ width: "100%" }}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  onChange(setBrightness(project, selection.trackId, selection.clipId, v) ?? project);
+                }}
+              />
+            </label>
+
+            <label className="hint" style={{ display: "block", marginTop: 10 }}>
+              Contrast {Number(selected.contrast ?? 1).toFixed(2)}
+              <input
+                type="range"
+                min={50}
+                max={150}
+                defaultValue={Math.round((selected.contrast ?? 1) * 100)}
+                style={{ width: "100%" }}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  onChange(setContrast(project, selection.trackId, selection.clipId, v) ?? project);
+                }}
+              />
+            </label>
+
+            <label className="hint" style={{ display: "block", marginTop: 10 }}>
+              Saturation {Number(selected.saturation ?? 1).toFixed(2)}
+              <input
+                type="range"
+                min={0}
+                max={200}
+                defaultValue={Math.round((selected.saturation ?? 1) * 100)}
+                style={{ width: "100%" }}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  onChange(setSaturation(project, selection.trackId, selection.clipId, v) ?? project);
+                }}
+              />
+            </label>
+
+            <h3 className="section-title">Rotation</h3>
+            <div className="row" style={{ gap: 8, marginTop: 6 }}>
+              {[0, 90, 180, 270].map((deg) => (
+                <button
+                  key={deg}
+                  className={`chip${(selected.rotation ?? 0) === deg ? " chip-active" : ""}`}
+                  onClick={() =>
+                    onChange(setRotation(project, selection.trackId, selection.clipId, deg) ?? project)
+                  }
+                >
+                  {deg}°
+                </button>
+              ))}
+            </div>
+
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
+              <button
+                className="btn"
+                onClick={() =>
+                  onChange(
+                    setBrightness(project, selection.trackId, selection.clipId, 0) ??
+                      setContrast(project, selection.trackId, selection.clipId, 1) ??
+                      setSaturation(project, selection.trackId, selection.clipId, 1) ??
+                      setRotation(project, selection.trackId, selection.clipId, 0) ??
+                      project,
+                  )
+                }
+              >
+                Reset
+              </button>
+              <button className="btn btn-accent" onClick={() => setShowAdjust(false)}>
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {transitionSheet && selected && selection && (
         <div className="sheet-backdrop" onClick={() => setTransitionSheet(false)}>

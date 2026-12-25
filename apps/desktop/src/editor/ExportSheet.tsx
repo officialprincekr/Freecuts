@@ -614,35 +614,34 @@ export function ExportSheet({
         </div>
           </>
         )}
+        {showRenameDialog && presetToRenameId != null && (
+          <div className="sheet-backdrop" onClick={() => setShowRenameDialog(false)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <div style={{ fontWeight: 600, marginBottom: 10 }}>Rename preset</div>
+              <input
+                className="input"
+                value={renameInput}
+                onChange={(e) => setRenameInput(e.target.value)}
+                placeholder="New name"
+                autoFocus
+              />
+              <div className="row" style={{ justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+                <button className="btn" onClick={() => setShowRenameDialog(false)}>
+                  Cancel
+                </button>
+                <button
+                  className="btn btn-accent"
+                  onClick={() => {
+                    confirmRename();
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
-
-    {showRenameDialog && presetToRenameId != null && (
-      <div className="sheet-backdrop" onClick={() => setShowRenameDialog(false)}>
-        <div className="sheet" onClick={(e) => e.stopPropagation()}>
-          <div style={{ fontWeight: 600, marginBottom: 10 }}>Rename preset</div>
-          <input
-            className="input"
-            value={renameInput}
-            onChange={(e) => setRenameInput(e.target.value)}
-            placeholder="New name"
-            autoFocus
-          />
-          <div className="row" style={{ justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
-            <button className="btn" onClick={() => setShowRenameDialog(false)}>
-              Cancel
-            </button>
-            <button
-              className="btn btn-accent"
-              onClick={() => {
-                confirmRename();
-              }}
-            >
-              Save
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
   );
 }

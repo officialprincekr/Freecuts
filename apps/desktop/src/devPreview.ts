@@ -80,7 +80,7 @@ function readPreviewProjects(): { path: string; name: string; modified: number }
 }
 
 /** Media imported in the browser preview (kept like the app's media dir). */
-function readPreviewMedia(): { path: string; name: string; size: number }[] {
+function readPreviewMedia(): { path: string; name: string; size: number; dataBase64?: string }[] {
   try {
     const raw = localStorage.getItem(MEDIA_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
@@ -92,6 +92,8 @@ function readPreviewMedia(): { path: string; name: string; size: number }[] {
 
 export function installDevPreviewMock(): void {
   if (!import.meta.env.DEV || "__TAURI_INTERNALS__" in window) return;
+  const nameFromPath = (p: string) => p.split("/").pop() ?? "";
+  const extFromPath = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
   const handlers: Record<string, (args?: Record<string, unknown>) => unknown> = {
     open_project: (args) => {
       const path = String(args?.path ?? "");
@@ -257,8 +259,29 @@ export function installDevPreviewMock(): void {
     export_file: () => "/data/app/exports/export.json",
     media_thumbnail: async (args) => {
       const path = String(args?.path ?? "");
-      if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(path)) return path;
-      // Videos in the preview: grab a frame from the bundled sample.
+
+      // 1. Imported images: return the actual image data URL from localStorage.
+      try {
+        const rows = readPreviewMedia();
+        const row = rows.find((r) => r.path === path);
+        if (row?.dataBase64 && /\.(png|jpe?g|webp|gif|bmp)$/i.test(nameFromPath(path))) {
+          return `data:image/${extFromPath(nameFromPath(path))};base64,${row.dataBase64}`;
+        }
+      } catch {
+        // Fall through to placeholder below.
+      }
+
+      // 2. Images (non-imported): colored placeholder SVG.
+      if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(path)) {
+        const name = path.split("/").pop() ?? "img";
+        const letter = name[0]?.toUpperCase() ?? "I";
+        const colors = ["#a78bfa", "#34d399", "#fbbf24", "#fb7185", "#60a5fa"];
+        const color = colors[letter.charCodeAt(0) % colors.length];
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="${color}"/><text x="80" y="52" font-size="24" fill="#ffffff" text-anchor="middle" font-family="sans-serif">${letter}</text></svg>`;
+        return "data:image/svg+xml," + encodeURIComponent(svg);
+      }
+
+      // 3. Videos: extract a real frame from the bundled sample.mp4.
       if (/\.(mp4|webm|mov)$/i.test(path)) {
         return await new Promise<string>((resolve) => {
           const video = document.createElement("video");
@@ -283,10 +306,16 @@ export function installDevPreviewMock(): void {
             }
           };
           video.onerror = () => resolve("");
-          // Never hang a sheet on a browser that cannot decode.
           setTimeout(() => resolve(""), 3000);
         });
       }
+
+      // 4. Audio: waveform-style placeholder SVG.
+      if (/\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(path)) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#10b981"/><path d="M20,30 L30,60 L40,30 L50,70 L60,30 L70,50 L80,30 L90,60 L100,30 L110,40 L120,30 L130,50 L140,30" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round"/><text x="80" y="80" font-size="12" fill="#ffffff" text-anchor="middle" font-family="sans-serif">♪</text></svg>`;
+        return "data:image/svg+xml," + encodeURIComponent(svg);
+      }
+
       return "";
     },
     project_thumbnail: (args) => {
@@ -304,7 +333,7 @@ export function installDevPreviewMock(): void {
       const path = `/data/app/media/${name}`;
       try {
         const rows = readPreviewMedia().filter((r) => r.path !== path);
-        rows.unshift({ path, name, size: String(args?.dataBase64 ?? "").length });
+        rows.unshift({ path, name, size: String(args?.dataBase64 ?? "").length, dataBase64: (args?.dataBase64 as string | undefined) });
         localStorage.setItem(MEDIA_KEY, JSON.stringify(rows));
       } catch {
         // Storage is optional.
