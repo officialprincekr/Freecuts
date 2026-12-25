@@ -253,20 +253,23 @@ class Exporter(private val context: Context) {
 
         var lastVideoPtsUs = -1L
 
-        fun awaitAndDraw(timelineFrame: Int, clip: NleClip) {
-            synchronized(frameLock) {
-                var waited = 0
-                while (!frameAvailable && waited < 200) {
-                    frameLock.wait(20)
-                    waited++
+        fun awaitAndDraw(timelineFrame: Int, clip: NleClip, updateTexture: Boolean = true) {
+            if (updateTexture) {
+                synchronized(frameLock) {
+                    var waited = 0
+                    while (!frameAvailable && waited < 200) {
+                        frameLock.wait(20)
+                        waited++
+                    }
+                    frameAvailable = false
                 }
-                frameAvailable = false
+                st.updateTexImage()
+                val matrix = FloatArray(16)
+                st.getTransformMatrix(matrix)
+                NativeGl.setTransform(handle, matrix)
             }
-            st.updateTexImage()
-            val matrix = FloatArray(16)
-            st.getTransformMatrix(matrix)
-            NativeGl.setTransform(handle, matrix)
             NativeGl.setAdjustments(handle, clip.brightness, clip.contrast, clip.saturation, clip.rotation)
+            NativeGl.setClipEffects(handle, clip)
             val ptsUs = timelineFrame.toLong() * 1_000_000L / fps
             if (ptsUs <= lastVideoPtsUs) return
             lastVideoPtsUs = ptsUs
@@ -280,6 +283,7 @@ class Exporter(private val context: Context) {
             if (ptsUs <= lastVideoPtsUs) return
             lastVideoPtsUs = ptsUs
             NativeGl.setAdjustments(handle, 0f, 1f, 1f, 0)
+            NativeGl.setClipEffects(handle, null)
             NativeGl.clearToEncoder(handle, ptsUs * 1000)
             drainVideoEncoder(false)
             onProgress((timelineFrame + 1).toFloat() / total)
@@ -318,6 +322,15 @@ class Exporter(private val context: Context) {
             val fadeOutUs = clip.fadeOutFrames * 1_000_000L / fps
             val clipDurationUs = clip.duration * 1_000_000L / fps
             val clipStartUs = clip.start * 1_000_000L / fps
+            // Timeline windows where other audio plays (for ducking this clip).
+            val duckWindows = if (clip.ducking) {
+                project.tracks.filter { !it.muted }
+                    .flatMap { it.clips }
+                    .filter { it.id != clip.id && it.mediaPath != null }
+                    .map { (it.start * 1_000_000L / fps) to ((it.start + it.duration) * 1_000_000L / fps) }
+            } else {
+                emptyList()
+            }
             var firstPtsUs = -1L
             val info = MediaCodec.BufferInfo()
             var inputDone = false
@@ -350,7 +363,12 @@ class Exporter(private val context: Context) {
                             val fadeIn = if (fadeInUs > 0) (elapsedUs.toFloat() / fadeInUs).coerceIn(0f, 1f) else 1f
                             val remainingUs = (clipDurationUs - elapsedUs).coerceAtLeast(0)
                             val fadeOut = if (fadeOutUs > 0) (remainingUs.toFloat() / fadeOutUs).coerceIn(0f, 1f) else 1f
-                            val gain = clip.volume * minOf(fadeIn, fadeOut)
+                            var gain = clip.volume * minOf(fadeIn, fadeOut)
+                            if (clip.ducking) {
+                                val absUs = clipStartUs + elapsedUs
+                                val ducked = duckWindows.any { absUs in it.first until it.second }
+                                if (ducked) gain *= clip.duckDepth.coerceIn(0f, 1f)
+                            }
                             if (gain != 1f) applyPcmGain(buf, info.offset, info.size, gain)
                             buf.position(info.offset)
                             buf.limit(info.offset + info.size)
@@ -389,17 +407,36 @@ class Exporter(private val context: Context) {
                 }
                 val clipEnd = clip.end.coerceAtMost(total)
                 firstPtsUs = -1L
+                val rampMap = rampSourceMap(clip)
+                var rampNext = 0
                 decodeInto(
                     uri = uri,
                     surface = decoderSurface,
                     onDecoded = { ptsUs ->
                         if (firstPtsUs < 0) firstPtsUs = ptsUs
                         val frameInClip = ((ptsUs - firstPtsUs) / 1_000_000.0 * fps).toInt()
-                        val timelineFrame = clip.start + frameInClip
-                        if (timelineFrame in cursor until clipEnd) {
-                            while (cursor < timelineFrame) writeBlack(cursor++)
-                            awaitAndDraw(timelineFrame, clip)
-                            cursor = timelineFrame + 1
+                        if (rampMap == null) {
+                            val timelineFrame = clip.start + frameInClip
+                            if (timelineFrame in cursor until clipEnd) {
+                                while (cursor < timelineFrame) writeBlack(cursor++)
+                                awaitAndDraw(timelineFrame, clip)
+                                cursor = timelineFrame + 1
+                            }
+                        } else {
+                            // Speed ramp: each decoded source frame fills every
+                            // output frame mapped to it (duplicates redraw the
+                            // held texture; skipped sources draw the nearest).
+                            var frameDrawn = false
+                            while (rampNext < rampMap.size && rampMap[rampNext] <= frameInClip) {
+                                val timelineFrame = clip.start + rampNext
+                                rampNext++
+                                if (timelineFrame in cursor until clipEnd) {
+                                    while (cursor < timelineFrame) writeBlack(cursor++)
+                                    awaitAndDraw(timelineFrame, clip, updateTexture = !frameDrawn)
+                                    frameDrawn = true
+                                    cursor = timelineFrame + 1
+                                }
+                            }
                         }
                     },
                     shouldStop = { cursor >= clipEnd },
@@ -434,6 +471,41 @@ class Exporter(private val context: Context) {
             muxer.release()
         }
         return Result(outFile.absolutePath, total)
+    }
+
+    /**
+     * For each output frame of [clip], the source frame it should show,
+     * integrating the speed-ramp curve (points: clip-local frame -> milli).
+     * Returns null when the clip has no ramp (constant speed path).
+     */
+    private fun rampSourceMap(clip: NleClip): IntArray? {
+        // Import here to keep the helper next to the decode loop that uses it.
+        val points = clip.speedRamp
+        if (points.isEmpty() || clip.duration <= 0) return null
+        val sorted = points.sortedBy { it.frame }
+        fun speedAt(frame: Int): Double {
+            val first = sorted.first()
+            val last = sorted.last()
+            if (frame <= first.frame) return first.speedMilli.coerceAtLeast(1).toDouble()
+            if (frame >= last.frame) return last.speedMilli.coerceAtLeast(1).toDouble()
+            for (i in 0 until sorted.size - 1) {
+                val a = sorted[i]
+                val b = sorted[i + 1]
+                if (frame in a.frame..b.frame) {
+                    val span = (b.frame - a.frame).coerceAtLeast(1).toDouble()
+                    val t = (frame - a.frame) / span
+                    return a.speedMilli + (b.speedMilli - a.speedMilli) * t
+                }
+            }
+            return 1000.0
+        }
+        val map = IntArray(clip.duration)
+        var src = 0.0
+        for (o in 0 until clip.duration) {
+            map[o] = src.toInt()
+            src += speedAt(o) / 1000.0
+        }
+        return map
     }
 
     /** Decodes a media item's video track into [surface], reporting each frame's PTS. */

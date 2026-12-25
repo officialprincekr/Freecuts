@@ -30,6 +30,14 @@ export interface Clip {
   rotation?: number;
   /** Text: caption text content. */
   text?: string;
+  /** Stabilization pass (crop-zoom smoothing in preview/export). Default false. */
+  stabilize?: boolean;
+  /** Audio ducking: lower this clip under other audio. Default false. */
+  ducking?: boolean;
+  /** Ducking remainder gain while another clip is audible (0..1). Default 0.35. */
+  duck_depth?: number;
+  /** Speed-curve points written by setSpeedRamp. */
+  speed_ramp?: { points: { frame: number; speed_milli: number }[]; curve: string } | null;
   [key: string]: unknown;
 }
 
@@ -379,6 +387,99 @@ export function setRotation(
   const found = findClip(next, trackId, clipId);
   if (!found) return null;
   found[1].rotation = ((rotation % 360) + 360) % 360;
+  return next;
+}
+
+/** Stabilization on/off. */
+export function setStabilize(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  enabled: boolean,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].stabilize = enabled;
+  return next;
+}
+
+/** Audio ducking on/off with remainder gain (0..1) while other audio plays. */
+export function setDucking(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  enabled: boolean,
+  depth?: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].ducking = enabled;
+  if (depth !== undefined) found[1].duck_depth = Math.min(1, Math.max(0, depth));
+  return next;
+}
+
+/** A saved clip-style template (adjustments + audio + look), applied by name. */
+export interface ClipTemplate {
+  name: string;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  rotation?: number;
+  volume?: number;
+  fade_in_frames?: number;
+  fade_out_frames?: number;
+  stabilize?: boolean;
+  ducking?: boolean;
+  duck_depth?: number;
+  lut?: string | null;
+}
+
+/** Captures a clip's current style as a reusable template. */
+export function captureClipTemplate(clip: Clip, name: string): ClipTemplate {
+  const grade = (clip.color_grade ?? {}) as Record<string, unknown>;
+  return {
+    name,
+    brightness: clip.brightness ?? 0,
+    contrast: clip.contrast ?? 1,
+    saturation: clip.saturation ?? 1,
+    rotation: clip.rotation ?? 0,
+    volume: clip.volume ?? 1,
+    fade_in_frames: clip.fade_in_frames ?? 0,
+    fade_out_frames: clip.fade_out_frames ?? 0,
+    stabilize: clip.stabilize === true,
+    ducking: clip.ducking === true,
+    duck_depth: clip.duck_depth ?? 0.35,
+    lut: typeof grade.filter === "string" ? (grade.filter as string) : null,
+  };
+}
+
+/** Applies a template's style fields onto a clip (unset fields untouched). */
+export function applyClipTemplate(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  template: ClipTemplate,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const clip = found[1];
+  if (template.brightness !== undefined) clip.brightness = template.brightness;
+  if (template.contrast !== undefined) clip.contrast = template.contrast;
+  if (template.saturation !== undefined) clip.saturation = template.saturation;
+  if (template.rotation !== undefined) clip.rotation = template.rotation;
+  if (template.volume !== undefined) clip.volume = template.volume;
+  if (template.fade_in_frames !== undefined) clip.fade_in_frames = template.fade_in_frames;
+  if (template.fade_out_frames !== undefined) clip.fade_out_frames = template.fade_out_frames;
+  if (template.stabilize !== undefined) clip.stabilize = template.stabilize;
+  if (template.ducking !== undefined) clip.ducking = template.ducking;
+  if (template.duck_depth !== undefined) clip.duck_depth = template.duck_depth;
+  if (template.lut !== undefined) {
+    const grade = ((clip.color_grade ?? {}) as Record<string, unknown>) ?? {};
+    clip.color_grade = { ...grade, filter: template.lut, filter_strength: 1 };
+  }
   return next;
 }
 

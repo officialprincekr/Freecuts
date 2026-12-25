@@ -42,6 +42,11 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         thread?.setAdjustments(brightness, contrast, saturation, rotationDeg)
     }
 
+    /** Live chroma key / LUT look / stabilization for the current clip. */
+    fun setEffects(chromaEnabled: Boolean, keyR: Float, keyG: Float, keyB: Float, tolerance: Float, filter: Int, stabilize: Boolean) {
+        thread?.setEffects(chromaEnabled, keyR, keyG, keyB, tolerance, filter, stabilize)
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
         val t = RenderThread(holder.surface, context.applicationContext)
         t.onError = { message -> post { onError?.invoke(message) } }
@@ -78,6 +83,13 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         @Volatile private var contrast = 1f
         @Volatile private var saturation = 1f
         @Volatile private var rotationDeg = 0
+        @Volatile private var chromaEnabled = false
+        @Volatile private var keyR = 0f
+        @Volatile private var keyG = 1f
+        @Volatile private var keyB = 0f
+        @Volatile private var chromaTolerance = 0.35f
+        @Volatile private var filterCode = 0
+        @Volatile private var stabilize = false
 
         override fun run() {
             val handle = NativeGl.init(surface)
@@ -132,6 +144,16 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
             contrast = c
             saturation = s
             rotationDeg = rotation
+        }
+
+        fun setEffects(enabled: Boolean, r: Float, g: Float, b: Float, tolerance: Float, filter: Int, stab: Boolean) {
+            chromaEnabled = enabled
+            keyR = r
+            keyG = g
+            keyB = b
+            chromaTolerance = tolerance
+            filterCode = filter
+            stabilize = stab
         }
 
         fun setSurfaceSize(width: Int, height: Int) {
@@ -268,6 +290,14 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
             st.getTransformMatrix(matrix)
             NativeGl.setTransform(handle, matrix)
             NativeGl.setAdjustments(handle, brightness, contrast, saturation, rotationDeg)
+            NativeGl.setEffects(
+                handle,
+                if (chromaEnabled) 1 else 0,
+                keyR, keyG, keyB,
+                chromaTolerance,
+                filterCode,
+                if (stabilize) 1 else 0,
+            )
             NativeGl.draw(handle, texture)
         }
     }

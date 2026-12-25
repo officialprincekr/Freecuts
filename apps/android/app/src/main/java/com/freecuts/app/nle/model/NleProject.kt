@@ -6,6 +6,12 @@ import org.json.JSONObject
 /** Track roles. Main is the base video; the others composite above it. */
 enum class TrackKind { Main, Pip, Text, Audio, Adjust }
 
+/** One point of a speed-ramp curve: clip-local frame -> speed (milli). */
+data class SpeedPoint(
+    val frame: Int,
+    val speedMilli: Int,
+)
+
 /** One keyframed property change, in clip-local frames. */
 data class Keyframe(
     val frame: Int,
@@ -37,11 +43,82 @@ data class NleClip(
     val contrast: Float = 1f,
     val saturation: Float = 1f,
     val rotation: Int = 0,
+    /** Speed-ramp curve points (empty = constant speedMilli). */
+    val speedRamp: List<SpeedPoint> = emptyList(),
+    /** Chroma key: remove the key colour (green or blue) in preview/export. */
+    val chromaKeyEnabled: Boolean = false,
+    val chromaTolerance: Float = 0.35f,
+    val chromaBlue: Boolean = false,
+    /** LUT-style look: null/Warm/Cool/Vintage/Mono/Vivid. */
+    val lutFilter: String? = null,
+    /** Stabilization pass (crop-smoothing in preview/export). */
+    val stabilize: Boolean = false,
+    /** Audio ducking: lower this clip while other audio plays. */
+    val ducking: Boolean = false,
+    /** Remainder gain while ducked (0 silent .. 1 unity). */
+    val duckDepth: Float = 0.35f,
     /** Text content for clips on a Text track. */
     val text: String? = null,
 ) {
     val end: Int get() = start + duration
 }
+
+/** A saved clip-style template (adjustments + audio + look), applied by name. */
+data class ClipTemplate(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val rotation: Int = 0,
+    val volume: Float = 1f,
+    val fadeInFrames: Int = 0,
+    val fadeOutFrames: Int = 0,
+    val stabilize: Boolean = false,
+    val ducking: Boolean = false,
+    val duckDepth: Float = 0.35f,
+    val chromaKeyEnabled: Boolean = false,
+    val chromaTolerance: Float = 0.35f,
+    val chromaBlue: Boolean = false,
+    val lutFilter: String? = null,
+)
+
+/** Captures this clip's style as a reusable template. */
+fun NleClip.toTemplate(name: String): ClipTemplate = ClipTemplate(
+    name = name,
+    brightness = brightness,
+    contrast = contrast,
+    saturation = saturation,
+    rotation = rotation,
+    volume = volume,
+    fadeInFrames = fadeInFrames,
+    fadeOutFrames = fadeOutFrames,
+    stabilize = stabilize,
+    ducking = ducking,
+    duckDepth = duckDepth,
+    chromaKeyEnabled = chromaKeyEnabled,
+    chromaTolerance = chromaTolerance,
+    chromaBlue = chromaBlue,
+    lutFilter = lutFilter,
+)
+
+/** Returns a copy of this clip with the template's style fields applied. */
+fun NleClip.applyTemplate(t: ClipTemplate): NleClip = copy(
+    brightness = t.brightness,
+    contrast = t.contrast,
+    saturation = t.saturation,
+    rotation = t.rotation,
+    volume = t.volume,
+    fadeInFrames = t.fadeInFrames,
+    fadeOutFrames = t.fadeOutFrames,
+    stabilize = t.stabilize,
+    ducking = t.ducking,
+    duckDepth = t.duckDepth,
+    chromaKeyEnabled = t.chromaKeyEnabled,
+    chromaTolerance = t.chromaTolerance,
+    chromaBlue = t.chromaBlue,
+    lutFilter = t.lutFilter,
+)
 
 data class NleTrack(
     val id: String,
@@ -95,7 +172,22 @@ data class NleProject(
                 c.put("contrast", clip.contrast.toDouble())
                 c.put("saturation", clip.saturation.toDouble())
                 c.put("rotation", clip.rotation)
+                c.put("chromaKeyEnabled", clip.chromaKeyEnabled)
+                c.put("chromaTolerance", clip.chromaTolerance.toDouble())
+                c.put("chromaBlue", clip.chromaBlue)
+                c.put("lutFilter", clip.lutFilter ?: JSONObject.NULL)
+                c.put("stabilize", clip.stabilize)
+                c.put("ducking", clip.ducking)
+                c.put("duckDepth", clip.duckDepth.toDouble())
                 c.put("text", clip.text ?: JSONObject.NULL)
+                val ramp = JSONArray()
+                for (p in clip.speedRamp) {
+                    val pt = JSONObject()
+                    pt.put("frame", p.frame)
+                    pt.put("speedMilli", p.speedMilli)
+                    ramp.put(pt)
+                }
+                c.put("speedRamp", ramp)
                 val fx = JSONArray()
                 clip.effects.forEach { fx.put(it) }
                 c.put("effects", fx)
@@ -145,6 +237,17 @@ data class NleProject(
                             ),
                         )
                     }
+                    val rampPoints = mutableListOf<SpeedPoint>()
+                    val rampJson = c.optJSONArray("speedRamp") ?: JSONArray()
+                    for (j in 0 until rampJson.length()) {
+                        val pt = rampJson.optJSONObject(j) ?: continue
+                        rampPoints.add(
+                            SpeedPoint(
+                                frame = pt.optInt("frame"),
+                                speedMilli = pt.optInt("speedMilli", 1000),
+                            ),
+                        )
+                    }
                     clips.add(
                         NleClip(
                             id = c.optString("id"),
@@ -165,6 +268,14 @@ data class NleProject(
                             contrast = c.optDouble("contrast", 1.0).toFloat(),
                             saturation = c.optDouble("saturation", 1.0).toFloat(),
                             rotation = c.optInt("rotation"),
+                            speedRamp = rampPoints,
+                            chromaKeyEnabled = c.optBoolean("chromaKeyEnabled"),
+                            chromaTolerance = c.optDouble("chromaTolerance", 0.35).toFloat(),
+                            chromaBlue = c.optBoolean("chromaBlue"),
+                            lutFilter = if (c.isNull("lutFilter")) null else c.optString("lutFilter").ifBlank { null },
+                            stabilize = c.optBoolean("stabilize"),
+                            ducking = c.optBoolean("ducking"),
+                            duckDepth = c.optDouble("duckDepth", 0.35).toFloat(),
                             text = if (c.isNull("text")) null else c.optString("text"),
                         ),
                     )

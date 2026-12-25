@@ -28,10 +28,18 @@ uniform float uBrightness;
 uniform float uContrast;
 uniform float uSaturation;
 uniform int uRotation;
+uniform int uChromaEnabled;
+uniform vec3 uKeyColor;
+uniform float uTolerance;
+uniform int uFilter;
+uniform int uStabilize;
 in vec2 vTex;
 out vec4 fragColor;
 void main() {
     vec2 uv = vTex;
+    if (uStabilize == 1) {
+        uv = (uv - 0.5) / 1.10 + 0.5;
+    }
     if (uRotation == 90) {
         uv = vec2(uv.y, 1.0 - uv.x);
     } else if (uRotation == 180) {
@@ -43,7 +51,29 @@ void main() {
     c = (c - 0.5) * uContrast + 0.5 + uBrightness;
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(luma), c, uSaturation);
-    fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    if (uFilter == 1) {
+        c = clamp(c * vec3(1.10, 1.0, 0.90) + vec3(0.03, 0.0, 0.0), 0.0, 1.0);
+    } else if (uFilter == 2) {
+        c = clamp(c * vec3(0.90, 1.0, 1.12) + vec3(0.0, 0.0, 0.03), 0.0, 1.0);
+    } else if (uFilter == 3) {
+        float v = dot(c, vec3(0.393, 0.769, 0.189));
+        c = mix(c, vec3(v * 0.95, v * 0.78, v * 0.55), 0.55);
+    } else if (uFilter == 4) {
+        c = vec3(luma);
+    } else if (uFilter == 5) {
+        vec3 vivid = mix(vec3(luma), c, 1.4);
+        vivid = (vivid - 0.5) * 1.15 + 0.5;
+        c = vivid;
+    }
+    float alpha = 1.0;
+    if (uChromaEnabled == 1) {
+        float d = distance(c, uKeyColor);
+        alpha = smoothstep(uTolerance * 0.4, uTolerance, d);
+        vec3 despill = c;
+        despill.g = min(c.g, (c.r + c.b) * 0.5 + 0.05);
+        c = mix(despill, c, alpha);
+    }
+    fragColor = vec4(clamp(c, 0.0, 1.0), alpha);
 }
 )";
 
@@ -94,6 +124,11 @@ bool GlRenderer::init() {
     uContrast_ = glGetUniformLocation(program_, "uContrast");
     uSaturation_ = glGetUniformLocation(program_, "uSaturation");
     uRotation_ = glGetUniformLocation(program_, "uRotation");
+    uChromaEnabled_ = glGetUniformLocation(program_, "uChromaEnabled");
+    uKeyColor_ = glGetUniformLocation(program_, "uKeyColor");
+    uTolerance_ = glGetUniformLocation(program_, "uTolerance");
+    uFilter_ = glGetUniformLocation(program_, "uFilter");
+    uStabilize_ = glGetUniformLocation(program_, "uStabilize");
 
     // Full-screen triangle strip; tex Y is flipped for SurfaceTexture.
     const float quad[] = {
@@ -145,6 +180,17 @@ void GlRenderer::setAdjustments(float brightness, float contrast, float saturati
     rotation_ = ((rotationDeg % 360) + 360) % 360;
 }
 
+void GlRenderer::setEffects(int chromaEnabled, float keyR, float keyG, float keyB,
+                            float tolerance, int filter, int stabilize) {
+    chromaEnabled_ = chromaEnabled;
+    keyR_ = keyR;
+    keyG_ = keyG;
+    keyB_ = keyB;
+    tolerance_ = tolerance;
+    filter_ = filter;
+    stabilize_ = stabilize;
+}
+
 void GlRenderer::draw(GLuint texture) {
     glViewport(viewport_[0], viewport_[1], viewport_[2], viewport_[3]);
     glClearColor(0.f, 0.f, 0.f, 1.f);
@@ -161,6 +207,11 @@ void GlRenderer::draw(GLuint texture) {
     glUniform1f(uContrast_, contrast_);
     glUniform1f(uSaturation_, saturation_);
     glUniform1i(uRotation_, rotation_);
+    glUniform1i(uChromaEnabled_, chromaEnabled_);
+    glUniform3f(uKeyColor_, keyR_, keyG_, keyB_);
+    glUniform1f(uTolerance_, tolerance_);
+    glUniform1i(uFilter_, filter_);
+    glUniform1i(uStabilize_, stabilize_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glEnableVertexAttribArray(static_cast<GLuint>(aPos_));
     glVertexAttribPointer(static_cast<GLuint>(aPos_), 2, GL_FLOAT, GL_FALSE, 16, nullptr);

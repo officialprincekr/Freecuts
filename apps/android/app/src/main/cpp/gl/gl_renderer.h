@@ -22,6 +22,9 @@ public:
     void viewport(int out[4]) const;
     /// Color / rotation adjustments applied when drawing.
     void setAdjustments(float brightness, float contrast, float saturation, int rotationDeg);
+    /// Chroma key + LUT look + stabilization crop applied when drawing.
+    void setEffects(int chromaEnabled, float keyR, float keyG, float keyB,
+                    float tolerance, int filter, int stabilize);
     /// `texture` must be a bound GL_TEXTURE_EXTERNAL_OES texture.
     void draw(GLuint texture);
     void release();
@@ -38,10 +41,22 @@ private:
     GLint uContrast_ = -1;
     GLint uSaturation_ = -1;
     GLint uRotation_ = -1;
+    GLint uChromaEnabled_ = -1;
+    GLint uKeyColor_ = -1;
+    GLint uTolerance_ = -1;
+    GLint uFilter_ = -1;
+    GLint uStabilize_ = -1;
     int viewport_[4] = {0, 0, 0, 0};
     float st_[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     float brightness_ = 0.f;
     float contrast_ = 1.f;
     float saturation_ = 1.f;
     int rotation_ = 0;
+    int chromaEnabled_ = 0;
+    float keyR_ = 0.f;
+    float keyG_ = 1.f;
+    float keyB_ = 0.f;
+    float tolerance_ = 0.35f;
+    int filter_ = 0;
+    int stabilize_ = 0;
 };

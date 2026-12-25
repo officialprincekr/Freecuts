@@ -11,6 +11,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Upsert
 import com.freecuts.app.nle.engine.AudioCodec
 import com.freecuts.app.nle.engine.AudioExportConfig
+import com.freecuts.app.nle.model.ClipTemplate
 import com.freecuts.app.nle.model.NleProject
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -177,6 +178,73 @@ class ProjectStore(context: Context) {
         val existing = loadPresets(projectPath)
         val updated = existing.map { if (it.id == presetId) it.copy(name = newName) else it }
         writePresets(projectPath, updated)
+    }
+
+    private fun templateFile(projectDir: File) = File(projectDir, "clip_templates.json")
+
+    suspend fun loadClipTemplates(projectPath: String): List<ClipTemplate> = withContext(Dispatchers.IO) {
+        val pf = templateFile(File(projectPath).parentFile)
+        if (!pf.isFile) emptyList() else {
+            val arr = org.json.JSONArray(pf.readText())
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                ClipTemplate(
+                    id = o.optString("id", java.util.UUID.randomUUID().toString()),
+                    name = o.optString("name", "Template"),
+                    brightness = o.optDouble("brightness", 0.0).toFloat(),
+                    contrast = o.optDouble("contrast", 1.0).toFloat(),
+                    saturation = o.optDouble("saturation", 1.0).toFloat(),
+                    rotation = o.optInt("rotation"),
+                    volume = o.optDouble("volume", 1.0).toFloat(),
+                    fadeInFrames = o.optInt("fadeInFrames"),
+                    fadeOutFrames = o.optInt("fadeOutFrames"),
+                    stabilize = o.optBoolean("stabilize"),
+                    ducking = o.optBoolean("ducking"),
+                    duckDepth = o.optDouble("duckDepth", 0.35).toFloat(),
+                    chromaKeyEnabled = o.optBoolean("chromaKeyEnabled"),
+                    chromaTolerance = o.optDouble("chromaTolerance", 0.35).toFloat(),
+                    chromaBlue = o.optBoolean("chromaBlue"),
+                    lutFilter = if (o.isNull("lutFilter")) null else o.optString("lutFilter").ifBlank { null },
+                )
+            }
+        }
+    }
+
+    suspend fun saveClipTemplate(projectPath: String, template: ClipTemplate) = withContext(Dispatchers.IO) {
+        val existing = loadClipTemplates(projectPath)
+        val updated = existing.filter { it.id != template.id } + template
+        writeClipTemplates(projectPath, updated)
+    }
+
+    suspend fun deleteClipTemplate(projectPath: String, templateId: String) = withContext(Dispatchers.IO) {
+        writeClipTemplates(projectPath, loadClipTemplates(projectPath).filter { it.id != templateId })
+    }
+
+    private suspend fun writeClipTemplates(projectPath: String, templates: List<ClipTemplate>) = withContext(Dispatchers.IO) {
+        val projectDir = File(projectPath).parentFile
+        projectDir.mkdirs()
+        val arr = org.json.JSONArray()
+        templates.forEach { t ->
+            val o = org.json.JSONObject()
+            o.put("id", t.id)
+            o.put("name", t.name)
+            o.put("brightness", t.brightness.toDouble())
+            o.put("contrast", t.contrast.toDouble())
+            o.put("saturation", t.saturation.toDouble())
+            o.put("rotation", t.rotation)
+            o.put("volume", t.volume.toDouble())
+            o.put("fadeInFrames", t.fadeInFrames)
+            o.put("fadeOutFrames", t.fadeOutFrames)
+            o.put("stabilize", t.stabilize)
+            o.put("ducking", t.ducking)
+            o.put("duckDepth", t.duckDepth.toDouble())
+            o.put("chromaKeyEnabled", t.chromaKeyEnabled)
+            o.put("chromaTolerance", t.chromaTolerance.toDouble())
+            o.put("chromaBlue", t.chromaBlue)
+            o.put("lutFilter", t.lutFilter ?: org.json.JSONObject.NULL)
+            arr.put(o)
+        }
+        templateFile(projectDir).writeText(arr.toString(2))
     }
 
     private suspend fun writePresets(projectPath: String, presets: List<AudioExportPreset>) = withContext(Dispatchers.IO) {

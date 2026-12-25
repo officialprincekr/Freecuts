@@ -54,19 +54,38 @@ import com.freecuts.app.nle.engine.AudioExportConfig
 import com.freecuts.app.nle.data.AudioExportPreset
 import com.freecuts.app.nle.engine.Exporter
 import com.freecuts.app.nle.engine.GlPreviewView
+import com.freecuts.app.nle.engine.NativeGl
 import com.freecuts.app.nle.engine.ThumbnailFactory
 import com.freecuts.app.nle.engine.WaveformView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.freecuts.app.nle.data.ProjectStore
+import com.freecuts.app.nle.model.ClipTemplate
 import com.freecuts.app.nle.model.NleClip
 import com.freecuts.app.nle.model.NleProject
 import com.freecuts.app.nle.model.NleTrack
+import com.freecuts.app.nle.model.SpeedPoint
 import com.freecuts.app.nle.model.TrackKind
+import com.freecuts.app.nle.model.applyTemplate
+import com.freecuts.app.nle.model.toTemplate
 import com.freecuts.app.nle.theme.NleColors
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.launch
+
+/** Speed-curve preset points for a clip of [duration] frames (mirrors Desktop). */
+private fun speedRampPreset(preset: String, duration: Int): List<SpeedPoint> {
+    val end = maxOf(1, duration - 1)
+    val at = { n: Int -> (end * n) / 4 }
+    fun p(frame: Int, milli: Int) = SpeedPoint(frame, milli)
+    return when (preset) {
+        "Montage" -> listOf(p(0, 1500), p(at(2), 600), p(end, 1500))
+        "Hero" -> listOf(p(0, 800), p(at(2), 300), p(end, 800))
+        "Bullet" -> listOf(p(0, 3000), p(at(2), 1000), p(end, 1000))
+        "JumpCut" -> listOf(p(0, 2000), p(at(1), 500), p(at(2), 2000), p(at(3), 500), p(end, 2000))
+        else -> emptyList()
+    }
+}
 
 private fun timecode(frame: Int, fps: Int): String {
     val f = frame % fps
@@ -124,6 +143,8 @@ fun EditorScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameInput by remember { mutableStateOf("") }
     var presetToRenameId by remember { mutableStateOf<String?>(null) }
+    var clipTemplates by remember { mutableStateOf<List<ClipTemplate>>(emptyList()) }
+    var newTemplateName by remember { mutableStateOf("") }
 
     fun applyPreset(presetId: String) {
         val preset = presets.find { it.id == presetId } ?: return
@@ -231,6 +252,7 @@ fun EditorScreen(
     // Load per-project presets on init.
     LaunchedEffect(Unit) {
         loadPresets()
+        scope.launch { clipTemplates = store.loadClipTemplates(path) }
     }
 
     val selected: NleClip? = project.tracks.flatMap { it.clips }.firstOrNull { it.id == selectedId }
@@ -396,6 +418,15 @@ fun EditorScreen(
                                     adj?.contrast ?: 1f,
                                     adj?.saturation ?: 1f,
                                     adj?.rotation ?: 0,
+                                )
+                                view.setEffects(
+                                    adj?.chromaKeyEnabled ?: false,
+                                    0f,
+                                    if (adj?.chromaBlue == true) 0f else 1f,
+                                    if (adj?.chromaBlue == true) 1f else 0f,
+                                    adj?.chromaTolerance ?: 0.35f,
+                                    NativeGl.filterCode(adj?.lutFilter),
+                                    adj?.stabilize ?: false,
                                 )
                             },
                             onRelease = { view -> view.setMedia(null) },
@@ -1044,6 +1075,31 @@ fun EditorScreen(
                                 valueRange = 0f..maxFade.toFloat(),
                             )
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Duck under other audio", color = NleColors.Text, fontSize = 12.sp)
+                            Spacer(modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = audioClip.ducking,
+                                onCheckedChange = { v ->
+                                    updateClip(audioClip.id, { it.copy(ducking = v) }, recordUndo = false)
+                                },
+                            )
+                        }
+                        if (audioClip.ducking) {
+                            Text(
+                                "Ducked level  ${(audioClip.duckDepth * 100).toInt()}%",
+                                color = NleColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                            Slider(
+                                value = audioClip.duckDepth,
+                                onValueChange = { v ->
+                                    updateClip(audioClip.id, { it.copy(duckDepth = v) }, recordUndo = false)
+                                },
+                                valueRange = 0f..1f,
+                            )
+                        }
                         if (audioTrack != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Mute ${audioTrack.name} track", color = NleColors.Text, fontSize = 12.sp)
@@ -1135,6 +1191,117 @@ fun EditorScreen(
                                         fontSize = 11.sp,
                                     )
                                 }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Stabilization", color = NleColors.TextMuted, fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Stabilize clip", color = NleColors.Text, fontSize = 12.sp)
+                            Spacer(modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = adjustClip.stabilize,
+                                onCheckedChange = { v ->
+                                    updateClip(adjustClip.id, { it.copy(stabilize = v) }, recordUndo = false)
+                                },
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Chroma Key", color = NleColors.TextMuted, fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Remove key colour", color = NleColors.Text, fontSize = 12.sp)
+                            Spacer(modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = adjustClip.chromaKeyEnabled,
+                                onCheckedChange = { v ->
+                                    updateClip(adjustClip.id, { it.copy(chromaKeyEnabled = v) }, recordUndo = false)
+                                },
+                            )
+                        }
+                        Row {
+                            listOf(false to "Green", true to "Blue").forEach { (blue, label) ->
+                                TextButton(onClick = {
+                                    updateClip(adjustClip.id, { it.copy(chromaBlue = blue) }, recordUndo = false)
+                                }) {
+                                    Text(
+                                        if (adjustClip.chromaBlue == blue) "$label ✓" else label,
+                                        color = if (adjustClip.chromaBlue == blue) NleColors.Accent else NleColors.Text,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+                        Text("Tolerance", color = NleColors.TextMuted, fontSize = 11.sp)
+                        Slider(
+                            value = adjustClip.chromaTolerance,
+                            onValueChange = { v ->
+                                updateClip(adjustClip.id, { it.copy(chromaTolerance = v) }, recordUndo = false)
+                            },
+                            valueRange = 0.05f..0.9f,
+                            enabled = adjustClip.chromaKeyEnabled,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Look (LUT)", color = NleColors.TextMuted, fontSize = 11.sp)
+                        Row {
+                            listOf(null, "Warm", "Cool", "Vintage", "Mono", "Vivid").forEach { look ->
+                                TextButton(onClick = {
+                                    updateClip(adjustClip.id, { it.copy(lutFilter = look) }, recordUndo = false)
+                                }) {
+                                    Text(
+                                        (look ?: "None") + if (adjustClip.lutFilter == look) " ✓" else "",
+                                        color = if (adjustClip.lutFilter == look) NleColors.Accent else NleColors.Text,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Speed Curve", color = NleColors.TextMuted, fontSize = 11.sp)
+                        Row {
+                            listOf("None", "Montage", "Hero", "Bullet", "JumpCut").forEach { preset ->
+                                TextButton(onClick = {
+                                    updateClip(adjustClip.id) {
+                                        it.copy(speedRamp = if (preset == "None") emptyList() else speedRampPreset(preset, it.duration))
+                                    }
+                                }) {
+                                    Text(
+                                        preset,
+                                        color = NleColors.Text,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Templates", color = NleColors.TextMuted, fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = newTemplateName,
+                                onValueChange = { newTemplateName = it },
+                                placeholder = { Text("Template name", fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(onClick = {
+                                val name = newTemplateName.trim().ifBlank { "My template" }
+                                scope.launch {
+                                    store.saveClipTemplate(path, adjustClip.toTemplate(name))
+                                    clipTemplates = store.loadClipTemplates(path)
+                                    newTemplateName = ""
+                                }
+                            }) { Text("Save", fontSize = 11.sp) }
+                        }
+                        clipTemplates.forEach { template ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(template.name, color = NleColors.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    updateClip(adjustClip.id) { it.applyTemplate(template) }
+                                }) { Text("Apply", fontSize = 11.sp) }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        store.deleteClipTemplate(path, template.id)
+                                        clipTemplates = store.loadClipTemplates(path)
+                                    }
+                                }) { Text("Delete", fontSize = 11.sp, color = NleColors.AccentRed) }
                             }
                         }
                         TextButton(onClick = {

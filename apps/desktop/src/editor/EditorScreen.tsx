@@ -45,6 +45,11 @@ import {
   setContrast,
   setSaturation,
   setRotation,
+  setStabilize,
+  setDucking,
+  captureClipTemplate,
+  applyClipTemplate,
+  type ClipTemplate,
   type Clip,
   type ClipClipboard,
   type Project,
@@ -56,6 +61,26 @@ interface Selection {
 }
 
 const DEFAULT_PX_PER_FRAME = 2;
+
+const CLIP_TEMPLATES_KEY = "freecuts.clipTemplates.v1";
+
+function loadClipTemplates(): ClipTemplate[] {
+  try {
+    const raw = localStorage.getItem(CLIP_TEMPLATES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as ClipTemplate[]) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveClipTemplates(templates: ClipTemplate[]): void {
+  try {
+    localStorage.setItem(CLIP_TEMPLATES_KEY, JSON.stringify(templates));
+  } catch {
+    // Storage is optional.
+  }
+}
 
 /** Extra timeline rendered (and kept mounted) on each side of the viewport. */
 const TIMELINE_OVERSCAN_PX = 500;
@@ -123,6 +148,8 @@ export function EditorScreen({
   const [maskSheet, setMaskSheet] = useState(false);
   const [transitionSheet, setTransitionSheet] = useState(false);
   const [audioSheet, setAudioSheet] = useState(false);
+  const [clipTemplates, setClipTemplates] = useState<ClipTemplate[]>(loadClipTemplates);
+  const [templateName, setTemplateName] = useState("");
   const [showAdjust, setShowAdjust] = useState(false);
   const [mediaLibrarySheet, setMediaLibrarySheet] = useState(false);
   const [libraryMedia, setLibraryMedia] = useState<{ path: string; name: string; size: number }[]>([]);
@@ -447,6 +474,11 @@ export function EditorScreen({
     .find((c) => c.media_path && playhead >= c.start && playhead < c.start + c.duration);
   const mediaPath = ((selected?.media_path ?? clipAtPlayhead?.media_path) as string | undefined) ?? null;
   const mediaSrc = mediaPath ? assetSrc(mediaPath) : null;
+  const previewClip = selected ?? clipAtPlayhead;
+  const previewFilter = previewClip
+    ? `brightness(${1 + (previewClip.brightness ?? 0)}) contrast(${previewClip.contrast ?? 1}) saturate(${previewClip.saturation ?? 1})`
+    : undefined;
+  const previewTransform = previewClip?.stabilize ? "scale(1.08)" : undefined;
 
   // Follow the playhead in the preview player.
   useEffect(() => {
@@ -1058,7 +1090,7 @@ export function EditorScreen({
             <img
               src={mediaSrc}
               alt="clip preview"
-              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 0 }}
+              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 0, filter: previewFilter, transform: previewTransform }}
             />
           ) : mediaSrc ? (
             <video
@@ -1066,7 +1098,7 @@ export function EditorScreen({
               src={mediaSrc}
               muted
               playsInline
-              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 0 }}
+              style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 0, filter: previewFilter, transform: previewTransform }}
             />
           ) : (
             (() => {
@@ -2481,6 +2513,36 @@ export function EditorScreen({
                 </label>
               ))}
 
+              <h3 className="section-title">Ducking</h3>
+              <label className="hint" style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={selected.ducking === true}
+                  onChange={(e) =>
+                    onChange(setDucking(project, selection.trackId, selection.clipId, e.target.checked) ?? project)
+                  }
+                />
+                Lower this clip while other audio plays
+              </label>
+              {selected.ducking === true && (
+                <label className="hint" style={{ display: "block", marginTop: 6 }}>
+                  Ducked level {Math.round((selected.duck_depth ?? 0.35) * 100)}%
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    defaultValue={Math.round((selected.duck_depth ?? 0.35) * 100)}
+                    style={{ width: "100%" }}
+                    onChange={(e) =>
+                      onChange(
+                        setDucking(project, selection.trackId, selection.clipId, true, Number(e.target.value) / 100) ??
+                          project,
+                      )
+                    }
+                  />
+                </label>
+              )}
+
               {(
                 [
                   ["noise_reduction_enabled", "Noise reduction"],
@@ -2578,6 +2640,72 @@ export function EditorScreen({
                 </button>
               ))}
             </div>
+
+            <h3 className="section-title">Stabilization</h3>
+            <label className="hint" style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
+              <input
+                type="checkbox"
+                checked={selected.stabilize === true}
+                onChange={(e) =>
+                  onChange(setStabilize(project, selection.trackId, selection.clipId, e.target.checked) ?? project)
+                }
+              />
+              Stabilize clip (crop-smoothing in preview &amp; export)
+            </label>
+
+            <h3 className="section-title">Templates</h3>
+            <div className="row" style={{ gap: 6, marginTop: 6 }}>
+              <input
+                type="text"
+                value={templateName}
+                placeholder="Template name"
+                aria-label="Template name"
+                onChange={(e) => setTemplateName(e.target.value)}
+                style={{ flex: 1 }}
+              />
+              <button
+                className="btn"
+                onClick={() => {
+                  const name = templateName.trim() || "My template";
+                  const next = [...clipTemplates.filter((t) => t.name !== name), captureClipTemplate(selected, name)];
+                  setClipTemplates(next);
+                  saveClipTemplates(next);
+                  setTemplateName("");
+                }}
+              >
+                Save current
+              </button>
+            </div>
+            {clipTemplates.length === 0 ? (
+              <p className="hint" style={{ marginTop: 6 }}>No saved templates yet.</p>
+            ) : (
+              <div style={{ marginTop: 6 }}>
+                {clipTemplates.map((t) => (
+                  <div key={t.name} className="row" style={{ gap: 6, marginBottom: 4 }}>
+                    <span style={{ flex: 1 }}>{t.name}</span>
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        onChange(applyClipTemplate(project, selection.trackId, selection.clipId, t) ?? project)
+                      }
+                    >
+                      Apply
+                    </button>
+                    <button
+                      className="btn"
+                      aria-label={`Delete template ${t.name}`}
+                      onClick={() => {
+                        const next = clipTemplates.filter((x) => x.name !== t.name);
+                        setClipTemplates(next);
+                        saveClipTemplates(next);
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
               <button

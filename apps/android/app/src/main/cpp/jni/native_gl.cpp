@@ -94,6 +94,15 @@ Java_com_freecuts_app_nle_engine_NativeGl_setAdjustments(
 }
 
 JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_setEffects(
+    JNIEnv*, jclass, jlong handle, jint chromaEnabled, jfloat keyR, jfloat keyG, jfloat keyB,
+    jfloat tolerance, jint filter, jint stabilize) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.setEffects(chromaEnabled, keyR, keyG, keyB, tolerance, filter, stabilize);
+}
+
+JNIEXPORT void JNICALL
 Java_com_freecuts_app_nle_engine_NativeGl_draw(JNIEnv*, jclass, jlong handle, jint texture) {
     Engine* engine = fromHandle(handle);
     if (engine == nullptr) return;
