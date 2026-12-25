@@ -36,7 +36,7 @@ EngineHandle* fromHandle(jlong handle) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_freecuts_engine_native_NativeGl_init(JNIEnv* env, jclass clazz, jlong surface) {
+Java_com_freecuts_engine_native_1lib_NativeGl_init(JNIEnv* env, jclass clazz, jlong surface) {
     using namespace freecuts::engine;
 
     EGLSurface eglSurface = reinterpret_cast<EGLSurface>(surface);
@@ -72,7 +72,7 @@ Java_com_freecuts_engine_native_NativeGl_init(JNIEnv* env, jclass clazz, jlong s
 }
 
 JNIEXPORT void JNICALL
-Java_com_freecuts_engine_native_NativeGl_resize(JNIEnv* env, jclass clazz,
+Java_com_freecuts_engine_native_1lib_NativeGl_resize(JNIEnv* env, jclass clazz,
                                                 jlong handle, jint width, jint height) {
     using namespace freecuts::engine;
     auto* h = fromHandle(handle);
@@ -85,7 +85,7 @@ Java_com_freecuts_engine_native_NativeGl_resize(JNIEnv* env, jclass clazz,
 }
 
 JNIEXPORT void JNICALL
-Java_com_freecuts_engine_native_NativeGl_setTransform(JNIEnv* env, jclass clazz,
+Java_com_freecuts_engine_native_1lib_NativeGl_setTransform(JNIEnv* env, jclass clazz,
                                                       jlong handle, jfloatArray st, jint stLen) {
     using namespace freecuts::engine;
     auto* h = fromHandle(handle);
@@ -97,7 +97,7 @@ Java_com_freecuts_engine_native_NativeGl_setTransform(JNIEnv* env, jclass clazz,
 }
 
 JNIEXPORT jintArray JNICALL
-Java_com_freecuts_engine_native_NativeGl_viewport(JNIEnv* env, jclass clazz, jlong handle) {
+Java_com_freecuts_engine_native_1lib_NativeGl_viewport(JNIEnv* env, jclass clazz, jlong handle) {
     using namespace freecuts::engine;
     auto* h = fromHandle(handle);
     if (!h) return nullptr;
@@ -111,7 +111,7 @@ Java_com_freecuts_engine_native_NativeGl_viewport(JNIEnv* env, jclass clazz, jlo
 }
 
 JNIEXPORT void JNICALL
-Java_com_freecuts_engine_native_NativeGl_draw(JNIEnv* env, jclass clazz,
+Java_com_freecuts_engine_native_1lib_NativeGl_draw(JNIEnv* env, jclass clazz,
                                               jlong handle, jint texture) {
     using namespace freecuts::engine;
     auto* h = fromHandle(handle);
@@ -121,7 +121,7 @@ Java_com_freecuts_engine_native_NativeGl_draw(JNIEnv* env, jclass clazz,
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_freecuts_engine_native_NativeGl_swapBuffers(JNIEnv* env, jclass clazz, jlong handle) {
+Java_com_freecuts_engine_native_1lib_NativeGl_swapBuffers(JNIEnv* env, jclass clazz, jlong handle) {
     using namespace freecuts::engine;
     auto* h = fromHandle(handle);
     if (!h) return JNI_FALSE;
@@ -133,7 +133,7 @@ Java_com_freecuts_engine_native_NativeGl_swapBuffers(JNIEnv* env, jclass clazz, 
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_freecuts_engine_native_NativeGl_setPresentationTime(JNIEnv* env, jclass clazz,
+Java_com_freecuts_engine_native_1lib_NativeGl_setPresentationTime(JNIEnv* env, jclass clazz,
                                                              jlong handle, jlong ns) {
     using namespace freecuts::engine;
     auto* h = fromHandle(handle);
@@ -144,7 +144,7 @@ Java_com_freecuts_engine_native_NativeGl_setPresentationTime(JNIEnv* env, jclass
 }
 
 JNIEXPORT void JNICALL
-Java_com_freecuts_engine_native_NativeGl_release(JNIEnv* env, jclass clazz, jlong handle) {
+Java_com_freecuts_engine_native_1lib_NativeGl_release(JNIEnv* env, jclass clazz, jlong handle) {
     using namespace freecuts::engine;
     auto* h = fromHandle(handle);
     if (!h) return;

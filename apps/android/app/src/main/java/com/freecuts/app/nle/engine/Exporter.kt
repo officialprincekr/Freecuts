@@ -138,6 +138,30 @@ class Exporter(private val context: Context) {
         val videoInfo = MediaCodec.BufferInfo()
         val audioInfo = MediaCodec.BufferInfo()
 
+        fun maybeStartMuxer() {
+            if (!muxerStarted && videoTrackIndex >= 0 && audioTrackIndex >= 0) {
+                muxer.start()
+                muxerStarted = true
+            }
+        }
+
+        /** Scales signed 16-bit little-endian PCM samples in place. */
+        fun applyPcmGain(buf: ByteBuffer, offset: Int, size: Int, gain: Float) {
+            if (gain == 0f) {
+                for (i in offset until offset + size) buf.put(i, 0)
+                return
+            }
+            var i = offset
+            val end = offset + size
+            while (i + 1 < end) {
+                val raw = (buf.get(i).toInt() and 0xFF) or (buf.get(i + 1).toInt() shl 8)
+                val scaled = (raw * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                buf.put(i, (scaled and 0xFF).toByte())
+                buf.put(i + 1, ((scaled shr 8) and 0xFF).toByte())
+                i += 2
+            }
+        }
+
         fun drainVideoEncoder(endOfStream: Boolean) {
             if (endOfStream) videoEncoder.signalEndOfInputStream()
             while (true) {
@@ -194,13 +218,6 @@ class Exporter(private val context: Context) {
                     }
                     if (audioInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
                 }
-            }
-        }
-
-        fun maybeStartMuxer() {
-            if (!muxerStarted && videoTrackIndex >= 0 && audioTrackIndex >= 0) {
-                muxer.start()
-                muxerStarted = true
             }
         }
 
@@ -350,23 +367,6 @@ class Exporter(private val context: Context) {
                 decoder.stop()
                 decoder.release()
                 extractor.release()
-            }
-        }
-
-        /** Scales signed 16-bit little-endian PCM samples in place. */
-        fun applyPcmGain(buf: ByteBuffer, offset: Int, size: Int, gain: Float) {
-            if (gain == 0f) {
-                for (i in offset until offset + size) buf.put(i, 0)
-                return
-            }
-            var i = offset
-            val end = offset + size
-            while (i + 1 < end) {
-                val raw = (buf.get(i).toInt() and 0xFF) or (buf.get(i + 1).toInt() shl 8)
-                val scaled = (raw * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                buf.put(i, (scaled and 0xFF).toByte())
-                buf.put(i + 1, ((scaled shr 8) and 0xFF).toByte())
-                i += 2
             }
         }
 

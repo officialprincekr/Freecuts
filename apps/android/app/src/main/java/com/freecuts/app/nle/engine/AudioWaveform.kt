@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * Decodes on IO and caches at most 32 waveforms so low-RAM devices stay fine.
  */
 object AudioWaveform {
-    private const val BARS = 48
+    const val BARS = 48
     private val cache = LruCache<String, FloatArray>(32)
 
     suspend fun envelope(context: Context, path: String): FloatArray = withContext(Dispatchers.IO) {
@@ -132,15 +132,20 @@ fun WaveformView(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val bars by produceState(initialValue = FloatArray(AudioWaveform.BARS), key1 = mediaPath) {
+    val context = LocalContext.current
+    val barsState = produceState<FloatArray>(
+        initialValue = FloatArray(AudioWaveform.BARS),
+        key1 = mediaPath,
+    ) {
         value = if (mediaPath == null) {
             FloatArray(AudioWaveform.BARS)
         } else {
-            AudioWaveform.envelope(LocalContext.current, mediaPath)
+            AudioWaveform.envelope(context, mediaPath)
         }
     }
+    val bars = barsState
     Canvas(modifier) {
-        drawBars(bars, color)
+        drawBars(bars.value, color)
     }
 }
 

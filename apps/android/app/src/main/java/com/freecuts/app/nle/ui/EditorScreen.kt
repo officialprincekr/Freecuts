@@ -125,6 +125,15 @@ fun EditorScreen(
     var renameInput by remember { mutableStateOf("") }
     var presetToRenameId by remember { mutableStateOf<String?>(null) }
 
+    fun applyPreset(presetId: String) {
+        val preset = presets.find { it.id == presetId } ?: return
+        selectedPresetId = presetId
+        audioCodec = preset.codec
+        audioSampleRate = preset.sampleRate
+        audioChannels = preset.channelCount
+        audioBitRate = preset.bitRate
+    }
+
     fun loadPresets() {
         scope.launch {
             presets = store.loadPresets(path)
@@ -134,15 +143,6 @@ fun EditorScreen(
                 applyPreset(selectedPresetId!!)
             }
         }
-    }
-
-    fun applyPreset(presetId: String) {
-        val preset = presets.find { it.id == presetId } ?: return
-        selectedPresetId = presetId
-        audioCodec = preset.codec
-        audioSampleRate = preset.sampleRate
-        audioChannels = preset.channelCount
-        audioBitRate = preset.bitRate
     }
 
     fun saveCurrentAsPreset(name: String) {
@@ -167,7 +167,7 @@ fun EditorScreen(
             if (selectedPresetId == presetId) {
                 selectedPresetId = presets.firstOrNull { it.codec == AudioCodec.AAC }?.id
                     ?: presets.firstOrNull()?.id
-                if (selectedPresetId != null) applyPreset(selectedPresetId)
+                selectedPresetId?.let { applyPreset(it) }
             }
         }
     }
@@ -250,11 +250,15 @@ fun EditorScreen(
         apply(project.copy(tracks = tracks), recordUndo = recordUndo)
     }
 
+    fun updateClip(clipId: String, transform: (NleClip) -> NleClip?) {
+        updateClip(clipId, transform, true)
+    }
+
     /** Opens the text editor on the selected text clip, the one at the playhead, or a new one. */
     fun openTextEditor() {
         val track = ensureTrack(TrackKind.Text)
-        val selectedOnTextTrack = selected?.takeIf { id ->
-            project.tracks.any { t -> t.kind == TrackKind.Text && t.clips.any { c -> c.id == id } }
+        val selectedOnTextTrack = selected?.takeIf { clip ->
+            project.tracks.any { t -> t.kind == TrackKind.Text && t.clips.any { c -> c.id == clip.id } }
         }
         val target = selectedOnTextTrack
             ?: track.clips.firstOrNull { playhead >= it.start && playhead < it.end }
@@ -674,17 +678,17 @@ fun EditorScreen(
                         exporting -> {
                             Text("Rendering ${(exportProgress * 100).toInt()}%")
                             LinearProgressIndicator(
-                                progress = { exportProgress },
+                                progress = exportProgress,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         else -> {
                             // Preset selection.
                             Text("Audio Preset", color = NleColors.TextMuted, fontSize = 11.sp)
+                            val supportedCodecs = listOf(
+                                AudioCodec.AAC, AudioCodec.MP3, AudioCodec.FLAC, AudioCodec.OPUS, AudioCodec.VORBIS
+                            ).filter { AudioCodec.isSupported(it.mime) }
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                val supportedCodecs = listOf(
-                                    AudioCodec.AAC, AudioCodec.MP3, AudioCodec.FLAC, AudioCodec.OPUS, AudioCodec.VORBIS
-                                ).filter { AudioCodec.isSupported(it.mime) }
                                 val defaultPreset = AudioExportPreset(
                                     name = "Default (AAC)",
                                     codec = AudioCodec.AAC,
@@ -926,8 +930,8 @@ fun EditorScreen(
     // ---- Text editor: text lives on the clip in [project], so it survives
     // selection changes, timeline edits, autosave and reopening the project. ----
     if (showTextEditor) {
-        val textClip = selected?.takeIf { id ->
-            project.tracks.any { t -> t.kind == TrackKind.Text && t.clips.any { c -> c.id == id } }
+        val textClip = selected?.takeIf { clip ->
+            project.tracks.any { t -> t.kind == TrackKind.Text && t.clips.any { c -> c.id == clip.id } }
         }
         AlertDialog(
             onDismissRequest = { showTextEditor = false },
