@@ -314,6 +314,10 @@ class Exporter(private val context: Context) {
                 return
             }
             extractor.selectTrack(audioTrack)
+            val srcStartUs = clip.sourceIn * 1_000_000L / fps
+            if (srcStartUs > 0) {
+                extractor.seekTo(srcStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC_FRAME)
+            }
             val mime = audioTrackFormat.getString(MediaFormat.KEY_MIME) ?: "audio/raw"
             val decoder = MediaCodec.createDecoderByType(mime)
             decoder.configure(audioTrackFormat, null, null, 0)
@@ -359,7 +363,7 @@ class Exporter(private val context: Context) {
                         val buf = decoder.getOutputBuffer(outIndex)
                         if (buf != null) {
                             if (firstPtsUs < 0) firstPtsUs = info.presentationTimeUs
-                            val elapsedUs = (info.presentationTimeUs - firstPtsUs).coerceAtLeast(0)
+                            val elapsedUs = (info.presentationTimeUs - srcStartUs).coerceAtLeast(0)
                             val fadeIn = if (fadeInUs > 0) (elapsedUs.toFloat() / fadeInUs).coerceIn(0f, 1f) else 1f
                             val remainingUs = (clipDurationUs - elapsedUs).coerceAtLeast(0)
                             val fadeOut = if (fadeOutUs > 0) (remainingUs.toFloat() / fadeOutUs).coerceIn(0f, 1f) else 1f
@@ -409,12 +413,14 @@ class Exporter(private val context: Context) {
                 firstPtsUs = -1L
                 val rampMap = rampSourceMap(clip)
                 var rampNext = 0
+                val clipSrcStartUs = clip.sourceIn * 1_000_000L / fps
                 decodeInto(
                     uri = uri,
                     surface = decoderSurface,
+                    startUs = clipSrcStartUs,
                     onDecoded = { ptsUs ->
                         if (firstPtsUs < 0) firstPtsUs = ptsUs
-                        val frameInClip = ((ptsUs - firstPtsUs) / 1_000_000.0 * fps).toInt()
+                        val frameInClip = ((ptsUs - clipSrcStartUs) / 1_000_000.0 * fps).toInt()
                         if (rampMap == null) {
                             val timelineFrame = clip.start + frameInClip
                             if (timelineFrame in cursor until clipEnd) {
@@ -514,6 +520,7 @@ class Exporter(private val context: Context) {
         surface: Surface,
         onDecoded: (ptsUs: Long) -> Unit,
         shouldStop: () -> Boolean,
+        startUs: Long = 0,
     ) {
         val extractor = MediaExtractor()
         try {
@@ -537,6 +544,9 @@ class Exporter(private val context: Context) {
             return
         }
         extractor.selectTrack(trackIndex)
+        if (startUs > 0) {
+            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC_FRAME)
+        }
         val mime = trackFormat.getString(MediaFormat.KEY_MIME) ?: "video/avc"
         val decoder = MediaCodec.createDecoderByType(mime)
         decoder.configure(trackFormat, surface, null, 0)

@@ -132,6 +132,7 @@ fun EditorScreen(
     var exportResult by remember { mutableStateOf<String?>(null) }
     var exportError by remember { mutableStateOf<String?>(null) }
     var exportHeight by remember { mutableStateOf(720) }
+    var exportAspect by remember { mutableStateOf("16:9") }
     var audioCodec by remember { mutableStateOf(AudioCodec.AAC) }
     var audioSampleRate by remember { mutableStateOf(44100) }
     var audioChannels by remember { mutableStateOf(1) }
@@ -813,6 +814,21 @@ fun EditorScreen(
 
                                 Spacer(modifier = Modifier.height(8.dp))
 
+                                Text("Aspect Ratio", color = NleColors.TextMuted, fontSize = 11.sp)
+                                Row {
+                                    listOf("16:9", "9:16", "1:1").forEach { ar ->
+                                        TextButton(onClick = { exportAspect = ar }) {
+                                            Text(
+                                                if (exportAspect == ar) "$ar ✓" else ar,
+                                                color = if (exportAspect == ar) NleColors.Accent else NleColors.Text,
+                                                fontSize = 11.sp,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
                                 Text("Audio Codec", color = NleColors.TextMuted, fontSize = 11.sp)
                                 Column {
                                     supportedCodecs.forEach { codec ->
@@ -892,7 +908,10 @@ fun EditorScreen(
                         exportError = null
                         scope.launch {
                             try {
-                                val width = ((exportHeight * 16) / 9 / 2) * 2
+                                val aspectParts = exportAspect.split(":")
+                                val aspectW = aspectParts.getOrNull(0)?.toIntOrNull() ?: 16
+                                val aspectH = aspectParts.getOrNull(1)?.toIntOrNull() ?: 9
+                                val width = ((exportHeight * aspectW / aspectH) / 2) * 2
                                 val file = File(
                                     context.filesDir,
                                     "exports/${project.name.replace(' ', '_')}-${System.currentTimeMillis()}.mp4",
