@@ -1,5 +1,6 @@
 #include "gl/egl_core.h"
 
+#include <EGL/eglext.h>
 #include <android/log.h>
 
 #define LOG_TAG "FreeCutsEgl"
