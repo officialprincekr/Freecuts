@@ -42,6 +42,14 @@ export interface Clip {
   duck_depth?: number;
   /** Speed-curve points written by setSpeedRamp. */
   speed_ramp?: { points: { frame: number; speed_milli: number }[]; curve: string } | null;
+  /** Color wheels, luminance scalars: lift adds shadows, gamma midtones, gain highlights. */
+  lift?: number;
+  gamma?: number;
+  gain_wheel?: number;
+  /** Tone curve, power-curve S strength (-1..1, 0 = linear). */
+  tone_curve?: number;
+  /** Fade shape for fade_in/out: "linear" | "equal" | "smooth". Default linear. */
+  fade_curve?: string;
   [key: string]: unknown;
 }
 
@@ -60,10 +68,17 @@ export interface Timeline {
   tracks: Track[];
 }
 
+export interface Marker {
+  frame: number;
+  label: string;
+}
+
 export interface Project {
   schema_version: number;
   name: string;
   timeline: Timeline;
+  /** Timeline bookmarks (click to seek). */
+  markers?: Marker[];
   aspect?: [number, number] | null;
   cover?: number | null;
   canvas_color?: string | null;
@@ -449,6 +464,66 @@ export function setDucking(
   if (!found) return null;
   found[1].ducking = enabled;
   if (depth !== undefined) found[1].duck_depth = Math.min(1, Math.max(0, depth));
+  return next;
+}
+
+/** Color wheels: lift (shadows), gamma (midtones), gain (highlights). */
+export function setWheels(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  wheel: "lift" | "gamma" | "gain_wheel",
+  value: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1][wheel] = Math.min(1, Math.max(-1, value));
+  return next;
+}
+
+/** Tone curve power (-1..1). */
+export function setToneCurve(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  value: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].tone_curve = Math.min(1, Math.max(-1, value));
+  return next;
+}
+
+/** Fade shape: "linear" | "equal" (equal-power) | "smooth" (S-curve). */
+export function setFadeCurve(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  shape: string,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].fade_curve = shape === "equal" || shape === "smooth" ? shape : "linear";
+  return next;
+}
+
+/** Adds (or replaces) a timeline marker at `frame`. */
+export function addMarker(project: Project, frame: number, label: string): Project {
+  const next = clone(project);
+  const markers = (next.markers ?? []).filter((mk) => mk.frame !== frame);
+  markers.push({ frame: Math.max(0, Math.round(frame)), label: label.trim() || "Marker" });
+  markers.sort((a, b) => a.frame - b.frame);
+  next.markers = markers;
+  return next;
+}
+
+/** Removes the marker at `frame`, if any. */
+export function removeMarker(project: Project, frame: number): Project {
+  const next = clone(project);
+  next.markers = (next.markers ?? []).filter((mk) => mk.frame !== frame);
   return next;
 }
 
@@ -1065,6 +1140,41 @@ export function addTextClip(project: Project, at: number, content: string): Proj
     freeze_frame: null,
     rich_text: { content },
   });
+  return next;
+}
+
+/** Deletes timeline-frame ranges on a track by splitting + ripple delete. */
+export function removeRanges(
+  project: Project,
+  trackId: number,
+  ranges: { startFrame: number; endFrame: number }[],
+): Project {
+  let next = project;
+  const sorted = [...ranges].sort((a, b) => b.startFrame - a.startFrame);
+  for (const range of sorted) {
+    const track = next.timeline.tracks.find((t) => t.id === trackId);
+    if (!track) break;
+    // Clip containing the range start (or starting exactly at it).
+    let clip = track.clips.find(
+      (c) => range.startFrame >= c.start && range.startFrame < c.start + c.duration,
+    );
+    if (!clip) continue;
+    if (range.startFrame > clip.start) {
+      const split = splitClip(next, trackId, clip.id, range.startFrame);
+      if (!split) continue;
+      next = split;
+      const t2 = next.timeline.tracks.find((t) => t.id === trackId)!;
+      clip = t2.clips.find((c) => c.start === range.startFrame) ?? clip;
+    }
+    const clipEnd = clip.start + clip.duration;
+    if (range.endFrame < clipEnd) {
+      const split = splitClip(next, trackId, clip.id, range.endFrame);
+      if (!split) continue;
+      next = split;
+    }
+    const removed = rippleDeleteClip(next, trackId, clip.id);
+    if (removed) next = removed;
+  }
   return next;
 }
 

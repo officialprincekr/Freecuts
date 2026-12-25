@@ -7,6 +7,8 @@ import {
   setRotation,
   setSaturation,
   setStabilize,
+  setToneCurve,
+  setWheels,
   setTemperature,
   setVibrance,
   type Clip,
@@ -105,6 +107,35 @@ export function AdjustSheet({ project, selected, selection, onChange, onClose, c
                 }}
               />
             </label>
+
+            {(
+              [
+                ["Lift", "lift", selected.lift ?? 0],
+                ["Gamma", "gamma", selected.gamma ?? 0],
+                ["Gain", "gain_wheel", selected.gain_wheel ?? 0],
+                ["Tone curve", "tone_curve", selected.tone_curve ?? 0],
+              ] as ["Lift" | "Gamma" | "Gain" | "Tone curve", "lift" | "gamma" | "gain_wheel" | "tone_curve", number][]
+            ).map(([label, key, value]) => (
+              <label key={key} className="hint" style={{ display: "block", marginTop: 10 }}>
+                {label} {value.toFixed(2)}
+                <input
+                  type="range"
+                  min={-100}
+                  max={100}
+                  defaultValue={Math.round(value * 100)}
+                  style={{ width: "100%" }}
+                  aria-label={`${label} slider`}
+                  onChange={(e) => {
+                    const v = Number(e.target.value) / 100;
+                    onChange(
+                      key === "tone_curve"
+                        ? setToneCurve(project, selection.trackId, selection.clipId, v) ?? project
+                        : setWheels(project, selection.trackId, selection.clipId, key, v) ?? project,
+                    );
+                  }}
+                />
+              </label>
+            ))}
 
             <h3 className="section-title">Rotation</h3>
             <div className="row" style={{ gap: 8, marginTop: 6 }}>

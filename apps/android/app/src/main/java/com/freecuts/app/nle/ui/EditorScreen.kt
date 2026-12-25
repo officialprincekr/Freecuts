@@ -60,7 +60,10 @@ import com.freecuts.app.nle.engine.WaveformView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.freecuts.app.nle.data.ProjectStore
+import com.freecuts.app.nle.engine.SilenceScan
 import com.freecuts.app.nle.model.ClipTemplate
+import com.freecuts.app.nle.model.Marker
+import com.freecuts.app.nle.model.removeRanges
 import com.freecuts.app.nle.model.NleClip
 import com.freecuts.app.nle.model.NleProject
 import com.freecuts.app.nle.model.NleTrack
@@ -146,6 +149,9 @@ fun EditorScreen(
     var presetToRenameId by remember { mutableStateOf<String?>(null) }
     var clipTemplates by remember { mutableStateOf<List<ClipTemplate>>(emptyList()) }
     var newTemplateName by remember { mutableStateOf("") }
+    var playSpeed by remember { mutableStateOf(1f) }
+    var savedAtMs by remember { mutableStateOf(0L) }
+    var removingSilence by remember { mutableStateOf(false) }
 
     fun applyPreset(presetId: String) {
         val preset = presets.find { it.id == presetId } ?: return
@@ -229,7 +235,10 @@ fun EditorScreen(
 
     // Autosave (debounced by the write itself) whenever the document changes.
     LaunchedEffect(project) {
-        if (project !== initial) store.save(path, project)
+        if (project !== initial) {
+            store.save(path, project)
+            savedAtMs = System.currentTimeMillis()
+        }
     }
 
     // Playback clock: advances the playhead on the frame callback at the
@@ -241,7 +250,7 @@ fun EditorScreen(
             withFrameNanos { now ->
                 if (last != 0L) {
                     val seconds = (now - last) / 1_000_000_000.0
-                    playhead += (seconds * project.fps).toInt()
+                    playhead += (seconds * project.fps * playSpeed).toInt()
                 }
                 last = now
             }
@@ -383,6 +392,14 @@ fun EditorScreen(
                     }
                 }) { Text("X", color = NleColors.Text) }
                 Spacer(modifier = Modifier.weight(1f))
+                if (savedAtMs > 0) {
+                    Text(
+                        "Saved " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(savedAtMs)),
+                        color = NleColors.TextMuted,
+                        fontSize = 10.sp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text("1080p · ${project.fps}fps", color = NleColors.TextMuted, fontSize = 12.sp)
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = { exportOpen = true }) {
@@ -431,6 +448,12 @@ fun EditorScreen(
                                     adj?.vibrance ?: 0f,
                                     adj?.temperature ?: 0f,
                                 )
+                                view.setWheels(
+                                    adj?.lift ?: 0f,
+                                    adj?.gammaWheel ?: 0f,
+                                    adj?.gainWheel ?: 0f,
+                                    adj?.toneCurve ?: 0f,
+                                )
                             },
                             onRelease = { view -> view.setMedia(null) },
                             modifier = Modifier.fillMaxSize(),
@@ -462,6 +485,17 @@ fun EditorScreen(
                 }) {
                     Text(if (playing) "Pause" else "Play", color = NleColors.Text)
                 }
+                TextButton(onClick = {
+                    val frame = playhead
+                    if (project.markers.none { it.frame == frame }) {
+                        apply(project.copy(markers = (project.markers + Marker(frame, "Marker " + (project.markers.size + 1))).sortedBy { it.frame }))
+                    }
+                }) { Text("⚑", color = NleColors.Accent, fontSize = 12.sp) }
+                TextButton(onClick = {
+                    val rates = listOf(0.5f, 1f, 2f, 4f)
+                    playSpeed = rates[(rates.indexOf(playSpeed) + 1).coerceAtMost(rates.size - 1)]
+                    if (playSpeed == 4f) playSpeed = 0.5f
+                }) { Text("${playSpeed}x", color = NleColors.Text, fontSize = 11.sp) }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(
                     enabled = undo.isNotEmpty(),
@@ -498,6 +532,25 @@ fun EditorScreen(
                         .padding(vertical = 6.dp)
                         .horizontalScroll(rememberScrollState()),
                 ) {
+                    if (project.markers.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp),
+                        ) {
+                            project.markers.forEach { mk ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { playhead = mk.frame }) {
+                                        Text("▼ " + mk.label, color = NleColors.Accent, fontSize = 10.sp)
+                                    }
+                                    TextButton(onClick = {
+                                        apply(project.copy(markers = project.markers.filter { it.frame != mk.frame }))
+                                    }) { Text("×", color = NleColors.TextMuted, fontSize = 10.sp) }
+                                }
+                            }
+                        }
+                    }
                     if (project.tracks.isEmpty()) {
                         Text(
                             "Add media to start",
@@ -831,6 +884,25 @@ fun EditorScreen(
 
                                 Spacer(modifier = Modifier.height(8.dp))
 
+                                Text("Preset", color = NleColors.TextMuted, fontSize = 11.sp)
+                                Row {
+                                    listOf(
+                                        Triple("YouTube", 1080, "16:9"),
+                                        Triple("Shorts", 1080, "9:16"),
+                                        Triple("Square", 1080, "1:1"),
+                                        Triple("Web", 720, "16:9"),
+                                    ).forEach { (name, h, ar) ->
+                                        TextButton(onClick = {
+                                            exportHeight = h
+                                            exportAspect = ar
+                                        }) {
+                                            Text(name, color = NleColors.Text, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
                                 Text("Audio Codec", color = NleColors.TextMuted, fontSize = 11.sp)
                                 Column {
                                     supportedCodecs.forEach { codec ->
@@ -1012,6 +1084,38 @@ fun EditorScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
+                            "Size  " + if (textClip.textSizeSp > 0f) "${textClip.textSizeSp.toInt()}sp" else "Auto",
+                            color = NleColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Slider(
+                            value = textClip.textSizeSp.coerceIn(0f, 72f),
+                            onValueChange = { v ->
+                                updateClip(textClip.id, { it.copy(textSizeSp = v) }, recordUndo = false)
+                            },
+                            valueRange = 0f..72f,
+                        )
+                        Row {
+                            listOf(
+                                -1 to "Auto",
+                                android.graphics.Color.WHITE to "White",
+                                android.graphics.Color.YELLOW to "Yellow",
+                                android.graphics.Color.RED to "Red",
+                                android.graphics.Color.BLACK to "Black",
+                            ).forEach { (argb, label) ->
+                                TextButton(onClick = {
+                                    updateClip(textClip.id, { it.copy(textColorArgb = argb) }, recordUndo = false)
+                                }) {
+                                    Text(
+                                        (if (textClip.textColorArgb == argb) "$label ✓" else label),
+                                        color = NleColors.Text,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
                             "Saved automatically · ${textClip.duration} frames",
                             color = NleColors.TextMuted,
                             fontSize = 11.sp,
@@ -1095,6 +1199,51 @@ fun EditorScreen(
                                 },
                                 valueRange = 0f..maxFade.toFloat(),
                             )
+                        }
+                        Text("Fade Curve", color = NleColors.TextMuted, fontSize = 11.sp)
+                        Row {
+                            listOf("linear" to "Linear", "equal" to "Equal power", "smooth" to "Smooth").forEach { (shape, label) ->
+                                TextButton(onClick = {
+                                    updateClip(audioClip.id, { it.copy(fadeCurve = shape) }, recordUndo = false)
+                                }) {
+                                    Text(
+                                        if (audioClip.fadeCurve == shape) "$label ✓" else label,
+                                        color = if (audioClip.fadeCurve == shape) NleColors.Accent else NleColors.Text,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(
+                            enabled = !removingSilence && audioClip.mediaPath != null,
+                            onClick = {
+                                val clip = audioClip
+                                val trackId = audioTrack?.id ?: return@TextButton
+                                val uri = Uri.parse(clip.mediaPath!!)
+                                removingSilence = true
+                                scope.launch {
+                                    try {
+                                        val fileRanges = SilenceScan.ranges(context, uri, project.fps)
+                                        val clipStart = clip.start
+                                        val clipEnd = clip.end
+                                        val tl = fileRanges
+                                            .map { (f1, f2) -> (clipStart + (f1 - clip.sourceIn)) to (clipStart + (f2 - clip.sourceIn)) }
+                                            .map { (a, b) -> maxOf(clipStart, a) to minOf(clipEnd, b) }
+                                            .filter { it.second > it.first }
+                                        if (tl.isEmpty()) {
+                                            exportError = "No silence found in this clip"
+                                        } else {
+                                            apply(project.removeRanges(trackId, tl))
+                                            exportError = "Removed " + tl.size + " silent section(s)"
+                                        }
+                                    } finally {
+                                        removingSilence = false
+                                    }
+                                }
+                            },
+                        ) { Text(if (removingSilence) "Analysing…" else "Remove silence", fontSize = 11.sp) }
+                        if (exportError != null) {
+                            Text(exportError ?: "", color = NleColors.TextMuted, fontSize = 10.sp)
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1233,6 +1382,24 @@ fun EditorScreen(
                             },
                             valueRange = -1f..1f,
                         )
+
+                        listOf(
+                            Triple("Lift", adjustClip.lift, { v: Float -> updateClip(adjustClip.id, { it.copy(lift = v) }, recordUndo = false) }),
+                            Triple("Gamma", adjustClip.gammaWheel, { v: Float -> updateClip(adjustClip.id, { it.copy(gammaWheel = v) }, recordUndo = false) }),
+                            Triple("Gain", adjustClip.gainWheel, { v: Float -> updateClip(adjustClip.id, { it.copy(gainWheel = v) }, recordUndo = false) }),
+                            Triple("Tone curve", adjustClip.toneCurve, { v: Float -> updateClip(adjustClip.id, { it.copy(toneCurve = v) }, recordUndo = false) }),
+                        ).forEach { (label, value, setter) ->
+                            Text(
+                                "$label  %+.2f".format(value),
+                                color = NleColors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                            Slider(
+                                value = value.coerceIn(-1f, 1f),
+                                onValueChange = setter,
+                                valueRange = -1f..1f,
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("Rotation", color = NleColors.TextMuted, fontSize = 11.sp)

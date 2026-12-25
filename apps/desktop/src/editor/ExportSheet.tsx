@@ -377,6 +377,27 @@ export function ExportSheet({
           {sourceFps.toFixed(2)} fps source
         </p>
 
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
+            <span className="hint">Preset:</span>
+            {[
+              { name: "YouTube 1080p", res: 2, aspect: "16:9" },
+              { name: "Shorts / Reels", res: 2, aspect: "9:16" },
+              { name: "Square post", res: 2, aspect: "1:1" },
+              { name: "Web 720p", res: 1, aspect: "16:9" },
+            ].map((p) => (
+              <button
+                key={p.name}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setResolution(p.res);
+                  setAspect(p.aspect);
+                }}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
         {slider(
           "Resolution",
           "Higher resolution creates larger files",

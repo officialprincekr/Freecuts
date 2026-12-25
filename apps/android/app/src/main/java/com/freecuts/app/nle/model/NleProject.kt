@@ -20,6 +20,12 @@ data class Keyframe(
     val easing: String = "Linear",
 )
 
+/** A timeline bookmark (tap to seek). */
+data class Marker(
+    val frame: Int,
+    val label: String,
+)
+
 /** One clip: a source window placed on the timeline. */
 data class NleClip(
     val id: String,
@@ -63,6 +69,18 @@ data class NleClip(
     val temperature: Float = 0f,
     /** Peak-normalize this clip's audio at export. */
     val normalizeLoudness: Boolean = false,
+    /** Color wheels (-1..1): lift shadows, gamma midtones, gain highlights. */
+    val lift: Float = 0f,
+    val gammaWheel: Float = 0f,
+    val gainWheel: Float = 0f,
+    /** Tone curve power (-1..1, 0 = linear). */
+    val toneCurve: Float = 0f,
+    /** Fade shape: "linear" | "equal" | "smooth". */
+    val fadeCurve: String = "linear",
+    /** Text size in sp for text clips (0 = auto-fit at export). */
+    val textSizeSp: Float = 0f,
+    /** Text colour (ARGB) for text clips. */
+    val textColorArgb: Int = -1,
     /** Text content for clips on a Text track. */
     val text: String? = null,
 ) {
@@ -87,6 +105,11 @@ data class ClipTemplate(
     val chromaTolerance: Float = 0.35f,
     val chromaBlue: Boolean = false,
     val lutFilter: String? = null,
+    val lift: Float = 0f,
+    val gammaWheel: Float = 0f,
+    val gainWheel: Float = 0f,
+    val toneCurve: Float = 0f,
+    val fadeCurve: String = "linear",
 )
 
 /** Captures this clip's style as a reusable template. */
@@ -106,7 +129,61 @@ fun NleClip.toTemplate(name: String): ClipTemplate = ClipTemplate(
     chromaTolerance = chromaTolerance,
     chromaBlue = chromaBlue,
     lutFilter = lutFilter,
+    lift = lift,
+    gammaWheel = gammaWheel,
+    gainWheel = gainWheel,
+    toneCurve = toneCurve,
+    fadeCurve = fadeCurve,
 )
+
+/** Splits the clip [clipId] on track [trackId] at timeline frame [at]. */
+fun NleProject.splitClipAt(trackId: String, clipId: String, at: Int): NleProject {
+    val track = tracks.firstOrNull { it.id == trackId } ?: return this
+    val clip = track.clips.firstOrNull { it.id == clipId } ?: return this
+    if (at <= clip.start || at >= clip.end) return this
+    val left = clip.copy(duration = at - clip.start)
+    val right = clip.copy(
+        id = java.util.UUID.randomUUID().toString(),
+        name = clip.name + " (2)",
+        start = at,
+        duration = clip.end - at,
+        sourceIn = clip.sourceIn + (at - clip.start),
+    )
+    val newTrack = track.copy(clips = (track.clips.filter { it.id != clipId } + left + right).sortedBy { it.start })
+    return copy(tracks = tracks.map { if (it.id == trackId) newTrack else it })
+}
+
+/**
+ * Deletes timeline-frame [ranges] on a track (split + ripple delete),
+ * mirroring Desktop `removeRanges`. Ranges are processed back to front.
+ */
+fun NleProject.removeRanges(trackId: String, ranges: List<Pair<Int, Int>>): NleProject {
+    var result = this
+    for ((rangeStart, rangeEnd) in ranges.sortedByDescending { it.first }) {
+        val track = result.tracks.firstOrNull { it.id == trackId } ?: break
+        var clip = track.clips.firstOrNull { rangeStart >= it.start && rangeStart < it.end } ?: continue
+        if (rangeStart > clip.start) {
+            result = result.splitClipAt(trackId, clip.id, rangeStart)
+            val t2 = result.tracks.first { it.id == trackId }
+            clip = t2.clips.firstOrNull { it.start == rangeStart } ?: continue
+        }
+        val clipEnd = clip.end
+        if (rangeEnd < clipEnd) {
+            result = result.splitClipAt(trackId, clip.id, rangeEnd)
+        }
+        val currentTrack = result.tracks.first { it.id == trackId }
+        val victim = currentTrack.clips.firstOrNull { it.id == clip.id } ?: continue
+        val deletedLen = victim.end - victim.start
+        val newClips = currentTrack.clips
+            .filter { it.id != victim.id }
+            .map { c -> if (c.start >= victim.end) c.copy(start = c.start - deletedLen) else c }
+            .sortedBy { it.start }
+        result = result.copy(
+            tracks = result.tracks.map { if (it.id == trackId) it.copy(clips = newClips) else it },
+        )
+    }
+    return result
+}
 
 /** Returns a copy of this clip with the template's style fields applied. */
 fun NleClip.applyTemplate(t: ClipTemplate): NleClip = copy(
@@ -124,6 +201,11 @@ fun NleClip.applyTemplate(t: ClipTemplate): NleClip = copy(
     chromaTolerance = t.chromaTolerance,
     chromaBlue = t.chromaBlue,
     lutFilter = t.lutFilter,
+    lift = t.lift,
+    gammaWheel = t.gammaWheel,
+    gainWheel = t.gainWheel,
+    toneCurve = t.toneCurve,
+    fadeCurve = t.fadeCurve,
 )
 
 data class NleTrack(
@@ -143,6 +225,7 @@ data class NleProject(
     val name: String,
     val fps: Int = 30,
     val tracks: List<NleTrack> = emptyList(),
+    val markers: List<Marker> = emptyList(),
 ) {
     val durationFrames: Int
         get() = tracks.flatMap { it.clips }.maxOfOrNull { it.end } ?: 0
@@ -188,6 +271,13 @@ data class NleProject(
                 c.put("vibrance", clip.vibrance.toDouble())
                 c.put("temperature", clip.temperature.toDouble())
                 c.put("normalizeLoudness", clip.normalizeLoudness)
+                c.put("lift", clip.lift.toDouble())
+                c.put("gammaWheel", clip.gammaWheel.toDouble())
+                c.put("gainWheel", clip.gainWheel.toDouble())
+                c.put("toneCurve", clip.toneCurve.toDouble())
+                c.put("fadeCurve", clip.fadeCurve)
+                c.put("textSizeSp", clip.textSizeSp.toDouble())
+                c.put("textColorArgb", clip.textColorArgb)
                 c.put("text", clip.text ?: JSONObject.NULL)
                 val ramp = JSONArray()
                 for (p in clip.speedRamp) {
@@ -216,6 +306,14 @@ data class NleProject(
             tracksJson.put(t)
         }
         root.put("tracks", tracksJson)
+        val markersJson = JSONArray()
+        for (mk in markers) {
+            val mj = JSONObject()
+            mj.put("frame", mk.frame)
+            mj.put("label", mk.label)
+            markersJson.put(mj)
+        }
+        root.put("markers", markersJson)
         return root.toString(2)
     }
 
@@ -288,6 +386,13 @@ data class NleProject(
                             vibrance = c.optDouble("vibrance", 0.0).toFloat(),
                             temperature = c.optDouble("temperature", 0.0).toFloat(),
                             normalizeLoudness = c.optBoolean("normalizeLoudness"),
+                            lift = c.optDouble("lift", 0.0).toFloat(),
+                            gammaWheel = c.optDouble("gammaWheel", 0.0).toFloat(),
+                            gainWheel = c.optDouble("gainWheel", 0.0).toFloat(),
+                            toneCurve = c.optDouble("toneCurve", 0.0).toFloat(),
+                            fadeCurve = c.optString("fadeCurve", "linear").ifBlank { "linear" },
+                            textSizeSp = c.optDouble("textSizeSp", 0.0).toFloat(),
+                            textColorArgb = c.optInt("textColorArgb", -1),
                             text = if (c.isNull("text")) null else c.optString("text"),
                         ),
                     )
@@ -303,11 +408,18 @@ data class NleProject(
                     ),
                 )
             }
+            val markers = mutableListOf<Marker>()
+            val markersJson = root.optJSONArray("markers") ?: JSONArray()
+            for (i in 0 until markersJson.length()) {
+                val mj = markersJson.optJSONObject(i) ?: continue
+                markers.add(Marker(frame = mj.optInt("frame"), label = mj.optString("label", "Marker")))
+            }
             return NleProject(
                 version = root.optInt("version", 1),
                 name = root.optString("name", "Untitled"),
                 fps = root.optInt("fps", 30),
                 tracks = tracks,
+                markers = markers,
             )
         }
     }

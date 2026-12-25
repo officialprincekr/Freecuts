@@ -29,6 +29,10 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
     @Volatile private var fxStabilize = false
     @Volatile private var fxVibrance = 0f
     @Volatile private var fxTemperature = 0f
+    @Volatile private var fxLift = 0f
+    @Volatile private var fxGamma = 0f
+    @Volatile private var fxGain = 0f
+    @Volatile private var fxCurve = 0f
     var onError: ((String) -> Unit)? = null
 
     init {
@@ -65,6 +69,15 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         thread?.setEffects(chromaEnabled, keyR, keyG, keyB, tolerance, filter, stabilize, vibrance, temperature)
     }
 
+    /** Live color wheels + tone curve for the current clip. */
+    fun setWheels(lift: Float, gamma: Float, gain: Float, curve: Float) {
+        fxLift = lift
+        fxGamma = gamma
+        fxGain = gain
+        fxCurve = curve
+        thread?.setWheels(lift, gamma, gain, curve)
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
         val t = RenderThread(holder.surface, context.applicationContext)
         t.onError = { message -> post { onError?.invoke(message) } }
@@ -72,6 +85,7 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         val a = adjustments
         t.setAdjustments(a[0], a[1], a[2], a[3].toInt())
         t.setEffects(fxChroma, fxR, fxG, fxB, fxTolerance, fxFilter, fxStabilize, fxVibrance, fxTemperature)
+        t.setWheels(fxLift, fxGamma, fxGain, fxCurve)
         pendingUri?.let(t::setMedia)
         t.start()
     }
@@ -111,6 +125,10 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         @Volatile private var stabilize = false
         @Volatile private var vibrance = 0f
         @Volatile private var temperature = 0f
+        @Volatile private var lift = 0f
+        @Volatile private var gammaW = 0f
+        @Volatile private var gainW = 0f
+        @Volatile private var curve = 0f
 
         override fun run() {
             val handle = NativeGl.init(surface)
@@ -177,6 +195,13 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
             stabilize = stab
             vibrance = vib
             temperature = temp
+        }
+
+        fun setWheels(liftV: Float, gammaV: Float, gainV: Float, curveV: Float) {
+            lift = liftV
+            gammaW = gammaV
+            gainW = gainV
+            curve = curveV
         }
 
         fun setSurfaceSize(width: Int, height: Int) {
@@ -323,6 +348,7 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
                 vibrance,
                 temperature,
             )
+            NativeGl.setWheels(handle, lift, gammaW, gainW, curve)
             NativeGl.draw(handle, texture)
         }
     }

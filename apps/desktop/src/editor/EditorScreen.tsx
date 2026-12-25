@@ -18,6 +18,8 @@ import { toast } from "../toast";
 import {
   EditHistory,
   addKeyframe,
+  addMarker,
+  removeMarker,
   addCaptionClips,
   addStickerClip,
   addCollageClips,
@@ -88,6 +90,8 @@ export function EditorScreen({
   const [playing, setPlaying] = useState(false);
   /** Repeat playback at the end of the timeline (off = stop at the end). */
   const [loopPlayback, setLoopPlayback] = useState(true);
+  const [shuttleRate, setShuttleRate] = useState(1);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [pxPerFrame, setPxPerFrame] = useState(DEFAULT_PX_PER_FRAME);
   const initialSheet = import.meta.env.DEV
     ? new URLSearchParams(window.location.search).get("sheet")
@@ -168,6 +172,13 @@ export function EditorScreen({
   playheadRef.current = playhead;
   const loopRef = useRef(loopPlayback);
   loopRef.current = loopPlayback;
+  const rateRef = useRef(shuttleRate);
+  rateRef.current = shuttleRate;
+
+  // Autosave indicator: stamp whenever the project document changes.
+  useEffect(() => {
+    setSavedAt(new Date());
+  }, [project]);
   // The visible slice of the timeline. Only clips near it are rendered:
   // the layout cost of a timeline scales with the mounted pills, so a
   // 1000-clip project would otherwise pay ~200 ms per layout pass.
@@ -322,6 +333,27 @@ export function EditorScreen({
         e.preventDefault();
         apply((p) => deleteClip(p, selection.trackId, selection.clipId));
         setSelection(null);
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        const step = (e.shiftKey ? 10 : 1) * (e.key === "ArrowLeft" ? -1 : 1);
+        setPlayhead((ph) => Math.max(0, Math.min(total, ph + step)));
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        toast("Project saved");
+      } else if (!e.ctrlKey && !e.metaKey) {
+        const key = e.key.toLowerCase();
+        const rates = [-4, -2, -1, -0.5, 0.5, 1, 2, 4];
+        if (key === "m") {
+          onChange(addMarker(project, playhead, `Marker ${(project.markers?.length ?? 0) + 1}`));
+        } else if (key === "j" || key === "l") {
+          const cur = rates.indexOf(rateRef.current);
+          const nextIdx = Math.min(rates.length - 1, Math.max(0, (cur < 0 ? rates.indexOf(1) : cur) + (key === "l" ? 1 : -1)));
+          setShuttleRate(rates[nextIdx]);
+          setPlaying(true);
+        } else if (key === "k") {
+          setShuttleRate(1);
+          setPlaying(false);
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -442,7 +474,9 @@ export function EditorScreen({
   const previewFilter = (() => {
     if (!previewClip) return undefined;
     const sat = (previewClip.saturation ?? 1) * (1 + (previewClip.vibrance ?? 0) * 0.5);
-    const base = `brightness(${1 + (previewClip.brightness ?? 0)}) contrast(${previewClip.contrast ?? 1}) saturate(${sat})`;
+    const bright = 1 + (previewClip.brightness ?? 0) + (previewClip.lift ?? 0) * 0.4;
+    const contrast = (previewClip.contrast ?? 1) * (1 + (previewClip.gain_wheel ?? 0) * 0.25);
+    const base = `brightness(${bright}) contrast(${contrast}) saturate(${sat})`;
     const temp = previewClip.temperature ?? 0;
     if (temp > 0) return `${base} sepia(${temp * 0.35})`;
     if (temp < 0) return `${base} hue-rotate(${temp * 12}deg)`;
@@ -461,8 +495,10 @@ export function EditorScreen({
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    if (playing) void v.play().catch(() => {});
-    else v.pause();
+    if (playing && rateRef.current > 0) {
+      v.playbackRate = rateRef.current;
+      void v.play().catch(() => {});
+    } else v.pause();
   }, [playing, mediaSrc]);
 
   // Real preview clock: advances one frame at the project rate.
@@ -475,16 +511,23 @@ export function EditorScreen({
     const t0 = performance.now();
     let raf = 0;
     const tick = (now: number) => {
-      const advanced = Math.floor(((now - t0) / 1000) * fps);
+      const advanced = Math.floor(((now - t0) / 1000) * fps * rateRef.current);
       const raw = base + advanced;
       if (loopRef.current || total <= 0) {
-        const wrapped = total > 0 ? raw % total : raw;
+        const wrapped = total > 0 ? ((raw % total) + total) % total : Math.max(0, raw);
         liveFrame.current = wrapped;
         if (scrollRef.current) scrollRef.current.scrollLeft = wrapped * pxPerFrame;
         if (timecodeRef.current) {
           timecodeRef.current.textContent = `${timeLabel(wrapped)} / ${timeLabel(total)}`;
         }
         raf = requestAnimationFrame(tick);
+      } else if (raw <= 0 && rateRef.current < 0) {
+        liveFrame.current = 0;
+        if (timecodeRef.current) {
+          timecodeRef.current.textContent = `${timeLabel(0)} / ${timeLabel(total)}`;
+        }
+        setPlayhead(0);
+        setPlaying(false);
       } else if (raw >= total) {
         // Repeat off: stop at the end.
         liveFrame.current = total;
@@ -1035,6 +1078,11 @@ export function EditorScreen({
         <button className="editor-title editor-title-btn" onClick={() => setProjectSheet(true)}>
           {project.name}
         </button>
+        {savedAt && (
+          <span className="hint" title="Autosaved">
+            Saved {savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+          </span>
+        )}
         <button className="pill" onClick={() => setShowExport(true)}>
           1080p <span className="pill-caret" aria-hidden="true" />
         </button>
@@ -1150,6 +1198,14 @@ export function EditorScreen({
             }
           >
             <Icon name="diamond" />
+          </button>
+          <button
+            className="icon-btn"
+            aria-label="Add marker"
+            title="Add marker at playhead (M)"
+            onClick={() => onChange(addMarker(project, playhead, `Marker ${(project.markers?.length ?? 0) + 1}`))}
+          >
+            <Icon name="plus" size={14} />
           </button>
           <button className="icon-btn" aria-label="Undo" disabled={!history.current.canUndo()} onClick={undo}>
             <Icon name="undo" />
@@ -1294,6 +1350,35 @@ export function EditorScreen({
                     );
                   });
                 })()}
+              </div>
+              <div style={{ position: "relative", height: 18 }} aria-hidden={false}>
+                {(project.markers ?? []).map((mk) => (
+                  <button
+                    key={mk.frame}
+                    type="button"
+                    title={`${mk.label} — frame ${mk.frame} (right-click to delete)`}
+                    style={{
+                      position: "absolute",
+                      left: mk.frame * pxPerFrame,
+                      transform: "translateX(-50%)",
+                      background: "none",
+                      border: "none",
+                      color: "#a78bfa",
+                      cursor: "pointer",
+                      fontSize: 11,
+                      lineHeight: 1,
+                      padding: 0,
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => seek(mk.frame)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      onChange(removeMarker(project, mk.frame));
+                    }}
+                  >
+                    ▼
+                  </button>
+                ))}
               </div>
               {project.timeline.tracks.map((track) => (
                 <div
@@ -2140,7 +2225,7 @@ export function EditorScreen({
         </div>
       )}
 
-      {audioSheet && selected && selection && <AudioSheet project={project} selected={selected} selection={selection} onChange={onChange} onClose={() => setAudioSheet(false)} />}
+      {audioSheet && selected && selection && <AudioSheet project={project} selected={selected} selection={selection} onChange={onChange} onClose={() => setAudioSheet(false)} mediaUrl={mediaSrc} />}
 
       {showAdjust && selected && selection && <AdjustSheet project={project} selected={selected} selection={selection} onChange={onChange} onClose={() => setShowAdjust(false)} clipTemplates={clipTemplates} templateName={templateName} setTemplateName={setTemplateName} onTemplatesChange={(next) => { setClipTemplates(next); saveClipTemplates(next); }} />}
 

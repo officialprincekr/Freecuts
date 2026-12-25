@@ -205,6 +205,11 @@ class ProjectStore(context: Context) {
                     chromaTolerance = o.optDouble("chromaTolerance", 0.35).toFloat(),
                     chromaBlue = o.optBoolean("chromaBlue"),
                     lutFilter = if (o.isNull("lutFilter")) null else o.optString("lutFilter").ifBlank { null },
+                    lift = o.optDouble("lift", 0.0).toFloat(),
+                    gammaWheel = o.optDouble("gammaWheel", 0.0).toFloat(),
+                    gainWheel = o.optDouble("gainWheel", 0.0).toFloat(),
+                    toneCurve = o.optDouble("toneCurve", 0.0).toFloat(),
+                    fadeCurve = o.optString("fadeCurve", "linear").ifBlank { "linear" },
                 )
             }
         }
@@ -242,6 +247,11 @@ class ProjectStore(context: Context) {
             o.put("chromaTolerance", t.chromaTolerance.toDouble())
             o.put("chromaBlue", t.chromaBlue)
             o.put("lutFilter", t.lutFilter ?: org.json.JSONObject.NULL)
+            o.put("lift", t.lift.toDouble())
+            o.put("gammaWheel", t.gammaWheel.toDouble())
+            o.put("gainWheel", t.gainWheel.toDouble())
+            o.put("toneCurve", t.toneCurve.toDouble())
+            o.put("fadeCurve", t.fadeCurve)
             arr.put(o)
         }
         templateFile(projectDir).writeText(arr.toString(2))

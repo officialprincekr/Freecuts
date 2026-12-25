@@ -34,6 +34,9 @@ object NativeGl {
         temperature: Float,
     )
 
+    /** Color wheels (lift/gamma/gain) + tone-curve power for subsequent draws. */
+    external fun setWheels(handle: Long, lift: Float, gamma: Float, gain: Float, curve: Float)
+
     /** Draws a frame without swapping (overlays can be blended on top first). */
     external fun drawOnly(handle: Long, texture: Int)
 

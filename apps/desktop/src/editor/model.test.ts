@@ -5,12 +5,15 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   EditHistory,
+  addMarker,
+  removeMarker,
   addKeyframe,
   applyClipTemplate,
   captureClipTemplate,
   closeGap,
   deleteClip,
   duplicateClip,
+  removeRanges,
   rippleDeleteClip,
   setBrightness,
   setContrast,
@@ -182,6 +185,38 @@ describe("trim and gaps", () => {
     const copy = dup.timeline.tracks[0].clips.find((c) => c.start === 90 && c.id !== 10 && c.id !== 11);
     assert.ok(copy);
     assert.equal(deleteClip(p, 1, 999), null);
+  });
+});
+
+describe("removeRanges (silence removal)", () => {
+  it("deletes a middle range and closes the gap", () => {
+    const next = removeRanges(baseProject(), 1, [{ startFrame: 30, endFrame: 60 }]);
+    const clips = next.timeline.tracks[0].clips;
+    const total = clips.reduce((s, c) => s + c.duration, 0);
+    assert.equal(total, 150 - 30);
+    const sorted = [...clips].sort((a, b) => a.start - b.start);
+    for (let i = 1; i < sorted.length; i++) {
+      assert.ok(sorted[i].start >= sorted[i - 1].start + sorted[i - 1].duration - 0);
+    }
+  });
+
+  it("removing a whole clip range equals ripple delete", () => {
+    const next = removeRanges(baseProject(), 1, [{ startFrame: 0, endFrame: 90 }]);
+    assert.equal(next.timeline.tracks[0].clips.length, 1);
+    assert.equal(next.timeline.tracks[0].clips[0].start, 0);
+  });
+});
+
+describe("markers", () => {
+  it("add/replace/remove markers sorted by frame", () => {
+    const p = baseProject();
+    const withTwo = addMarker(addMarker(p, 60, "B"), 30, "A");
+    assert.deepEqual((withTwo.markers ?? []).map((m) => m.frame), [30, 60]);
+    const replaced = addMarker(withTwo, 30, "A2");
+    assert.equal(replaced.markers?.length, 2);
+    assert.equal(replaced.markers?.[0].label, "A2");
+    const removed = removeMarker(replaced, 30);
+    assert.deepEqual((removed.markers ?? []).map((m) => m.frame), [60]);
   });
 });
 

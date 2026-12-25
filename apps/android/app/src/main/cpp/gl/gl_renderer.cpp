@@ -35,6 +35,10 @@ uniform int uFilter;
 uniform int uStabilize;
 uniform float uVibrance;
 uniform float uTemperature;
+uniform float uLift;
+uniform float uGammaW;
+uniform float uGainW;
+uniform float uCurve;
 in vec2 vTex;
 out vec4 fragColor;
 void main() {
@@ -56,6 +60,10 @@ void main() {
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(luma), c, uSaturation);
     c = mix(vec3(luma), c, 1.0 + uVibrance * 0.5);
+    c = clamp(c + uLift * 0.22, 0.0, 1.0);
+    c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / (1.0 + clamp(uGammaW, -0.85, 1.5))));
+    c = clamp(c * (1.0 + uGainW * 0.25), 0.0, 1.0);
+    c = pow(clamp(c, 0.0, 1.0), vec3(1.0 - uCurve * 0.6));
     if (uFilter == 1) {
         c = clamp(c * vec3(1.10, 1.0, 0.90) + vec3(0.03, 0.0, 0.0), 0.0, 1.0);
     } else if (uFilter == 2) {
@@ -174,6 +182,10 @@ bool GlRenderer::init() {
     uStabilize_ = glGetUniformLocation(program_, "uStabilize");
     uVibrance_ = glGetUniformLocation(program_, "uVibrance");
     uTemperature_ = glGetUniformLocation(program_, "uTemperature");
+    uLift_ = glGetUniformLocation(program_, "uLift");
+    uGammaW_ = glGetUniformLocation(program_, "uGammaW");
+    uGainW_ = glGetUniformLocation(program_, "uGainW");
+    uCurve_ = glGetUniformLocation(program_, "uCurve");
 
     // Overlay programs (PiP external + uploaded RGBA bitmaps).
     {
@@ -263,6 +275,13 @@ void GlRenderer::setAdjustments(float brightness, float contrast, float saturati
     rotation_ = ((rotationDeg % 360) + 360) % 360;
 }
 
+void GlRenderer::setWheels(float lift, float gamma, float gain, float curve) {
+    lift_ = lift;
+    gammaW_ = gamma;
+    gainW_ = gain;
+    curve_ = curve;
+}
+
 void GlRenderer::setEffects(int chromaEnabled, float keyR, float keyG, float keyB,
                             float tolerance, int filter, int stabilize,
                             float vibrance, float temperature) {
@@ -300,6 +319,10 @@ void GlRenderer::draw(GLuint texture) {
     glUniform1i(uStabilize_, stabilize_);
     glUniform1f(uVibrance_, vibrance_);
     glUniform1f(uTemperature_, temperature_);
+    glUniform1f(uLift_, lift_);
+    glUniform1f(uGammaW_, gammaW_);
+    glUniform1f(uGainW_, gainW_);
+    glUniform1f(uCurve_, curve_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glEnableVertexAttribArray(static_cast<GLuint>(aPos_));
     glVertexAttribPointer(static_cast<GLuint>(aPos_), 2, GL_FLOAT, GL_FALSE, 16, nullptr);

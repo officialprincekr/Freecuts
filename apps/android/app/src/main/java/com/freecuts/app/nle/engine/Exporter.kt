@@ -149,6 +149,16 @@ class Exporter(private val context: Context) {
             }
         }
 
+        /** Fade shaping: linear identity, equal-power sine, smooth S-curve. */
+        fun shapeFade(t: Float, shape: String): Float = when (shape) {
+            "equal" -> kotlin.math.sin((t.coerceIn(0f, 1f) * (Math.PI / 2.0)).toFloat())
+            "smooth" -> {
+                val c = t.coerceIn(0f, 1f)
+                c * c * (3f - 2f * c)
+            }
+            else -> t.coerceIn(0f, 1f)
+        }
+
         /** Scales signed 16-bit little-endian PCM samples in place. */
         fun applyPcmGain(buf: ByteBuffer, offset: Int, size: Int, gain: Float) {
             if (gain == 0f) {
@@ -270,8 +280,8 @@ class Exporter(private val context: Context) {
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.WHITE
-                textSize = 56f
+                color = if (clip.textColorArgb != -1) clip.textColorArgb else android.graphics.Color.WHITE
+                textSize = if (clip.textSizeSp > 0f) (clip.textSizeSp * 2.2f).coerceIn(18f, 220f) else 56f
                 typeface = Typeface.DEFAULT_BOLD
                 textAlign = Paint.Align.CENTER
                 setShadowLayer(6f, 0f, 2f, android.graphics.Color.BLACK)
@@ -371,6 +381,13 @@ class Exporter(private val context: Context) {
                 adjClip?.rotation ?: clip.rotation,
             )
             NativeGl.setClipEffects(handle, clip)
+            NativeGl.setWheels(
+                handle,
+                adjClip?.lift ?: clip.lift,
+                adjClip?.gammaWheel ?: clip.gammaWheel,
+                adjClip?.gainWheel ?: clip.gainWheel,
+                adjClip?.toneCurve ?: clip.toneCurve,
+            )
             val ptsUs = timelineFrame.toLong() * 1_000_000L / fps
             if (ptsUs <= lastVideoPtsUs) return
             lastVideoPtsUs = ptsUs
@@ -547,9 +564,15 @@ class Exporter(private val context: Context) {
                         if (buf != null) {
                             if (firstPtsUs < 0) firstPtsUs = info.presentationTimeUs
                             val elapsedUs = (info.presentationTimeUs - srcStartUs).coerceAtLeast(0)
-                            val fadeIn = if (fadeInUs > 0) (elapsedUs.toFloat() / fadeInUs).coerceIn(0f, 1f) else 1f
+                            val fadeIn = shapeFade(
+                                if (fadeInUs > 0) (elapsedUs.toFloat() / fadeInUs).coerceIn(0f, 1f) else 1f,
+                                clip.fadeCurve,
+                            )
                             val remainingUs = (clipDurationUs - elapsedUs).coerceAtLeast(0)
-                            val fadeOut = if (fadeOutUs > 0) (remainingUs.toFloat() / fadeOutUs).coerceIn(0f, 1f) else 1f
+                            val fadeOut = shapeFade(
+                                if (fadeOutUs > 0) (remainingUs.toFloat() / fadeOutUs).coerceIn(0f, 1f) else 1f,
+                                clip.fadeCurve,
+                            )
                             var gain = clip.volume * minOf(fadeIn, fadeOut) * gainScale
                             if (clip.ducking) {
                                 val absUs = clipStartUs + elapsedUs

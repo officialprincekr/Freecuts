@@ -1,8 +1,10 @@
 import { SheetHeader } from "./shared";
-import { setAudioStrip, setDucking, type Clip, type Project } from "../model";
+import { fpsOf, removeRanges, setAudioStrip, setDucking, setFadeCurve, type Clip, type Project } from "../model";
+import { detectSilence } from "../silence";
+import { toast } from "../../toast";
 import type { Selection } from "./shared";
 
-export function AudioSheet({ project, selected, selection, onChange, onClose }: { project: Project; selected: Clip; selection: Selection; onChange: (p: Project) => void; onClose: () => void }) {
+export function AudioSheet({ project, selected, selection, onChange, onClose, mediaUrl }: { project: Project; selected: Clip; selection: Selection; onChange: (p: Project) => void; onClose: () => void; mediaUrl: string | null }) {
         const strip = (selected.audio_strip ?? {}) as Record<string, unknown>;
         const number = (key: string, fallback: number) =>
           typeof strip[key] === "number" ? (strip[key] as number) : fallback;
@@ -84,6 +86,61 @@ export function AudioSheet({ project, selected, selection, onChange, onClose }: 
                   />
                 </label>
               ))}
+
+              <h3 className="section-title">Fade curve</h3>
+              <label className="hint" style={{ display: "block", marginTop: 6 }}>
+                Shape{" "}
+                <select
+                  value={selected.fade_curve ?? "linear"}
+                  aria-label="Fade curve shape"
+                  onChange={(e) =>
+                    onChange(setFadeCurve(project, selection.trackId, selection.clipId, e.target.value) ?? project)
+                  }
+                >
+                  <option value="linear">Linear</option>
+                  <option value="equal">Equal power</option>
+                  <option value="smooth">Smooth</option>
+                </select>
+              </label>
+
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!mediaUrl}
+                  onClick={async () => {
+                    if (!mediaUrl) return;
+                    try {
+                      const fps = fpsOf(project.timeline);
+                      const ranges = await detectSilence(mediaUrl, fps);
+                      const clipStart = selected.start;
+                      const clipEnd = selected.start + selected.duration;
+                      const tl = ranges
+                        .map((r) => ({
+                          startFrame: clipStart + (r.startFrame - selected.source_in),
+                          endFrame: clipStart + (r.endFrame - selected.source_in),
+                        }))
+                        .filter((r) => r.endFrame > clipStart && r.startFrame < clipEnd)
+                        .map((r) => ({
+                          startFrame: Math.max(clipStart, r.startFrame),
+                          endFrame: Math.min(clipEnd, r.endFrame),
+                        }))
+                        .filter((r) => r.endFrame > r.startFrame);
+                      if (tl.length === 0) {
+                        toast("No silence found in this clip");
+                        return;
+                      }
+                      onChange(removeRanges(project, selection.trackId, tl));
+                      toast(`Removed ${tl.length} silent section${tl.length === 1 ? "" : "s"}`);
+                      onClose();
+                    } catch {
+                      toast("Could not analyse this clip's audio");
+                    }
+                  }}
+                >
+                  Remove silence
+                </button>
+              </div>
 
               <h3 className="section-title">Ducking</h3>
               <label className="hint" style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>

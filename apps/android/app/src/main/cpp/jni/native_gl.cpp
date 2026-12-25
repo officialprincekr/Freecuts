@@ -103,6 +103,14 @@ Java_com_freecuts_app_nle_engine_NativeGl_setEffects(
 }
 
 JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_setWheels(
+    JNIEnv*, jclass, jlong handle, jfloat lift, jfloat gamma, jfloat gain, jfloat curve) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.setWheels(lift, gamma, gain, curve);
+}
+
+JNIEXPORT void JNICALL
 Java_com_freecuts_app_nle_engine_NativeGl_drawOnly(JNIEnv*, jclass, jlong handle, jint texture) {
     Engine* engine = fromHandle(handle);
     if (engine == nullptr) return;
