@@ -1,7 +1,11 @@
+#include <jni.h>
+#include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <EGL/eglplatform.h>
+#include <GLES3/gl3.h>
+#include <android/log.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
-#include <jni.h>
 
 #include "gl/egl_core.h"
 #include "gl/gl_renderer.h"
