@@ -316,7 +316,7 @@ class Exporter(private val context: Context) {
             extractor.selectTrack(audioTrack)
             val srcStartUs = clip.sourceIn * 1_000_000L / fps
             if (srcStartUs > 0) {
-                extractor.seekTo(srcStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC_FRAME)
+                extractor.seekTo(srcStartUs, 0 /* SEEK_TO_PREVIOUS_SYNC_FRAME */)
             }
             val mime = audioTrackFormat.getString(MediaFormat.KEY_MIME) ?: "audio/raw"
             val decoder = MediaCodec.createDecoderByType(mime)
@@ -545,7 +545,7 @@ class Exporter(private val context: Context) {
         }
         extractor.selectTrack(trackIndex)
         if (startUs > 0) {
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC_FRAME)
+            extractor.seekTo(startUs, 0 /* SEEK_TO_PREVIOUS_SYNC_FRAME */)
         }
         val mime = trackFormat.getString(MediaFormat.KEY_MIME) ?: "video/avc"
         val decoder = MediaCodec.createDecoderByType(mime)
