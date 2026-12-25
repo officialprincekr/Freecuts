@@ -10,6 +10,9 @@
 #include "gl/egl_core.h"
 #include "gl/gl_renderer.h"
 
+#define LOG_TAG "FreeCutsEgl"
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
 namespace {
 
 using PresentationTimeFn = void (*)(EGLDisplay dpy, EGLSurface surface, khronos_stime_nanoseconds_t ns);
