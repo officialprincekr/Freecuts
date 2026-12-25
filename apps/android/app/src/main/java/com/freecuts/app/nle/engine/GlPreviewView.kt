@@ -20,6 +20,15 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
     private var thread: RenderThread? = null
     private var pendingUri: Uri? = null
     @Volatile private var adjustments = floatArrayOf(0f, 1f, 1f, 0f)
+    @Volatile private var fxChroma = false
+    @Volatile private var fxR = 0f
+    @Volatile private var fxG = 1f
+    @Volatile private var fxB = 0f
+    @Volatile private var fxTolerance = 0.35f
+    @Volatile private var fxFilter = 0
+    @Volatile private var fxStabilize = false
+    @Volatile private var fxVibrance = 0f
+    @Volatile private var fxTemperature = 0f
     var onError: ((String) -> Unit)? = null
 
     init {
@@ -43,8 +52,17 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
     }
 
     /** Live chroma key / LUT look / stabilization for the current clip. */
-    fun setEffects(chromaEnabled: Boolean, keyR: Float, keyG: Float, keyB: Float, tolerance: Float, filter: Int, stabilize: Boolean) {
-        thread?.setEffects(chromaEnabled, keyR, keyG, keyB, tolerance, filter, stabilize)
+    fun setEffects(chromaEnabled: Boolean, keyR: Float, keyG: Float, keyB: Float, tolerance: Float, filter: Int, stabilize: Boolean, vibrance: Float = 0f, temperature: Float = 0f) {
+        fxChroma = chromaEnabled
+        fxR = keyR
+        fxG = keyG
+        fxB = keyB
+        fxTolerance = tolerance
+        fxFilter = filter
+        fxStabilize = stabilize
+        fxVibrance = vibrance
+        fxTemperature = temperature
+        thread?.setEffects(chromaEnabled, keyR, keyG, keyB, tolerance, filter, stabilize, vibrance, temperature)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -53,6 +71,7 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         thread = t
         val a = adjustments
         t.setAdjustments(a[0], a[1], a[2], a[3].toInt())
+        t.setEffects(fxChroma, fxR, fxG, fxB, fxTolerance, fxFilter, fxStabilize, fxVibrance, fxTemperature)
         pendingUri?.let(t::setMedia)
         t.start()
     }
@@ -90,6 +109,8 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
         @Volatile private var chromaTolerance = 0.35f
         @Volatile private var filterCode = 0
         @Volatile private var stabilize = false
+        @Volatile private var vibrance = 0f
+        @Volatile private var temperature = 0f
 
         override fun run() {
             val handle = NativeGl.init(surface)
@@ -146,7 +167,7 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
             rotationDeg = rotation
         }
 
-        fun setEffects(enabled: Boolean, r: Float, g: Float, b: Float, tolerance: Float, filter: Int, stab: Boolean) {
+        fun setEffects(enabled: Boolean, r: Float, g: Float, b: Float, tolerance: Float, filter: Int, stab: Boolean, vib: Float = 0f, temp: Float = 0f) {
             chromaEnabled = enabled
             keyR = r
             keyG = g
@@ -154,6 +175,8 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
             chromaTolerance = tolerance
             filterCode = filter
             stabilize = stab
+            vibrance = vib
+            temperature = temp
         }
 
         fun setSurfaceSize(width: Int, height: Int) {
@@ -297,6 +320,8 @@ class GlPreviewView(context: Context) : SurfaceView(context), SurfaceHolder.Call
                 chromaTolerance,
                 filterCode,
                 if (stabilize) 1 else 0,
+                vibrance,
+                temperature,
             )
             NativeGl.draw(handle, texture)
         }

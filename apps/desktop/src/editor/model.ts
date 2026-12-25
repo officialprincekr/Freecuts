@@ -26,6 +26,10 @@ export interface Clip {
   contrast?: number;
   /** Video: saturation multiplier (0 .. 2). Default 1. */
   saturation?: number;
+  /** Video: vibrance (-1 .. 1), saturation that protects skin tones. Default 0. */
+  vibrance?: number;
+  /** Video: warm (+) / cool (-) tint (-1 .. 1). Default 0. */
+  temperature?: number;
   /** Video: rotation degrees (0, 90, 180, 270). Default 0. */
   rotation?: number;
   /** Text: caption text content. */
@@ -373,6 +377,34 @@ export function setSaturation(
   const found = findClip(next, trackId, clipId);
   if (!found) return null;
   found[1].saturation = Math.min(2, Math.max(0, saturation));
+  return next;
+}
+
+/** Video: set vibrance (-1 .. 1). */
+export function setVibrance(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  vibrance: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].vibrance = Math.min(1, Math.max(-1, vibrance));
+  return next;
+}
+
+/** Video: set temperature tint (-1 cool .. 1 warm). */
+export function setTemperature(
+  project: Project,
+  trackId: number,
+  clipId: number,
+  temperature: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  found[1].temperature = Math.min(1, Math.max(-1, temperature));
   return next;
 }
 

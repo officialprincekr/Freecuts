@@ -24,7 +24,15 @@ public:
     void setAdjustments(float brightness, float contrast, float saturation, int rotationDeg);
     /// Chroma key + LUT look + stabilization crop applied when drawing.
     void setEffects(int chromaEnabled, float keyR, float keyG, float keyB,
-                    float tolerance, int filter, int stabilize);
+                    float tolerance, int filter, int stabilize,
+                    float vibrance, float temperature);
+    /// Draws a textured quad (PiP external texture or uploaded RGBA bitmap)
+    /// blended over the current frame. cx/cy in NDC, sx/sy half-size in NDC.
+    void drawOverlay(GLuint texture, float cx, float cy, float sx, float sy,
+                     float alpha, bool external);
+    /// Uploads an RGBA8 bitmap as a new 2D texture; returns its id (0 on fail).
+    GLuint uploadRgba(int width, int height, const unsigned char* pixels);
+    void deleteTexture(GLuint texture);
     /// `texture` must be a bound GL_TEXTURE_EXTERNAL_OES texture.
     void draw(GLuint texture);
     void release();
@@ -46,6 +54,8 @@ private:
     GLint uTolerance_ = -1;
     GLint uFilter_ = -1;
     GLint uStabilize_ = -1;
+    GLint uVibrance_ = -1;
+    GLint uTemperature_ = -1;
     int viewport_[4] = {0, 0, 0, 0};
     float st_[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     float brightness_ = 0.f;
@@ -59,4 +69,12 @@ private:
     float tolerance_ = 0.35f;
     int filter_ = 0;
     int stabilize_ = 0;
+    float vibrance_ = 0.f;
+    float temperature_ = 0.f;
+    GLuint overlayExt_ = 0;
+    GLuint overlay2d_ = 0;
+    GLint ovExtPos_ = -1, ovExtTex_ = -1, ovExtCenter_ = -1, ovExtScale_ = -1, ovExtAlpha_ = -1, ovExtSt_ = -1, ovExtSampler_ = -1;
+    GLint ov2dPos_ = -1, ov2dTex_ = -1, ov2dCenter_ = -1, ov2dScale_ = -1, ov2dAlpha_ = -1, ov2dSt_ = -1, ov2dSampler_ = -1;
+    int surfaceW_ = 0;
+    int surfaceH_ = 0;
 };

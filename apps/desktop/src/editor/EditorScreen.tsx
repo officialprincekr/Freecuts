@@ -44,6 +44,8 @@ import {
   setBrightness,
   setContrast,
   setSaturation,
+  setVibrance,
+  setTemperature,
   setRotation,
   setStabilize,
   setDucking,
@@ -475,9 +477,15 @@ export function EditorScreen({
   const mediaPath = ((selected?.media_path ?? clipAtPlayhead?.media_path) as string | undefined) ?? null;
   const mediaSrc = mediaPath ? assetSrc(mediaPath) : null;
   const previewClip = selected ?? clipAtPlayhead;
-  const previewFilter = previewClip
-    ? `brightness(${1 + (previewClip.brightness ?? 0)}) contrast(${previewClip.contrast ?? 1}) saturate(${previewClip.saturation ?? 1})`
-    : undefined;
+  const previewFilter = (() => {
+    if (!previewClip) return undefined;
+    const sat = (previewClip.saturation ?? 1) * (1 + (previewClip.vibrance ?? 0) * 0.5);
+    const base = `brightness(${1 + (previewClip.brightness ?? 0)}) contrast(${previewClip.contrast ?? 1}) saturate(${sat})`;
+    const temp = previewClip.temperature ?? 0;
+    if (temp > 0) return `${base} sepia(${temp * 0.35})`;
+    if (temp < 0) return `${base} hue-rotate(${temp * 12}deg)`;
+    return base;
+  })();
   const previewTransform = previewClip?.stabilize ? "scale(1.08)" : undefined;
 
   // Follow the playhead in the preview player.
@@ -2545,6 +2553,7 @@ export function EditorScreen({
 
               {(
                 [
+                  ["normalize_loudness", "Normalize loudness"],
                   ["noise_reduction_enabled", "Noise reduction"],
                   ["voice_isolation_enabled", "Voice isolation"],
                   ["room_tone_match", "Room tone match"],
@@ -2563,7 +2572,7 @@ export function EditorScreen({
               <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
                 <button
                   className="btn"
-                  onClick={() => update({ gain_db: 0, pan: 0, fades: { fade_in: 0, fade_out: 0 }, noise_reduction_enabled: false, voice_isolation_enabled: false, room_tone_match: false })}
+                  onClick={() => update({ gain_db: 0, pan: 0, fades: { fade_in: 0, fade_out: 0 }, normalize_loudness: false, noise_reduction_enabled: false, voice_isolation_enabled: false, room_tone_match: false })}
                 >
                   Reset
                 </button>
@@ -2622,6 +2631,36 @@ export function EditorScreen({
                 onChange={(e) => {
                   const v = Number(e.target.value) / 100;
                   onChange(setSaturation(project, selection.trackId, selection.clipId, v) ?? project);
+                }}
+              />
+            </label>
+
+            <label className="hint" style={{ display: "block", marginTop: 10 }}>
+              Vibrance {Number(selected.vibrance ?? 0).toFixed(2)}
+              <input
+                type="range"
+                min={-100}
+                max={100}
+                defaultValue={Math.round((selected.vibrance ?? 0) * 100)}
+                style={{ width: "100%" }}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  onChange(setVibrance(project, selection.trackId, selection.clipId, v) ?? project);
+                }}
+              />
+            </label>
+
+            <label className="hint" style={{ display: "block", marginTop: 10 }}>
+              Temperature {Number(selected.temperature ?? 0).toFixed(2)}
+              <input
+                type="range"
+                min={-100}
+                max={100}
+                defaultValue={Math.round((selected.temperature ?? 0) * 100)}
+                style={{ width: "100%" }}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  onChange(setTemperature(project, selection.trackId, selection.clipId, v) ?? project);
                 }}
               />
             </label>

@@ -1,7 +1,11 @@
 package com.freecuts.app.nle.engine
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.SurfaceTexture
+import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -253,6 +257,93 @@ class Exporter(private val context: Context) {
 
         var lastVideoPtsUs = -1L
 
+        // Composite caches: text bitmap textures + the live PiP decoder.
+        val textTextures = mutableMapOf<String, Int>()
+        var pipDecoder: PipDecoder? = null
+        var pipClipId: String? = null
+
+        fun textTextureFor(clip: NleClip): Int {
+            textTextures[clip.id]?.let { return it }
+            val text = clip.text ?: return 0
+            val w = 1024
+            val h = 256
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = 56f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
+                setShadowLayer(6f, 0f, 2f, android.graphics.Color.BLACK)
+            }
+            while (paint.measureText(text) > w - 64f && paint.textSize > 18f) {
+                paint.textSize *= 0.9f
+            }
+            canvas.drawText(text, w / 2f, h * 0.62f, paint)
+            val pixels = IntArray(w * h)
+            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            val bytes = ByteArray(w * h * 4)
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                bytes[i * 4] = ((p shr 16) and 0xFF).toByte()
+                bytes[i * 4 + 1] = ((p shr 8) and 0xFF).toByte()
+                bytes[i * 4 + 2] = (p and 0xFF).toByte()
+                bytes[i * 4 + 3] = ((p ushr 24) and 0xFF).toByte()
+            }
+            bmp.recycle()
+            val tex = NativeGl.uploadRgba(handle, w, h, bytes)
+            if (tex != 0) textTextures[clip.id] = tex
+            return tex
+        }
+
+        fun drawOverlays(timelineFrame: Int) {
+            // Picture-in-picture (top-right), decoded step-wise alongside Main.
+            val pip = project.tracks
+                .filter { it.kind == TrackKind.Pip }
+                .flatMap { it.clips }
+                .firstOrNull { timelineFrame in it.start until it.end && it.mediaPath != null }
+            if (pip != null && pip.mediaPath != null) {
+                try {
+                    if (pipClipId != pip.id) {
+                        pipDecoder?.close()
+                        pipDecoder = PipDecoder(context, handle, Uri.parse(pip.mediaPath!!), pip.sourceIn * 1_000_000L / fps)
+                        pipClipId = pip.id
+                    }
+                    val rel = timelineFrame - pip.start
+                    val srcFrame = pip.sourceIn + (rel * pip.speedMilli / 1000)
+                    val targetUs = srcFrame.toLong() * 1_000_000L / fps
+                    val dec = pipDecoder
+                    if (dec != null) {
+                        dec.pumpUntil(targetUs)
+                        if (dec.hasFrame) {
+                            dec.surfaceTexture.updateTexImage()
+                            val m = FloatArray(16)
+                            dec.surfaceTexture.getTransformMatrix(m)
+                            NativeGl.setTransform(handle, m)
+                            NativeGl.drawOverlay(handle, dec.texture, 0.52f, 0.52f, 0.44f, 0.25f, 1f, 1)
+                        }
+                    }
+                } catch (e: Exception) {
+                    // PiP is best-effort: a failed overlay never blocks export.
+                }
+            }
+            // Text clips (bottom-centre).
+            val texts = project.tracks
+                .filter { it.kind == TrackKind.Text }
+                .flatMap { it.clips }
+                .filter { timelineFrame in it.start until it.end && !it.text.isNullOrBlank() }
+            for (tc in texts) {
+                try {
+                    val tex = textTextureFor(tc)
+                    if (tex != 0) {
+                        NativeGl.drawOverlay(handle, tex, 0f, -0.60f, 0.85f, 0.28f, 1f, 0)
+                    }
+                } catch (e: Exception) {
+                    // Skip a broken text overlay, keep exporting.
+                }
+            }
+        }
+
         fun awaitAndDraw(timelineFrame: Int, clip: NleClip, updateTexture: Boolean = true) {
             if (updateTexture) {
                 synchronized(frameLock) {
@@ -268,12 +359,24 @@ class Exporter(private val context: Context) {
                 st.getTransformMatrix(matrix)
                 NativeGl.setTransform(handle, matrix)
             }
-            NativeGl.setAdjustments(handle, clip.brightness, clip.contrast, clip.saturation, clip.rotation)
+            // An active Adjust-track clip overrides the base clip's grading.
+            val adjClip = project.tracks
+                .firstOrNull { it.kind == TrackKind.Adjust }
+                ?.clips?.firstOrNull { timelineFrame in it.start until it.end }
+            NativeGl.setAdjustments(
+                handle,
+                adjClip?.brightness ?: clip.brightness,
+                adjClip?.contrast ?: clip.contrast,
+                adjClip?.saturation ?: clip.saturation,
+                adjClip?.rotation ?: clip.rotation,
+            )
             NativeGl.setClipEffects(handle, clip)
             val ptsUs = timelineFrame.toLong() * 1_000_000L / fps
             if (ptsUs <= lastVideoPtsUs) return
             lastVideoPtsUs = ptsUs
-            NativeGl.drawToEncoder(handle, texture, ptsUs * 1000)
+            NativeGl.drawOnly(handle, texture)
+            drawOverlays(timelineFrame)
+            NativeGl.finishFrame(handle, ptsUs * 1000)
             drainVideoEncoder(false)
             onProgress((timelineFrame + 1).toFloat() / total)
         }
@@ -290,7 +393,87 @@ class Exporter(private val context: Context) {
         }
 
         // ---------- Decode + encode audio for a clip (gain + fades) ----------
-        fun decodeAndEncodeAudio(uri: Uri, clip: NleClip) {
+        /** First pass for loudness normalize: peak sample magnitude (0..1). */
+        fun measurePeak(uri: Uri, clip: NleClip): Float {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(context, uri, null)
+            } catch (e: Exception) {
+                extractor.release()
+                return 0f
+            }
+            var track = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                if (f.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    track = i
+                    format = f
+                    break
+                }
+            }
+            if (track < 0 || format == null) {
+                extractor.release()
+                return 0f
+            }
+            extractor.selectTrack(track)
+            val srcStartUs = clip.sourceIn * 1_000_000L / fps
+            if (srcStartUs > 0) extractor.seekTo(srcStartUs, 0 /* SEEK_TO_PREVIOUS_SYNC_FRAME */)
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: "audio/raw"
+            val decoder = MediaCodec.createDecoderByType(mime)
+            decoder.configure(format, null, null, 0)
+            decoder.start()
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var peak = 0f
+            try {
+                while (true) {
+                    if (!inputDone) {
+                        val inIndex = decoder.dequeueInputBuffer(10_000)
+                        if (inIndex >= 0) {
+                            val buffer = decoder.getInputBuffer(inIndex)
+                            val size = if (buffer != null) extractor.readSampleData(buffer, 0) else -1
+                            if (size < 0) {
+                                decoder.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                decoder.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                    val outIndex = decoder.dequeueOutputBuffer(info, 10_000)
+                    if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        if (inputDone) break else continue
+                    }
+                    if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) continue
+                    if (outIndex >= 0 && info.size > 0) {
+                        val buf = decoder.getOutputBuffer(outIndex)
+                        if (buf != null) {
+                            var i = info.offset
+                            val end = info.offset + info.size - 1
+                            while (i < end) {
+                                val raw = (buf.get(i).toInt() and 0xFF) or (buf.get(i + 1).toInt() shl 8)
+                                val amp = kotlin.math.abs(raw.toShort().toInt()) / 32768f
+                                if (amp > peak) peak = amp
+                                i += 2
+                            }
+                        }
+                        decoder.releaseOutputBuffer(outIndex, false)
+                    }
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            } catch (e: Exception) {
+                // Peak unknown: export without normalization gain.
+            } finally {
+                try { decoder.stop() } catch (e: Exception) { }
+                decoder.release()
+                extractor.release()
+            }
+            return peak
+        }
+
+        fun decodeAndEncodeAudio(uri: Uri, clip: NleClip, gainScale: Float = 1f) {
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(context, uri, null)
@@ -367,7 +550,7 @@ class Exporter(private val context: Context) {
                             val fadeIn = if (fadeInUs > 0) (elapsedUs.toFloat() / fadeInUs).coerceIn(0f, 1f) else 1f
                             val remainingUs = (clipDurationUs - elapsedUs).coerceAtLeast(0)
                             val fadeOut = if (fadeOutUs > 0) (remainingUs.toFloat() / fadeOutUs).coerceIn(0f, 1f) else 1f
-                            var gain = clip.volume * minOf(fadeIn, fadeOut)
+                            var gain = clip.volume * minOf(fadeIn, fadeOut) * gainScale
                             if (clip.ducking) {
                                 val absUs = clipStartUs + elapsedUs
                                 val ducked = duckWindows.any { absUs in it.first until it.second }
@@ -456,7 +639,14 @@ class Exporter(private val context: Context) {
                 .filter { it.mediaPath != null && it.start < total }
                 .sortedBy { it.start }
             for (clip in audioClips) {
-                decodeAndEncodeAudio(Uri.parse(clip.mediaPath!!), clip)
+                val uri = Uri.parse(clip.mediaPath!!)
+                val gainScale = if (clip.normalizeLoudness) {
+                    val peak = measurePeak(uri, clip)
+                    if (peak > 0.001f) (0.99f / peak).coerceAtMost(4f) else 1f
+                } else {
+                    1f
+                }
+                decodeAndEncodeAudio(uri, clip, gainScale)
             }
             // Remaining black frames
             while (cursor < total) writeBlack(cursor++)
@@ -465,6 +655,12 @@ class Exporter(private val context: Context) {
             drainAudioEncoder(true)
             if (muxerStarted) muxer.stop()
         } finally {
+            try {
+                pipDecoder?.close()
+                for ((_, tex) in textTextures) NativeGl.deleteTexture(handle, tex)
+            } catch (e: Exception) {
+                // Texture cleanup is best-effort.
+            }
             st.setOnFrameAvailableListener(null)
             decoderSurface.release()
             st.release()
@@ -584,5 +780,102 @@ class Exporter(private val context: Context) {
             decoder.release()
             extractor.release()
         }
+    }
+}
+
+/**
+ * Step-wise PiP decoder: decodes a PiP clip's video into its own
+ * SurfaceTexture on demand, so the exporter can overlay the frame that
+ * matches the current output frame. Best-effort (checkpoint failures are
+ * swallowed by the caller).
+ */
+private class PipDecoder(
+    context: Context,
+    private val handle: Long,
+    uri: Uri,
+    startUs: Long,
+) {
+    val texture: Int = NativeGl.createTexture(handle)
+    val surfaceTexture: SurfaceTexture = SurfaceTexture(texture)
+    private val surface: Surface = Surface(surfaceTexture)
+    private val extractor = MediaExtractor()
+    private val decoder: MediaCodec
+    private var inputDone = false
+    private var ended = false
+    private val info = MediaCodec.BufferInfo()
+
+    var hasFrame = false
+        private set
+    private var lastPtsUs = -1L
+
+    init {
+        extractor.setDataSource(context, uri, null)
+        var trackIndex = -1
+        var trackFormat: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val f = extractor.getTrackFormat(i)
+            if (f.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) {
+                trackIndex = i
+                trackFormat = f
+                break
+            }
+        }
+        require(trackIndex >= 0 && trackFormat != null) { "no video track" }
+        extractor.selectTrack(trackIndex)
+        if (startUs > 0) {
+            extractor.seekTo(startUs, 0 /* SEEK_TO_PREVIOUS_SYNC_FRAME */)
+        }
+        val mime = trackFormat!!.getString(MediaFormat.KEY_MIME) ?: "video/avc"
+        decoder = MediaCodec.createDecoderByType(mime)
+        decoder.configure(trackFormat, surface, null, 0)
+        decoder.start()
+    }
+
+    /** Decodes forward until a frame at or past [targetUs] has been rendered. */
+    fun pumpUntil(targetUs: Long) {
+        if (ended) return
+        var guard = 0
+        while (guard++ < 120) {
+            if (!inputDone) {
+                val inIndex = decoder.dequeueInputBuffer(10_000)
+                if (inIndex >= 0) {
+                    val buffer = decoder.getInputBuffer(inIndex)
+                    val size = if (buffer != null) extractor.readSampleData(buffer, 0) else -1
+                    if (size < 0) {
+                        decoder.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        decoder.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
+                        extractor.advance()
+                    }
+                }
+            }
+            val outIndex = decoder.dequeueOutputBuffer(info, 10_000)
+            if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                if (inputDone) break else continue
+            }
+            if (outIndex >= 0) {
+                val render = info.size > 0
+                decoder.releaseOutputBuffer(outIndex, render)
+                if (render) {
+                    hasFrame = true
+                    lastPtsUs = info.presentationTimeUs
+                    if (lastPtsUs >= targetUs) break
+                }
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                    ended = true
+                    break
+                }
+            }
+        }
+    }
+
+    fun close() {
+        try { decoder.stop() } catch (e: Exception) { }
+        try { decoder.release() } catch (e: Exception) { }
+        try { extractor.release() } catch (e: Exception) { }
+        try { surface.release() } catch (e: Exception) { }
+        try { surfaceTexture.release() } catch (e: Exception) { }
+        try { NativeGl.deleteTexture(handle, texture) } catch (e: Exception) { }
     }
 }

@@ -33,6 +33,8 @@ uniform vec3 uKeyColor;
 uniform float uTolerance;
 uniform int uFilter;
 uniform int uStabilize;
+uniform float uVibrance;
+uniform float uTemperature;
 in vec2 vTex;
 out vec4 fragColor;
 void main() {
@@ -49,8 +51,11 @@ void main() {
     }
     vec3 c = texture(uTex, uv).rgb;
     c = (c - 0.5) * uContrast + 0.5 + uBrightness;
+    c *= vec3(1.0 + 0.10 * uTemperature, 1.0, 1.0 - 0.10 * uTemperature);
+    c = clamp(c, 0.0, 1.0);
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(luma), c, uSaturation);
+    c = mix(vec3(luma), c, 1.0 + uVibrance * 0.5);
     if (uFilter == 1) {
         c = clamp(c * vec3(1.10, 1.0, 0.90) + vec3(0.03, 0.0, 0.0), 0.0, 1.0);
     } else if (uFilter == 2) {
@@ -74,6 +79,44 @@ void main() {
         c = mix(despill, c, alpha);
     }
     fragColor = vec4(clamp(c, 0.0, 1.0), alpha);
+}
+)";
+
+const char* kOverlayVertex = R"(#version 300 es
+uniform mat4 uSt;
+uniform vec2 uCenter;
+uniform vec2 uScale;
+in vec2 aPos;
+in vec2 aTex;
+out vec2 vTex;
+void main() {
+    vTex = (uSt * vec4(aTex, 0.0, 1.0)).xy;
+    gl_Position = vec4(uCenter + aPos * uScale, 0.0, 1.0);
+}
+)";
+
+const char* kOverlayFragExt = R"(#version 300 es
+#extension GL_OES_EGL_image_external_essl3 : require
+precision mediump float;
+uniform samplerExternalOES uTex;
+uniform float uAlpha;
+in vec2 vTex;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uTex, vTex);
+    fragColor = vec4(c.rgb, c.a * uAlpha);
+}
+)";
+
+const char* kOverlayFrag2d = R"(#version 300 es
+precision mediump float;
+uniform sampler2D uTex;
+uniform float uAlpha;
+in vec2 vTex;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uTex, vTex);
+    fragColor = vec4(c.rgb, c.a * uAlpha);
 }
 )";
 
@@ -129,6 +172,44 @@ bool GlRenderer::init() {
     uTolerance_ = glGetUniformLocation(program_, "uTolerance");
     uFilter_ = glGetUniformLocation(program_, "uFilter");
     uStabilize_ = glGetUniformLocation(program_, "uStabilize");
+    uVibrance_ = glGetUniformLocation(program_, "uVibrance");
+    uTemperature_ = glGetUniformLocation(program_, "uTemperature");
+
+    // Overlay programs (PiP external + uploaded RGBA bitmaps).
+    {
+        GLuint ovs = compile(GL_VERTEX_SHADER, kOverlayVertex);
+        GLuint oef = compile(GL_FRAGMENT_SHADER, kOverlayFragExt);
+        GLuint o2f = compile(GL_FRAGMENT_SHADER, kOverlayFrag2d);
+        if (ovs != 0 && oef != 0) {
+            overlayExt_ = glCreateProgram();
+            glAttachShader(overlayExt_, ovs);
+            glAttachShader(overlayExt_, oef);
+            glLinkProgram(overlayExt_);
+            ovExtPos_ = glGetAttribLocation(overlayExt_, "aPos");
+            ovExtTex_ = glGetAttribLocation(overlayExt_, "aTex");
+            ovExtCenter_ = glGetUniformLocation(overlayExt_, "uCenter");
+            ovExtScale_ = glGetUniformLocation(overlayExt_, "uScale");
+            ovExtAlpha_ = glGetUniformLocation(overlayExt_, "uAlpha");
+            ovExtSt_ = glGetUniformLocation(overlayExt_, "uSt");
+            ovExtSampler_ = glGetUniformLocation(overlayExt_, "uTex");
+        }
+        if (ovs != 0 && o2f != 0) {
+            overlay2d_ = glCreateProgram();
+            glAttachShader(overlay2d_, ovs);
+            glAttachShader(overlay2d_, o2f);
+            glLinkProgram(overlay2d_);
+            ov2dPos_ = glGetAttribLocation(overlay2d_, "aPos");
+            ov2dTex_ = glGetAttribLocation(overlay2d_, "aTex");
+            ov2dCenter_ = glGetUniformLocation(overlay2d_, "uCenter");
+            ov2dScale_ = glGetUniformLocation(overlay2d_, "uScale");
+            ov2dAlpha_ = glGetUniformLocation(overlay2d_, "uAlpha");
+            ov2dSt_ = glGetUniformLocation(overlay2d_, "uSt");
+            ov2dSampler_ = glGetUniformLocation(overlay2d_, "uTex");
+        }
+        if (ovs != 0) glDeleteShader(ovs);
+        if (oef != 0) glDeleteShader(oef);
+        if (o2f != 0) glDeleteShader(o2f);
+    }
 
     // Full-screen triangle strip; tex Y is flipped for SurfaceTexture.
     const float quad[] = {
@@ -145,6 +226,8 @@ bool GlRenderer::init() {
 }
 
 void GlRenderer::setSizes(int videoW, int videoH, int surfaceW, int surfaceH) {
+    surfaceW_ = surfaceW;
+    surfaceH_ = surfaceH;
     if (videoW <= 0 || videoH <= 0 || surfaceW <= 0 || surfaceH <= 0) {
         viewport_[0] = 0;
         viewport_[1] = 0;
@@ -181,7 +264,8 @@ void GlRenderer::setAdjustments(float brightness, float contrast, float saturati
 }
 
 void GlRenderer::setEffects(int chromaEnabled, float keyR, float keyG, float keyB,
-                            float tolerance, int filter, int stabilize) {
+                            float tolerance, int filter, int stabilize,
+                            float vibrance, float temperature) {
     chromaEnabled_ = chromaEnabled;
     keyR_ = keyR;
     keyG_ = keyG;
@@ -189,6 +273,8 @@ void GlRenderer::setEffects(int chromaEnabled, float keyR, float keyG, float key
     tolerance_ = tolerance;
     filter_ = filter;
     stabilize_ = stabilize;
+    vibrance_ = vibrance;
+    temperature_ = temperature;
 }
 
 void GlRenderer::draw(GLuint texture) {
@@ -212,6 +298,8 @@ void GlRenderer::draw(GLuint texture) {
     glUniform1f(uTolerance_, tolerance_);
     glUniform1i(uFilter_, filter_);
     glUniform1i(uStabilize_, stabilize_);
+    glUniform1f(uVibrance_, vibrance_);
+    glUniform1f(uTemperature_, temperature_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glEnableVertexAttribArray(static_cast<GLuint>(aPos_));
     glVertexAttribPointer(static_cast<GLuint>(aPos_), 2, GL_FLOAT, GL_FALSE, 16, nullptr);
@@ -222,6 +310,68 @@ void GlRenderer::draw(GLuint texture) {
     glDisableVertexAttribArray(static_cast<GLuint>(aPos_));
     glDisableVertexAttribArray(static_cast<GLuint>(aTex_));
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void GlRenderer::drawOverlay(GLuint texture, float cx, float cy, float sx, float sy,
+                             float alpha, bool external) {
+    GLuint program = external ? overlayExt_ : overlay2d_;
+    if (program == 0 || texture == 0) return;
+    GLint posLoc = external ? ovExtPos_ : ov2dPos_;
+    GLint texLoc = external ? ovExtTex_ : ov2dTex_;
+    GLint centerLoc = external ? ovExtCenter_ : ov2dCenter_;
+    GLint scaleLoc = external ? ovExtScale_ : ov2dScale_;
+    GLint alphaLoc = external ? ovExtAlpha_ : ov2dAlpha_;
+    GLint stLoc = external ? ovExtSt_ : ov2dSt_;
+    GLint samplerLoc = external ? ovExtSampler_ : ov2dSampler_;
+    if (surfaceW_ > 0 && surfaceH_ > 0) glViewport(0, 0, surfaceW_, surfaceH_);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(program);
+    glUniform2f(centerLoc, cx, cy);
+    glUniform2f(scaleLoc, sx, sy);
+    glUniform1f(alphaLoc, alpha);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(external ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D, texture);
+    glUniform1i(samplerLoc, 0);
+    if (external) {
+        glUniformMatrix4fv(stLoc, 1, GL_FALSE, st_);
+    } else {
+        const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        // 2D bitmaps: flip Y so bitmap rows read top-down.
+        const float flipY[16] = {1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1};
+        (void)identity;
+        // aTex Y already runs 0 at first vertex; use flip matrix.
+        glUniformMatrix4fv(stLoc, 1, GL_FALSE, flipY);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glEnableVertexAttribArray(posLoc);
+    glVertexAttribPointer(posLoc, 2, GL_FLOAT, GL_FALSE, 16, nullptr);
+    glEnableVertexAttribArray(texLoc);
+    glVertexAttribPointer(texLoc, 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<void*>(8));
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(posLoc);
+    glDisableVertexAttribArray(texLoc);
+    glDisable(GL_BLEND);
+}
+
+GLuint GlRenderer::uploadRgba(int width, int height, const unsigned char* pixels) {
+    if (width <= 0 || height <= 0 || pixels == nullptr) return 0;
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    if (tex == 0) return 0;
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, pixels);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return tex;
+}
+
+void GlRenderer::deleteTexture(GLuint texture) {
+    if (texture != 0) glDeleteTextures(1, &texture);
 }
 
 void GlRenderer::release() {

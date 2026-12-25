@@ -428,6 +428,8 @@ fun EditorScreen(
                                     adj?.chromaTolerance ?: 0.35f,
                                     NativeGl.filterCode(adj?.lutFilter),
                                     adj?.stabilize ?: false,
+                                    adj?.vibrance ?: 0f,
+                                    adj?.temperature ?: 0f,
                                 )
                             },
                             onRelease = { view -> view.setMedia(null) },
@@ -1119,6 +1121,16 @@ fun EditorScreen(
                                 valueRange = 0f..1f,
                             )
                         }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Normalize loudness", color = NleColors.Text, fontSize = 12.sp)
+                            Spacer(modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = audioClip.normalizeLoudness,
+                                onCheckedChange = { v ->
+                                    updateClip(audioClip.id, { it.copy(normalizeLoudness = v) }, recordUndo = false)
+                                },
+                            )
+                        }
                         if (audioTrack != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Mute ${audioTrack.name} track", color = NleColors.Text, fontSize = 12.sp)
@@ -1197,6 +1209,31 @@ fun EditorScreen(
                             },
                             valueRange = 0f..2f,
                         )
+                        Text(
+                            "Vibrance  %+.2f".format(adjustClip.vibrance),
+                            color = NleColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Slider(
+                            value = adjustClip.vibrance.coerceIn(-1f, 1f),
+                            onValueChange = { v ->
+                                updateClip(adjustClip.id, { it.copy(vibrance = v) }, recordUndo = false)
+                            },
+                            valueRange = -1f..1f,
+                        )
+                        Text(
+                            "Temperature  %+.2f".format(adjustClip.temperature),
+                            color = NleColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Slider(
+                            value = adjustClip.temperature.coerceIn(-1f, 1f),
+                            onValueChange = { v ->
+                                updateClip(adjustClip.id, { it.copy(temperature = v) }, recordUndo = false)
+                            },
+                            valueRange = -1f..1f,
+                        )
+
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("Rotation", color = NleColors.TextMuted, fontSize = 11.sp)
                         Row {

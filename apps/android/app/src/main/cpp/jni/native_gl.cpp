@@ -96,10 +96,59 @@ Java_com_freecuts_app_nle_engine_NativeGl_setAdjustments(
 JNIEXPORT void JNICALL
 Java_com_freecuts_app_nle_engine_NativeGl_setEffects(
     JNIEnv*, jclass, jlong handle, jint chromaEnabled, jfloat keyR, jfloat keyG, jfloat keyB,
-    jfloat tolerance, jint filter, jint stabilize) {
+    jfloat tolerance, jint filter, jint stabilize, jfloat vibrance, jfloat temperature) {
     Engine* engine = fromHandle(handle);
     if (engine == nullptr) return;
-    engine->renderer.setEffects(chromaEnabled, keyR, keyG, keyB, tolerance, filter, stabilize);
+    engine->renderer.setEffects(chromaEnabled, keyR, keyG, keyB, tolerance, filter, stabilize, vibrance, temperature);
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_drawOnly(JNIEnv*, jclass, jlong handle, jint texture) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.draw(static_cast<GLuint>(texture));
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_finishFrame(JNIEnv*, jclass, jlong handle, jlong ptsNanos) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    if (presentationTime) {
+        presentationTime(
+            engine->egl.display(), eglGetCurrentSurface(EGL_DRAW),
+            static_cast<khronos_stime_nanoseconds_t>(ptsNanos));
+    }
+    engine->egl.swapBuffers();
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_drawOverlay(
+    JNIEnv*, jclass, jlong handle, jint texture, jfloat cx, jfloat cy, jfloat sx, jfloat sy,
+    jfloat alpha, jint external) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.drawOverlay(static_cast<GLuint>(texture), cx, cy, sx, sy, alpha, external != 0);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_uploadRgba(
+    JNIEnv* env, jclass, jlong handle, jint width, jint height, jbyteArray pixels) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr || pixels == nullptr) return 0;
+    jsize len = env->GetArrayLength(pixels);
+    if (len < width * height * 4) return 0;
+    jbyte* data = env->GetByteArrayElements(pixels, nullptr);
+    if (data == nullptr) return 0;
+    GLuint tex = engine->renderer.uploadRgba(width, height, reinterpret_cast<unsigned char*>(data));
+    env->ReleaseByteArrayElements(pixels, data, JNI_ABORT);
+    return static_cast<jint>(tex);
+}
+
+JNIEXPORT void JNICALL
+Java_com_freecuts_app_nle_engine_NativeGl_deleteTexture(JNIEnv*, jclass, jlong handle, jint texture) {
+    Engine* engine = fromHandle(handle);
+    if (engine == nullptr) return;
+    engine->renderer.deleteTexture(static_cast<GLuint>(texture));
 }
 
 JNIEXPORT void JNICALL

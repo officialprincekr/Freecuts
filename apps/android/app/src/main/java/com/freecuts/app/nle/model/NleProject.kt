@@ -57,6 +57,12 @@ data class NleClip(
     val ducking: Boolean = false,
     /** Remainder gain while ducked (0 silent .. 1 unity). */
     val duckDepth: Float = 0.35f,
+    /** Extra saturation that protects skin tones (-1..1). */
+    val vibrance: Float = 0f,
+    /** Warm(+)/cool(-) tint (-1..1). */
+    val temperature: Float = 0f,
+    /** Peak-normalize this clip's audio at export. */
+    val normalizeLoudness: Boolean = false,
     /** Text content for clips on a Text track. */
     val text: String? = null,
 ) {
@@ -179,6 +185,9 @@ data class NleProject(
                 c.put("stabilize", clip.stabilize)
                 c.put("ducking", clip.ducking)
                 c.put("duckDepth", clip.duckDepth.toDouble())
+                c.put("vibrance", clip.vibrance.toDouble())
+                c.put("temperature", clip.temperature.toDouble())
+                c.put("normalizeLoudness", clip.normalizeLoudness)
                 c.put("text", clip.text ?: JSONObject.NULL)
                 val ramp = JSONArray()
                 for (p in clip.speedRamp) {
@@ -276,6 +285,9 @@ data class NleProject(
                             stabilize = c.optBoolean("stabilize"),
                             ducking = c.optBoolean("ducking"),
                             duckDepth = c.optDouble("duckDepth", 0.35).toFloat(),
+                            vibrance = c.optDouble("vibrance", 0.0).toFloat(),
+                            temperature = c.optDouble("temperature", 0.0).toFloat(),
+                            normalizeLoudness = c.optBoolean("normalizeLoudness"),
                             text = if (c.isNull("text")) null else c.optString("text"),
                         ),
                     )

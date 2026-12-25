@@ -30,7 +30,32 @@ object NativeGl {
         tolerance: Float,
         filter: Int,
         stabilize: Int,
+        vibrance: Float,
+        temperature: Float,
     )
+
+    /** Draws a frame without swapping (overlays can be blended on top first). */
+    external fun drawOnly(handle: Long, texture: Int)
+
+    /** Presents the drawn frame to the encoder surface at `ptsNanos`. */
+    external fun finishFrame(handle: Long, ptsNanos: Long)
+
+    /** Blends a quad (PiP external texture or uploaded RGBA bitmap) over the frame. */
+    external fun drawOverlay(
+        handle: Long,
+        texture: Int,
+        cx: Float,
+        cy: Float,
+        sx: Float,
+        sy: Float,
+        alpha: Float,
+        external: Int,
+    )
+
+    /** Uploads RGBA8 pixels as a 2D texture; returns the GL texture id (0 on failure). */
+    external fun uploadRgba(handle: Long, width: Int, height: Int, pixels: ByteArray): Int
+
+    external fun deleteTexture(handle: Long, texture: Int)
 
     external fun draw(handle: Long, texture: Int)
 
@@ -55,7 +80,7 @@ object NativeGl {
     /** Applies a clip's chroma key, LUT look and stabilization to the renderer. */
     fun setClipEffects(handle: Long, clip: NleClip?) {
         if (clip == null) {
-            setEffects(handle, 0, 0f, 1f, 0f, 0.35f, 0, 0)
+            setEffects(handle, 0, 0f, 1f, 0f, 0.35f, 0, 0, 0f, 0f)
             return
         }
         val (r, g, b) = if (clip.chromaBlue) Triple(0f, 0f, 1f) else Triple(0f, 1f, 0f)
@@ -66,6 +91,8 @@ object NativeGl {
             clip.chromaTolerance,
             filterCode(clip.lutFilter),
             if (clip.stabilize) 1 else 0,
+            clip.vibrance,
+            clip.temperature,
         )
     }
 }
