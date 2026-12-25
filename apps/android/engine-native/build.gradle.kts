@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.freecuts.engine.native"
+    namespace = "com.freecuts.engine.native_lib"
     compileSdk = 34
 
     defaultConfig {
