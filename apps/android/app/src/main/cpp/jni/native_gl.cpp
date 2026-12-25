@@ -12,6 +12,9 @@
 
 namespace {
 
+using PresentationTimeFn = void (*)(EGLDisplay dpy, EGLSurface surface, khronos_stime_nanoseconds_t ns);
+PresentationTimeFn presentationTime = nullptr;
+
 struct Engine {
     EglCore egl;
     GlRenderer renderer;
@@ -34,6 +37,11 @@ Java_com_freecuts_app_nle_engine_NativeGl_init(JNIEnv* env, jclass, jobject jsur
     if (!ok) {
         delete engine;
         return 0;
+    }
+    presentationTime = reinterpret_cast<PresentationTimeFn>(
+        eglGetProcAddress("eglPresentationTimeANDROID"));
+    if (!presentationTime) {
+        LOGE("eglPresentationTimeANDROID unavailable");
     }
     return reinterpret_cast<jlong>(engine);
 }
@@ -96,9 +104,11 @@ Java_com_freecuts_app_nle_engine_NativeGl_drawToEncoder(
     Engine* engine = fromHandle(handle);
     if (engine == nullptr) return;
     engine->renderer.draw(static_cast<GLuint>(texture));
-    eglPresentationTimeANDROID(
-        engine->egl.display(), eglGetCurrentSurface(EGL_DRAW),
-        static_cast<khronos_stime_nanoseconds_t>(ptsNanos));
+    if (presentationTime) {
+        presentationTime(
+            engine->egl.display(), eglGetCurrentSurface(EGL_DRAW),
+            static_cast<khronos_stime_nanoseconds_t>(ptsNanos));
+    }
     engine->egl.swapBuffers();
 }
 
@@ -112,9 +122,11 @@ Java_com_freecuts_app_nle_engine_NativeGl_clearToEncoder(
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     glClearColor(0.f, 0.f, 0.f, 1.f);
     glClear(GL_COLOR_BUFFER_BIT);
-    eglPresentationTimeANDROID(
-        engine->egl.display(), eglGetCurrentSurface(EGL_DRAW),
-        static_cast<khronos_stime_nanoseconds_t>(ptsNanos));
+    if (presentationTime) {
+        presentationTime(
+            engine->egl.display(), eglGetCurrentSurface(EGL_DRAW),
+            static_cast<khronos_stime_nanoseconds_t>(ptsNanos));
+    }
     engine->egl.swapBuffers();
 }
 
