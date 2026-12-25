@@ -124,6 +124,9 @@ export function EditorScreen({
   const [transitionSheet, setTransitionSheet] = useState(false);
   const [audioSheet, setAudioSheet] = useState(false);
   const [showAdjust, setShowAdjust] = useState(false);
+  const [mediaLibrarySheet, setMediaLibrarySheet] = useState(false);
+  const [libraryMedia, setLibraryMedia] = useState<{ path: string; name: string; size: number }[]>([]);
+  const [libraryRenaming, setLibraryRenaming] = useState<{ path: string; name: string } | null>(null);
   const [captionsSheet, setCaptionsSheet] = useState(false);
   const [stickersSheet, setStickersSheet] = useState(false);
   const [animateSheet, setAnimateSheet] = useState(false);
@@ -195,6 +198,7 @@ export function EditorScreen({
     transitionSheet ||
     audioSheet ||
     showAdjust ||
+    mediaLibrarySheet ||
     captionsSheet ||
     stickersSheet ||
     animateSheet ||
@@ -220,6 +224,7 @@ export function EditorScreen({
     setTransitionSheet(false);
     setAudioSheet(false);
     setShowAdjust(false);
+    setMediaLibrarySheet(false);
     setCaptionsSheet(false);
     setStickersSheet(false);
     setAnimateSheet(false);
@@ -640,6 +645,28 @@ export function EditorScreen({
       }
     } catch {
       setMediaItems([]);
+    }
+  };
+
+  const refreshLibraryMedia = async () => {
+    try {
+      const json = await invoke<string>("list_media");
+      const parsed: unknown = JSON.parse(json);
+      const items = Array.isArray(parsed)
+        ? (parsed as { path: string; name: string; size: number }[])
+        : [];
+      setLibraryMedia(items);
+      for (const item of items) {
+        invoke<string>("media_thumbnail", { path: item.path })
+          .then((thumb) => {
+            if (thumb) {
+              setThumbs((prev) => (prev[item.path] ? prev : { ...prev, [item.path]: thumb }));
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {
+      setLibraryMedia([]);
     }
   };
 
@@ -1342,6 +1369,9 @@ export function EditorScreen({
       <div className="toolbar">
         <button className="tool" onClick={() => setMediaOpen(true)}>
           <Icon name="plus" /> Media
+        </button>
+        <button className="tool" onClick={() => { void refreshLibraryMedia(); setMediaLibrarySheet(true); }}>
+          <Icon name="library" /> Library
         </button>
         <button
           className="tool"
@@ -2565,6 +2595,130 @@ export function EditorScreen({
                 Reset
               </button>
               <button className="btn btn-accent" onClick={() => setShowAdjust(false)}>
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mediaLibrarySheet && (
+        <div className="sheet-backdrop" onClick={() => setMediaLibrarySheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <SheetHeader title="Media Library" icon="library" />
+
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+              <strong>{libraryMedia.length} item{libraryMedia.length === 1 ? "" : "s"}</strong>
+              <button
+                className="btn"
+                onClick={() => { void refreshLibraryMedia(); toast("Library refreshed"); }}
+              >
+                <Icon name="refresh" size={14} /> Refresh
+              </button>
+            </div>
+
+            {libraryMedia.length === 0 ? (
+              <div className="media-empty">
+                <span className="media-empty-icon" aria-hidden="true">
+                  <Icon name="image" size={36} />
+                </span>
+                <p>No media in library</p>
+                <button className="btn btn-accent" onClick={() => setMediaOpen(true)}>
+                  <Icon name="plus" size={14} /> Import media
+                </button>
+              </div>
+            ) : (
+              <div className="media-grid" style={{ gap: 10 }}>
+                {libraryMedia.map((item) => {
+                  const kind = mediaKind(item.name);
+                  const thumb = thumbs[item.path];
+                  const isRenaming = libraryRenaming?.path === item.path;
+                  return (
+                    <div
+                      key={item.path}
+                      className="media-library-item"
+                      onClick={() => {
+                        onChange(addMediaClips(project, [{ kind, name: item.name, path: item.path }], playhead));
+                        setMediaLibrarySheet(false);
+                      }}
+                    >
+                      <div className="media-library-thumb">
+                        {thumb ? (
+                          <img src={assetSrc(thumb)} alt="" />
+                        ) : kind === "image" ? (
+                          <img src={assetSrc(item.path)} alt="" />
+                        ) : (
+                          <Icon name={kind === "audio" ? "audio" : "overlay"} size={26} />
+                        )}
+                      </div>
+                      <div className="media-library-name">
+                        {isRenaming ? (
+                          <input
+                            className="input"
+                            autoFocus
+                            defaultValue={item.name}
+                            onChange={(e) => setLibraryRenaming({ ...libraryRenaming!, name: e.target.value })}
+                            onBlur={() => {
+                              if (libraryRenaming) {
+                                void invoke("rename_media", {
+                                  path: libraryRenaming.path,
+                                  newName: libraryRenaming.name,
+                                })
+                                  .then(() => {
+                                    void refreshLibraryMedia();
+                                    setLibraryRenaming(null);
+                                  })
+                                  .catch(() => toast("Rename failed"));
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.currentTarget.blur();
+                              } else if (e.key === "Escape") {
+                                setLibraryRenaming(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <span className="media-library-name-text">{item.name}</span>
+                        )}
+                        <div className="media-library-actions">
+                          <button
+                            className="icon-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLibraryRenaming({ path: item.path, name: item.name });
+                            }}
+                            title="Rename"
+                          >
+                            <Icon name="edit" size={14} />
+                          </button>
+                          <button
+                            className="icon-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void invoke("delete_media", { path: item.path })
+                                .then(() => {
+                                  void refreshLibraryMedia();
+                                  toast("Media deleted");
+                                })
+                                .catch(() => toast("Delete failed"));
+                            }}
+                            title="Delete"
+                          >
+                            <Icon name="trash" size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="media-library-kind">{kind}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
+              <button className="btn btn-accent" onClick={() => setMediaLibrarySheet(false)}>
                 Done
               </button>
             </div>
