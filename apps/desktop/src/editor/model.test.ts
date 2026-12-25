@@ -1,0 +1,239 @@
+// Focused unit tests for the pure editor model operations.
+// Run with Node's built-in test runner (type stripping, no extra deps):
+//   node --test src/editor/model.test.ts
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  EditHistory,
+  addKeyframe,
+  applyClipTemplate,
+  captureClipTemplate,
+  closeGap,
+  deleteClip,
+  duplicateClip,
+  rippleDeleteClip,
+  setBrightness,
+  setContrast,
+  setDucking,
+  setFadeIn,
+  setFadeOut,
+  setRotation,
+  setSaturation,
+  setSpeed,
+  setSpeedRamp,
+  setStabilize,
+  setTemperature,
+  setVibrance,
+  setVolume,
+  splitClip,
+  totalFrames,
+  trimClip,
+  type Clip,
+  type Project,
+} from "./model.ts";
+
+function baseProject(): Project {
+  return {
+    schema_version: 1,
+    name: "Test",
+    timeline: {
+      fps: { num: 30, den: 1 },
+      tracks: [
+        {
+          id: 1,
+          kind: "Video",
+          name: "V1",
+          locked: false,
+          clips: [
+            {
+              id: 10,
+              name: "A",
+              start: 0,
+              duration: 90,
+              source_in: 0,
+              reversed: false,
+              speed_milli: 1000,
+              freeze_frame: null,
+              media_path: "/media/a.mp4",
+            } as Clip,
+            {
+              id: 11,
+              name: "B",
+              start: 90,
+              duration: 60,
+              source_in: 90,
+              reversed: false,
+              speed_milli: 1000,
+              freeze_frame: null,
+              media_path: "/media/b.mp4",
+            } as Clip,
+          ],
+        },
+      ],
+    },
+  };
+}
+
+describe("splitClip", () => {
+  it("splits duration and source_in at the cut", () => {
+    const next = splitClip(baseProject(), 1, 10, 30);
+    assert.ok(next);
+    const clips = next.timeline.tracks[0].clips;
+    const left = clips.find((c) => c.id === 10)!;
+    const right = clips.find((c) => c.id !== 10)!;
+    assert.equal(left.duration, 30);
+    assert.equal(right.start, 30);
+    assert.equal(right.duration, 60);
+    assert.equal(right.source_in, 30);
+    assert.notEqual(right.id, left.id);
+  });
+
+  it("returns null at/outside clip edges", () => {
+    assert.equal(splitClip(baseProject(), 1, 10, 0), null);
+    assert.equal(splitClip(baseProject(), 1, 10, 90), null);
+    assert.equal(splitClip(baseProject(), 1, 999, 10), null);
+  });
+});
+
+describe("speed", () => {
+  it("setSpeed 2x halves the timeline duration", () => {
+    const next = setSpeed(baseProject(), 1, 10, 2000);
+    assert.ok(next);
+    const clip = next.timeline.tracks[0].clips[0];
+    assert.equal(clip.speed_milli, 2000);
+    assert.equal(clip.duration, 45);
+  });
+
+  it("setSpeedRamp writes monotonic points and clears with null", () => {
+    const next = setSpeedRamp(baseProject(), 1, 10, "Montage");
+    assert.ok(next);
+    const ramp = next.timeline.tracks[0].clips[0].speed_ramp!;
+    assert.ok(ramp.points.length >= 3);
+    for (let i = 1; i < ramp.points.length; i++) {
+      assert.ok(ramp.points[i].frame > ramp.points[i - 1].frame, "frames increase");
+    }
+    const cleared = setSpeedRamp(next, 1, 10, null);
+    assert.equal(cleared!.timeline.tracks[0].clips[0].speed_ramp, null);
+  });
+});
+
+describe("adjustments clamp", () => {
+  it("volume/fades clamp to valid ranges", () => {
+    const p = baseProject();
+    assert.equal(setVolume(p, 1, 10, 5)!.timeline.tracks[0].clips[0].volume, 2);
+    assert.equal(setVolume(p, 1, 10, -1)!.timeline.tracks[0].clips[0].volume, 0);
+    assert.equal(setFadeIn(p, 1, 10, -5)!.timeline.tracks[0].clips[0].fade_in_frames, 0);
+    assert.equal(setFadeOut(p, 1, 10, 12)!.timeline.tracks[0].clips[0].fade_out_frames, 12);
+  });
+
+  it("brightness/contrast/saturation/rotation normalize", () => {
+    const p = baseProject();
+    assert.equal(setBrightness(p, 1, 10, 2)!.timeline.tracks[0].clips[0].brightness, 0.5);
+    assert.equal(setContrast(p, 1, 10, 0)!.timeline.tracks[0].clips[0].contrast, 0.5);
+    assert.equal(setSaturation(p, 1, 10, 9)!.timeline.tracks[0].clips[0].saturation, 2);
+    assert.equal(setRotation(p, 1, 10, 450)!.timeline.tracks[0].clips[0].rotation, 90);
+    assert.equal(setRotation(p, 1, 10, -90)!.timeline.tracks[0].clips[0].rotation, 270);
+  });
+
+  it("vibrance/temperature/stabilize/ducking apply and clamp", () => {
+    const p = baseProject();
+    assert.equal(setVibrance(p, 1, 10, 2)!.timeline.tracks[0].clips[0].vibrance, 1);
+    assert.equal(setTemperature(p, 1, 10, -2)!.timeline.tracks[0].clips[0].temperature, -1);
+    assert.equal(setStabilize(p, 1, 10, true)!.timeline.tracks[0].clips[0].stabilize, true);
+    const ducked = setDucking(p, 1, 10, true, 0.5)!;
+    assert.equal(ducked.timeline.tracks[0].clips[0].ducking, true);
+    assert.equal(ducked.timeline.tracks[0].clips[0].duck_depth, 0.5);
+    assert.equal(setDucking(p, 1, 10, true, 2)!.timeline.tracks[0].clips[0].duck_depth, 1);
+  });
+});
+
+describe("trim and gaps", () => {
+  it("trimClip shifts start/source_in and keeps >= 1 frame", () => {
+    const next = trimClip(baseProject(), 1, 10, 10, -20);
+    assert.ok(next);
+    const clip = next.timeline.tracks[0].clips[0];
+    assert.equal(clip.start, 10);
+    assert.equal(clip.source_in, 10);
+    assert.equal(clip.duration, 60);
+    const min = trimClip(baseProject(), 1, 10, 89, -1000);
+    assert.equal(min!.timeline.tracks[0].clips[0].duration, 1);
+  });
+
+  it("rippleDeleteClip pulls following clips back", () => {
+    const next = rippleDeleteClip(baseProject(), 1, 10);
+    assert.ok(next);
+    const clips = next.timeline.tracks[0].clips;
+    assert.equal(clips.length, 1);
+    assert.equal(clips[0].start, 0);
+  });
+
+  it("closeGap pulls the next clip to the end of this one", () => {
+    const p = baseProject();
+    p.timeline.tracks[0].clips[1].start = 200;
+    const next = closeGap(p, 1, 10);
+    assert.ok(next);
+    assert.equal(next.timeline.tracks[0].clips[1].start, 90);
+  });
+
+  it("deleteClip/duplicates behave and totalFrames tracks the end", () => {
+    const p = baseProject();
+    assert.equal(totalFrames(p), 150);
+    const dup = duplicateClip(p, 1, 10)!;
+    const copy = dup.timeline.tracks[0].clips.find((c) => c.start === 90 && c.id !== 10 && c.id !== 11);
+    assert.ok(copy);
+    assert.equal(deleteClip(p, 1, 999), null);
+  });
+});
+
+describe("keyframes and templates", () => {
+  it("addKeyframe replaces same-frame keys and keeps order", () => {
+    const p = baseProject();
+    const a = addKeyframe(p, 1, 10, "opacity", 10, 0.5)!;
+    const b = addKeyframe(a, 1, 10, "opacity", 10, 0.9)!;
+    const keys = (b.timeline.tracks[0].clips[0].animations as any).opacity.keys;
+    assert.equal(keys.length, 1);
+    assert.equal(keys[0].value, 0.9);
+  });
+
+  it("template capture/apply round-trips style fields", () => {
+    let p = baseProject();
+    p = setBrightness(p, 1, 10, 0.2)!;
+    p = setVolume(p, 1, 10, 0.5)!;
+    p = setStabilize(p, 1, 10, true)!;
+    const clip = p.timeline.tracks[0].clips[0];
+    const tpl = captureClipTemplate(clip, "Warm");
+    assert.equal(tpl.brightness, 0.2);
+    assert.equal(tpl.volume, 0.5);
+    assert.equal(tpl.stabilize, true);
+    const applied = applyClipTemplate(baseProject(), 1, 11, tpl)!;
+    const target = applied.timeline.tracks[0].clips.find((c) => c.id === 11)!;
+    assert.equal(target.brightness, 0.2);
+    assert.equal(target.volume, 0.5);
+    assert.equal(target.stabilize, true);
+  });
+});
+
+describe("EditHistory", () => {
+  it("undo/redo round-trips and caps at 50", () => {
+    const h = new EditHistory();
+    const p0 = baseProject();
+    h.push(p0);
+    const p1 = p0;
+    const back = h.undo(p1);
+    assert.equal(back, p0);
+    assert.equal(h.canUndo(), false);
+    const fwd = h.redo(back!);
+    assert.equal(fwd, p1);
+
+    const h2 = new EditHistory();
+    for (let i = 0; i < 60; i++) h2.push(baseProject());
+    assert.equal(h2.canUndo(), true);
+    let count = 0;
+    let cur: Project | null = baseProject();
+    while (cur) {
+      cur = h2.undo(baseProject());
+      if (cur) count++;
+    }
+    assert.equal(count, 50);
+  });
+});

@@ -46,6 +46,17 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  desktop-model:
+    name: desktop model tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Editor model unit tests (node:test, no deps)
+        run: node --test apps/desktop/src/editor/model.test.ts
+
   docs:
     name: docs & governance
     runs-on: ubuntu-latest
