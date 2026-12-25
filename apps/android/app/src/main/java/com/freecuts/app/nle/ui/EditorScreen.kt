@@ -60,9 +60,14 @@ import com.freecuts.app.nle.engine.WaveformView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.freecuts.app.nle.data.ProjectStore
+import com.freecuts.app.nle.engine.SceneDetect
 import com.freecuts.app.nle.engine.SilenceScan
 import com.freecuts.app.nle.model.ClipTemplate
 import com.freecuts.app.nle.model.Marker
+import com.freecuts.app.nle.model.createNestedClip
+import com.freecuts.app.nle.model.flattenNestedClip
+import com.freecuts.app.nle.model.nestedFirstMedia
+import com.freecuts.app.nle.model.splitClipAt
 import com.freecuts.app.nle.model.removeRanges
 import com.freecuts.app.nle.model.NleClip
 import com.freecuts.app.nle.model.NleProject
@@ -152,6 +157,7 @@ fun EditorScreen(
     var playSpeed by remember { mutableStateOf(1f) }
     var savedAtMs by remember { mutableStateOf(0L) }
     var removingSilence by remember { mutableStateOf(false) }
+    var sceneMsg by remember { mutableStateOf<String?>(null) }
 
     fun applyPreset(presetId: String) {
         val preset = presets.find { it.id == presetId } ?: return
@@ -423,7 +429,7 @@ fun EditorScreen(
                         .border(1.dp, NleColors.Border, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val media = selected?.mediaPath
+                    val media = selected?.mediaPath ?: selected?.let { nestedFirstMedia(project, it) }
                     if (media != null) {
                         AndroidView(
                             factory = { ctx -> GlPreviewView(ctx) },
@@ -550,6 +556,14 @@ fun EditorScreen(
                                 }
                             }
                         }
+                    }
+                    if (sceneMsg != null) {
+                        Text(
+                            sceneMsg ?: "",
+                            color = NleColors.Accent,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
                     }
                     if (project.tracks.isEmpty()) {
                         Text(
@@ -682,7 +696,11 @@ fun EditorScreen(
                         }
                 } else {
                     val clip = selected
-                    listOf("Split", "Speed", "Del", "Extract", "Freeze", "Rev", "Dup", "Audio", "Adjust", "Text")
+                    buildList {
+                        addAll(listOf("Split", "Speed", "Del", "Extract", "Freeze", "Rev", "Dup", "Audio", "Adjust", "Text"))
+                        add(if (clip.nestedId != null) "Flatten" else "Nest")
+                        add("Scenes")
+                    }
                         .forEach { label ->
                             Button(
                                 onClick = {
@@ -699,6 +717,41 @@ fun EditorScreen(
                                             )
                                         }
                                         "Rev" -> updateClip(clip.id) { it.copy(reversed = !it.reversed) }
+                                        "Nest" -> {
+                                            val tr = project.tracks.firstOrNull { t -> t.clips.any { c -> c.id == clip.id } }
+                                            if (tr != null) createNestedClip(project, tr.id, clip.id)?.let { apply(it) }
+                                        }
+                                        "Flatten" -> {
+                                            val tr = project.tracks.firstOrNull { t -> t.clips.any { c -> c.id == clip.id } }
+                                            if (tr != null) flattenNestedClip(project, tr.id, clip.id)?.let { apply(it) }
+                                        }
+                                        "Scenes" -> {
+                                            val mediaPath = clip.mediaPath
+                                            if (mediaPath == null) {
+                                                sceneMsg = "Scene detection needs a media clip"
+                                            } else {
+                                                sceneMsg = "Detecting scenes…"
+                                                scope.launch {
+                                                    try {
+                                                        val cuts = SceneDetect.cuts(context, Uri.parse(mediaPath), clip, project.fps)
+                                                        if (cuts.isEmpty()) {
+                                                            sceneMsg = "No scene cuts found"
+                                                        } else {
+                                                            var p = project
+                                                            for (f in cuts.sortedDescending()) {
+                                                                val tr = p.tracks.firstOrNull { t -> t.clips.any { c -> f > c.start && f < c.end } }
+                                                                val c = tr?.clips?.firstOrNull { f > it.start && f < it.end }
+                                                                if (tr != null && c != null) p = p.splitClipAt(tr.id, c.id, f)
+                                                            }
+                                                            apply(p)
+                                                            sceneMsg = cuts.size.toString() + " scene cut(s) applied"
+                                                        }
+                                                    } catch (ex: Exception) {
+                                                        sceneMsg = "Scene detection failed"
+                                                    }
+                                                }
+                                            }
+                                        }
                                         "Dup" -> {
                                             val copy = clip.copy(
                                                 id = UUID.randomUUID().toString(),

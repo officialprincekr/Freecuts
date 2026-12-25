@@ -81,6 +81,8 @@ data class NleClip(
     val textSizeSp: Float = 0f,
     /** Text colour (ARGB) for text clips. */
     val textColorArgb: Int = -1,
+    /** Compound clip: id into [NleProject.nestedTimelines] (null = plain clip). */
+    val nestedId: String? = null,
     /** Text content for clips on a Text track. */
     val text: String? = null,
 ) {
@@ -185,6 +187,75 @@ fun NleProject.removeRanges(trackId: String, ranges: List<Pair<Int, Int>>): NleP
     return result
 }
 
+/** Wraps a clip into a compound (nested) clip holding its own sub-timeline. */
+fun createNestedClip(project: NleProject, trackId: String, clipId: String): NleProject? {
+    val track = project.tracks.firstOrNull { it.id == trackId } ?: return null
+    val clip = track.clips.firstOrNull { it.id == clipId } ?: return null
+    if (clip.nestedId != null) return null
+    val id = "nested_" + java.util.UUID.randomUUID().toString().take(8)
+    val inner = clip.copy(
+        id = java.util.UUID.randomUUID().toString(),
+        start = 0,
+        nestedId = null,
+    )
+    val innerTrack = NleTrack(
+        id = java.util.UUID.randomUUID().toString(),
+        kind = track.kind,
+        name = clip.name,
+        clips = listOf(inner),
+    )
+    val wrapped = clip.copy(
+        name = clip.name + " (nested)",
+        mediaPath = null,
+        nestedId = id,
+    )
+    return project.copy(
+        tracks = project.tracks.map {
+            if (it.id == trackId) it.copy(clips = it.clips.map { c -> if (c.id == clipId) wrapped else c }) else it
+        },
+        nestedTimelines = project.nestedTimelines + (id to listOf(innerTrack)),
+    )
+}
+
+/** Expands a compound clip back into its inner clips on the same track. */
+fun flattenNestedClip(project: NleProject, trackId: String, clipId: String): NleProject? {
+    val track = project.tracks.firstOrNull { it.id == trackId } ?: return null
+    val clip = track.clips.firstOrNull { it.id == clipId } ?: return null
+    val nestedId = clip.nestedId ?: return null
+    val innerTracks = project.nestedTimelines[nestedId] ?: return null
+    val expanded = innerTracks
+        .filter { it.kind == track.kind }
+        .flatMap { it.clips }
+        .map { inner ->
+            inner.copy(
+                id = java.util.UUID.randomUUID().toString(),
+                start = clip.start + inner.start,
+            )
+        }
+    if (expanded.isEmpty()) return null
+    return project.copy(
+        tracks = project.tracks.map {
+            if (it.id == trackId) {
+                it.copy(clips = (it.clips.filter { c -> c.id != clipId } + expanded).sortedBy { c -> c.start })
+            } else it
+        },
+        nestedTimelines = project.nestedTimelines - nestedId,
+    )
+}
+
+/** First playable media path inside a (possibly nested) clip, for preview. */
+fun nestedFirstMedia(project: NleProject, clip: NleClip, depth: Int = 0): String? {
+    if (depth > 4) return null
+    clip.mediaPath?.let { return it }
+    val innerTracks = clip.nestedId?.let { project.nestedTimelines[it] } ?: return null
+    for (track in innerTracks) {
+        for (inner in track.clips) {
+            nestedFirstMedia(project, inner, depth + 1)?.let { return it }
+        }
+    }
+    return null
+}
+
 /** Returns a copy of this clip with the template's style fields applied. */
 fun NleClip.applyTemplate(t: ClipTemplate): NleClip = copy(
     brightness = t.brightness,
@@ -226,6 +297,8 @@ data class NleProject(
     val fps: Int = 30,
     val tracks: List<NleTrack> = emptyList(),
     val markers: List<Marker> = emptyList(),
+    /** Sub-timelines for compound clips: id -> tracks (serialised mini-projects). */
+    val nestedTimelines: Map<String, List<NleTrack>> = emptyMap(),
 ) {
     val durationFrames: Int
         get() = tracks.flatMap { it.clips }.maxOfOrNull { it.end } ?: 0
@@ -278,6 +351,7 @@ data class NleProject(
                 c.put("fadeCurve", clip.fadeCurve)
                 c.put("textSizeSp", clip.textSizeSp.toDouble())
                 c.put("textColorArgb", clip.textColorArgb)
+                c.put("nestedId", clip.nestedId ?: JSONObject.NULL)
                 c.put("text", clip.text ?: JSONObject.NULL)
                 val ramp = JSONArray()
                 for (p in clip.speedRamp) {
@@ -314,6 +388,11 @@ data class NleProject(
             markersJson.put(mj)
         }
         root.put("markers", markersJson)
+        val nestedJson = JSONObject()
+        for ((id, innerTracks) in nestedTimelines) {
+            nestedJson.put(id, NleProject(name = "nested", tracks = innerTracks).toJson())
+        }
+        root.put("nestedTimelines", nestedJson)
         return root.toString(2)
     }
 
@@ -393,6 +472,7 @@ data class NleProject(
                             fadeCurve = c.optString("fadeCurve", "linear").ifBlank { "linear" },
                             textSizeSp = c.optDouble("textSizeSp", 0.0).toFloat(),
                             textColorArgb = c.optInt("textColorArgb", -1),
+                            nestedId = if (c.isNull("nestedId")) null else c.optString("nestedId").ifBlank { null },
                             text = if (c.isNull("text")) null else c.optString("text"),
                         ),
                     )
@@ -414,12 +494,25 @@ data class NleProject(
                 val mj = markersJson.optJSONObject(i) ?: continue
                 markers.add(Marker(frame = mj.optInt("frame"), label = mj.optString("label", "Marker")))
             }
+            val nested = mutableMapOf<String, List<NleTrack>>()
+            val nestedJson = root.optJSONObject("nestedTimelines")
+            if (nestedJson != null) {
+                val keys = nestedJson.keys()
+                while (keys.hasNext()) {
+                    val id = keys.next()
+                    val raw = nestedJson.optString(id)
+                    if (raw.isNotBlank()) {
+                        nested[id] = runCatching { fromJson(raw).tracks }.getOrDefault(emptyList())
+                    }
+                }
+            }
             return NleProject(
                 version = root.optInt("version", 1),
                 name = root.optString("name", "Untitled"),
                 fps = root.optInt("fps", 30),
                 tracks = tracks,
                 markers = markers,
+                nestedTimelines = nested,
             )
         }
     }

@@ -50,6 +50,8 @@ export interface Clip {
   tone_curve?: number;
   /** Fade shape for fade_in/out: "linear" | "equal" | "smooth". Default linear. */
   fade_curve?: string;
+  /** Compound clip: id of the sub-timeline in project.nested_timelines. */
+  nested_timeline_id?: string;
   [key: string]: unknown;
 }
 
@@ -79,6 +81,8 @@ export interface Project {
   timeline: Timeline;
   /** Timeline bookmarks (click to seek). */
   markers?: Marker[];
+  /** Sub-timelines referenced by compound (nested) clips, by id. */
+  nested_timelines?: Record<string, Timeline>;
   aspect?: [number, number] | null;
   cover?: number | null;
   canvas_color?: string | null;
@@ -1176,6 +1180,84 @@ export function removeRanges(
     if (removed) next = removed;
   }
   return next;
+}
+
+/** Wraps a clip into a compound (nested) clip holding its own sub-timeline. */
+export function createNestedClip(
+  project: Project,
+  trackId: number,
+  clipId: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [, clip] = found;
+  if (clip.nested_timeline_id) return null;
+  const id = `nested_${nextClipId(next)}_${Math.floor(clip.start)}`;
+  const inner: Clip = {
+    ...(JSON.parse(JSON.stringify(clip)) as Clip),
+    id: nextClipId(next),
+    start: 0,
+  };
+  next.nested_timelines = {
+    ...(next.nested_timelines ?? {}),
+    [id]: {
+      fps: { ...next.timeline.fps },
+      tracks: [{ id: 1, kind: found[0].kind, name: clip.name, locked: false, clips: [inner] }],
+    },
+  };
+  clip.nested_timeline_id = id;
+  delete clip.media_path;
+  clip.name = `${clip.name} (nested)`;
+  return next;
+}
+
+/** Expands a compound clip back into its inner clips on the same track. */
+export function flattenNestedClip(
+  project: Project,
+  trackId: number,
+  clipId: number,
+): Project | null {
+  const next = clone(project);
+  const found = findClip(next, trackId, clipId);
+  if (!found) return null;
+  const [track, clip] = found;
+  const timeline = clip.nested_timeline_id ? next.nested_timelines?.[clip.nested_timeline_id] : undefined;
+  if (!timeline) return null;
+  const expanded: Clip[] = [];
+  for (const innerTrack of timeline.tracks) {
+    if (innerTrack.kind !== track.kind) continue;
+    for (const inner of innerTrack.clips) {
+      expanded.push({
+        ...(JSON.parse(JSON.stringify(inner)) as Clip),
+        id: nextClipId(next),
+        start: clip.start + inner.start,
+      });
+    }
+  }
+  if (expanded.length === 0) return null;
+  track.clips = [...track.clips.filter((c) => c.id !== clipId), ...expanded].sort(
+    (a, b) => a.start - b.start,
+  );
+  const rest = { ...(next.nested_timelines ?? {}) };
+  delete rest[clip.nested_timeline_id!];
+  next.nested_timelines = rest;
+  return next;
+}
+
+/** First playable media path inside a (possibly nested) clip, for preview. */
+export function nestedFirstMediaPath(project: Project, clip: Clip, depth = 0): string | undefined {
+  if (depth > 4) return undefined;
+  if (typeof clip.media_path === "string" && clip.media_path) return clip.media_path;
+  const timeline = clip.nested_timeline_id ? project.nested_timelines?.[clip.nested_timeline_id] : undefined;
+  if (!timeline) return undefined;
+  for (const track of timeline.tracks) {
+    for (const inner of track.clips) {
+      const found = nestedFirstMediaPath(project, inner, depth + 1);
+      if (found) return found;
+    }
+  }
+  return undefined;
 }
 
 /** Local undo/redo stack over project snapshots. */

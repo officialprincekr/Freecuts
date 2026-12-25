@@ -409,6 +409,28 @@ class Exporter(private val context: Context) {
             onProgress((timelineFrame + 1).toFloat() / total)
         }
 
+        /** Recursively expands compound (nested) clips into playable clips. */
+        fun expandClips(clips: List<NleClip>, depth: Int = 0): List<NleClip> {
+            if (depth > 4) return clips
+            return clips.flatMap { clip ->
+                val innerTracks = clip.nestedId?.let { project.nestedTimelines[it] }
+                if (innerTracks == null) {
+                    listOf(clip)
+                } else {
+                    val shifted = innerTracks.flatMap { track ->
+                        track.clips.map { inner ->
+                            inner.copy(
+                                start = clip.start + inner.start,
+                                sourceIn = inner.sourceIn,
+                                volume = inner.volume * clip.volume,
+                            )
+                        }
+                    }
+                    expandClips(shifted, depth + 1)
+                }
+            }
+        }
+
         // ---------- Decode + encode audio for a clip (gain + fades) ----------
         /** First pass for loudness normalize: peak sample magnitude (0..1). */
         fun measurePeak(uri: Uri, clip: NleClip): Float {
@@ -599,10 +621,11 @@ class Exporter(private val context: Context) {
         }
 
         try {
-            val clips = project.tracks
-                .filter { it.kind == TrackKind.Main }
-                .flatMap { it.clips }
-                .sortedBy { it.start }
+            val clips = expandClips(
+                project.tracks
+                    .filter { it.kind == TrackKind.Main }
+                    .flatMap { it.clips },
+            ).sortedBy { it.start }
             var cursor = 0
             var firstPtsUs = -1L
             for (clip in clips) {
@@ -656,9 +679,11 @@ class Exporter(private val context: Context) {
             }
             // Audio from every unmuted clip (including Audio / Overlay tracks),
             // with per-clip gain and fade envelopes from the Audio Editor.
-            val audioClips = project.tracks
-                .filter { !it.muted && it.kind != TrackKind.Text && it.kind != TrackKind.Adjust }
-                .flatMap { it.clips }
+            val audioClips = expandClips(
+                project.tracks
+                    .filter { !it.muted && it.kind != TrackKind.Text && it.kind != TrackKind.Adjust }
+                    .flatMap { it.clips },
+            )
                 .filter { it.mediaPath != null && it.start < total }
                 .sortedBy { it.start }
             for (clip in audioClips) {

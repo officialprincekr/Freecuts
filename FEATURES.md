@@ -24,12 +24,12 @@ Status: ✅ done · 🔨 in progress · ⬜ backlog.
 - ✅ Tone curve (power curve -1..1) — Android shader; Desktop field (preview approx via lift/gain)
 - ✅ JKL shuttle + frame-step (←/→, Shift=10) — Desktop keyboard; Android playhead speed cycle 0.5x/1x/2x/4x
 - ✅ Silence removal — Desktop WebAudio RMS scan + split/ripple apply; Android `SilenceScan` PCM scan + `removeRanges` apply (Audio dialog button)
-- ⬜ Scene cut detection — Desktop canvas frame-diff; Android extractor thumbnails diff
+- ✅ Scene cut detection — Desktop canvas frame-diff (clip menu); Android MediaMetadataRetriever sampling (Scenes button), splits applied
 - ✅ Export platform presets (YouTube 1080p, Shorts/Reels, Square, Web 720p) — both export dialogs
 - ✅ Audio fade curve shapes (linear / equal-power / smooth) — Android exporter shaping; Desktop clip field + Audio sheet
 - ✅ Text size + colour per text clip (Android exporter bitmap + preview; Desktop rich text already rich)
 - ✅ Autosave indicator (Saved HH:mm:ss) — both. Desktop hub rename/duplicate already existed
-- ⬜ Nested/compound clips (clip containing a sub-timeline) — big, last
+- ✅ Nested/compound clips — both (Nest/Flatten in clip menu/toolbar, sub-timelines in project JSON; Android exporter expands recursively, Desktop preview resolves inner media)
 
 ## Explicitly skipped (need models/APIs)
 

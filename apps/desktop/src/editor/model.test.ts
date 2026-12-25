@@ -4,8 +4,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  createNestedClip,
   EditHistory,
+  flattenNestedClip,
   addMarker,
+  nestedFirstMediaPath,
   removeMarker,
   addKeyframe,
   applyClipTemplate,
@@ -245,6 +248,39 @@ describe("keyframes and templates", () => {
     assert.equal(target.brightness, 0.2);
     assert.equal(target.volume, 0.5);
     assert.equal(target.stabilize, true);
+  });
+});
+
+describe("nested (compound) clips", () => {
+  it("createNestedClip wraps the clip into a sub-timeline", () => {
+    const next = createNestedClip(baseProject(), 1, 10)!;
+    const clip = next.timeline.tracks[0].clips.find((c) => c.id === 10)!;
+    assert.ok(clip.nested_timeline_id);
+    assert.equal(clip.media_path, undefined);
+    const inner = next.nested_timelines![clip.nested_timeline_id!];
+    assert.equal(inner.tracks.length, 1);
+    assert.equal(inner.tracks[0].clips.length, 1);
+    assert.equal(inner.tracks[0].clips[0].start, 0);
+    assert.equal(inner.tracks[0].clips[0].media_path, "/media/a.mp4");
+    // Double-nesting is rejected.
+    assert.equal(createNestedClip(next, 1, 10), null);
+  });
+
+  it("nestedFirstMediaPath resolves media through nesting", () => {
+    const next = createNestedClip(baseProject(), 1, 10)!;
+    const clip = next.timeline.tracks[0].clips.find((c) => c.id === 10)!;
+    assert.equal(nestedFirstMediaPath(next, clip), "/media/a.mp4");
+  });
+
+  it("flattenNestedClip expands back to a playable clip", () => {
+    const nested = createNestedClip(baseProject(), 1, 10)!;
+    const flat = flattenNestedClip(nested, 1, 10)!;
+    const clips = flat.timeline.tracks[0].clips;
+    assert.equal(clips.length, 2); // inner clip replaces the nested wrapper
+    const restored = clips.find((c) => c.media_path === "/media/a.mp4");
+    assert.ok(restored);
+    assert.equal(restored!.start, 0);
+    assert.equal(flat.nested_timelines?.[Object.keys(nested.nested_timelines ?? {})[0]] ?? undefined, undefined);
   });
 });
 

@@ -3,6 +3,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
 import { mediaKind, pickFile, pickTextFile } from "../importMedia";
 import { ClipPill, type DragMode } from "./ClipPill";
+import { detectSceneCuts } from "./sceneDetect";
 import { SheetHeader as SharedSheetHeader, loadClipTemplates, saveClipTemplates, type Selection } from "./sheets/shared";
 import { AspectSheet } from "./sheets/AspectSheet";
 import { SpeedSheet } from "./sheets/SpeedSheet";
@@ -18,6 +19,9 @@ import { toast } from "../toast";
 import {
   EditHistory,
   addKeyframe,
+  createNestedClip,
+  flattenNestedClip,
+  nestedFirstMediaPath,
   addMarker,
   removeMarker,
   addCaptionClips,
@@ -468,7 +472,11 @@ export function EditorScreen({
   const clipAtPlayhead = project.timeline.tracks
     .flatMap((t) => t.clips)
     .find((c) => c.media_path && playhead >= c.start && playhead < c.start + c.duration);
-  const mediaPath = ((selected?.media_path ?? clipAtPlayhead?.media_path) as string | undefined) ?? null;
+  const mediaClipForPath = selected ?? clipAtPlayhead;
+  const mediaPath =
+    (mediaClipForPath ? nestedFirstMediaPath(project, mediaClipForPath) : undefined) ??
+    ((selected?.media_path ?? clipAtPlayhead?.media_path) as string | undefined) ??
+    null;
   const mediaSrc = mediaPath ? assetSrc(mediaPath) : null;
   const previewClip = selected ?? clipAtPlayhead;
   const previewFilter = (() => {
@@ -2080,6 +2088,67 @@ export function EditorScreen({
                   }}
                 >
                   <Icon name="duplicate" /> Duplicate
+                </button>
+                <button
+                  className="menu-item"
+                  disabled={!!clip.nested_timeline_id}
+                  onClick={() => {
+                    apply((p) => createNestedClip(p, track.id, clip.id));
+                    close();
+                  }}
+                >
+                  <Icon name="plus" /> Nest clip (compound)
+                </button>
+                {clip.nested_timeline_id && (
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      apply((p) => flattenNestedClip(p, track.id, clip.id));
+                      close();
+                    }}
+                  >
+                    <Icon name="split" /> Flatten nested
+                  </button>
+                )}
+                <button
+                  className="menu-item"
+                  disabled={!clip.media_path}
+                  onClick={async () => {
+                    const media = clip.media_path;
+                    const clipTrackId = track.id;
+                    const clipStart = clip.start;
+                    const clipEnd = clip.start + clip.duration;
+                    close();
+                    if (!media) return;
+                    toast("Detecting scenes…");
+                    try {
+                      const cuts = await detectSceneCuts(assetSrc(String(media)), fps);
+                      const inClip = cuts
+                        .filter((f) => f > clipStart && f < clipEnd)
+                        .sort((a, b) => b - a);
+                      if (inClip.length === 0) {
+                        toast("No scene cuts found");
+                        return;
+                      }
+                      apply((p) => {
+                        let next = p;
+                        for (const f of inClip) {
+                          const t = next.timeline.tracks.find((tr) => tr.id === clipTrackId);
+                          const c = t?.clips.find((cc) => f > cc.start && f < cc.start + cc.duration);
+                          if (c) {
+                            const split = splitClip(next, clipTrackId, c.id, f);
+                            if (split) next = split;
+                          }
+                        }
+                        return next;
+                      });
+                      toast(`${inClip.length} scene cut${inClip.length === 1 ? "" : "s"} applied`);
+                    } catch {
+                      toast("Scene detection failed");
+                    }
+                  }}
+                >
+                  <Icon name="split" /> Detect scene cuts
                 </button>
                 <button
                   className="menu-item"
