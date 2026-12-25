@@ -1245,6 +1245,46 @@ export function flattenNestedClip(
   return next;
 }
 
+/**
+ * Export-path flattening: recursively replaces compound clips with their
+ * inner clips (offset to the wrapper's start, fresh ids), so renderers that
+ * don't understand nesting still produce the inner content. Volume of the
+ * wrapper multiplies through, mirroring the Android exporter.
+ */
+export function expandNestedClips(project: Project): Project {
+  const next = clone(project);
+  const source = project.nested_timelines ?? {};
+  let maxId = 0;
+  const collectIds = (p: Project, d: number) => {
+    for (const t of p.timeline.tracks) for (const c of t.clips) maxId = Math.max(maxId, c.id);
+    if (d <= 0) return;
+    for (const tl of Object.values(p.nested_timelines ?? {})) {
+      for (const t of tl.tracks) for (const c of t.clips) maxId = Math.max(maxId, c.id);
+    }
+  };
+  collectIds(next, 1);
+  const freshId = () => ++maxId;
+  const expand = (clips: Clip[], depth: number): Clip[] =>
+    clips.flatMap((clip) => {
+      const tl =
+        depth < 4 && clip.nested_timeline_id ? source[clip.nested_timeline_id] : undefined;
+      if (!tl) return [clip];
+      const inner = tl.tracks.flatMap((t) => t.clips);
+      const shifted = inner.map((c) => ({
+        ...JSON.parse(JSON.stringify(c)),
+        id: freshId(),
+        start: clip.start + c.start,
+        volume: (c.volume ?? 1) * (clip.volume ?? 1),
+      }));
+      return expand(shifted, depth + 1);
+    });
+  for (const track of next.timeline.tracks) {
+    track.clips = expand(track.clips, 0).sort((a, b) => a.start - b.start);
+  }
+  next.nested_timelines = {};
+  return next;
+}
+
 /** First playable media path inside a (possibly nested) clip, for preview. */
 export function nestedFirstMediaPath(project: Project, clip: Clip, depth = 0): string | undefined {
   if (depth > 4) return undefined;

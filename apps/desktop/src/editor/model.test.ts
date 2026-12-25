@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   createNestedClip,
   EditHistory,
+  expandNestedClips,
   flattenNestedClip,
   addMarker,
   nestedFirstMediaPath,
@@ -281,6 +282,56 @@ describe("nested (compound) clips", () => {
     assert.ok(restored);
     assert.equal(restored!.start, 0);
     assert.equal(flat.nested_timelines?.[Object.keys(nested.nested_timelines ?? {})[0]] ?? undefined, undefined);
+  });
+});
+
+describe("expandNestedClips (export flattening)", () => {
+  it("replaces a nested clip with its inner clips at the wrapper offset", () => {
+    const nested = createNestedClip(baseProject(), 1, 10)!;
+    const expanded = expandNestedClips(nested);
+    const clips = expanded.timeline.tracks[0].clips;
+    const inner = clips.find((c) => c.media_path === "/media/a.mp4")!;
+    assert.ok(inner);
+    assert.equal(inner.start, 0); // wrapper was at frame 0
+    assert.notEqual(inner.id, 10);
+    assert.equal(clips.some((c) => c.nested_timeline_id), false);
+    assert.deepEqual(expanded.nested_timelines, {});
+  });
+
+  it("offsets inner clips by a moved wrapper and merges volume", () => {
+    let p = createNestedClip(baseProject(), 1, 11)!; // B at frame 90
+    p = setVolume(p, 1, 11, 0.5)!;
+    const expanded = expandNestedClips(p);
+    const inner = expanded.timeline.tracks[0].clips.find((c) => c.media_path === "/media/b.mp4")!;
+    assert.equal(inner.start, 90);
+    assert.equal(inner.volume, 0.5);
+  });
+
+  it("expands recursively nested clips and keeps ids unique", () => {
+    const p = createNestedClip(baseProject(), 1, 10)!;
+    // Manually nest the inner clip inside its own timeline (recursive case):
+    const outer = p.timeline.tracks[0].clips.find((c) => c.id === 10)!;
+    const tlId = outer.nested_timeline_id!;
+    const innerTl = p.nested_timelines![tlId];
+    const innerClip = innerTl.tracks[0].clips[0];
+    const deeper: Clip = { ...innerClip, media_path: undefined, nested_timeline_id: "nested_deep" };
+    p.nested_timelines![tlId] = {
+      fps: innerTl.fps,
+      tracks: [{ ...innerTl.tracks[0], clips: [deeper] }],
+    };
+    p.nested_timelines!["nested_deep"] = {
+      fps: innerTl.fps,
+      tracks: [{ ...innerTl.tracks[0], clips: [{ ...innerClip, id: 999 }] }],
+    };
+    const expanded = expandNestedClips(p);
+    const ids = expanded.timeline.tracks[0].clips.map((c) => c.id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.ok(expanded.timeline.tracks[0].clips.some((c) => c.media_path === "/media/a.mp4"));
+  });
+
+  it("leaves plain projects untouched", () => {
+    const expanded = expandNestedClips(baseProject());
+    assert.deepEqual(expanded.timeline.tracks[0].clips.map((c) => c.id), [10, 11]);
   });
 });
 
