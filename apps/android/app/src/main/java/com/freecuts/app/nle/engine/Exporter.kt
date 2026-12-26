@@ -729,9 +729,19 @@ class Exporter(private val context: Context) {
      * Returns null when the clip has no ramp (constant speed path).
      */
     private fun rampSourceMap(clip: NleClip): IntArray? {
-        // Import here to keep the helper next to the decode loop that uses it.
+        if (clip.duration <= 0) return null
+        // Freeze: hold one source frame for the whole clip (duplicates redraw it).
+        clip.freezeFrame?.let { frozen ->
+            val rel = (frozen - clip.sourceIn).coerceAtLeast(0)
+            return IntArray(clip.duration) { rel }
+        }
+        // Constant speed (no ramp): source advances speedMilli/1000 per output frame.
         val points = clip.speedRamp
-        if (points.isEmpty() || clip.duration <= 0) return null
+        if (points.isEmpty()) {
+            if (clip.speedMilli == 1000) return null
+            val ratio = clip.speedMilli.coerceAtLeast(1) / 1000.0
+            return IntArray(clip.duration) { o -> (o * ratio).toInt() }
+        }
         val sorted = points.sortedBy { it.frame }
         fun speedAt(frame: Int): Double {
             val first = sorted.first()
