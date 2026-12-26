@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub struct AudioFades {
     pub fade_in: Frame,
     pub fade_out: Frame,
+    pub fade_curve: i32, // 0=linear, 1=equal-power, 2=smooth
 }
 
 /// Parametric EQ band (#64).

@@ -376,6 +376,30 @@ describe("prepareForRender (core schema mapping)", () => {
     assert.equal(clip.color_grade.white_balance.temperature_k, 7500);
     assert.equal(clip.color_grade.curves.luma.length, 9);
   });
+
+  it("maps fade curve shape to audio_strip.fades.fade_curve", () => {
+    const withCurve = (shape: string) => {
+      const base = baseProject();
+      return {
+        ...base,
+        timeline: {
+          ...base.timeline,
+          tracks: base.timeline.tracks.map((t) => ({
+            ...t,
+            clips: t.clips.map((c) => (c.id === 10 ? { ...c, fade_in_frames: 24, fade_curve: shape } : c)),
+          })),
+        },
+      };
+    };
+    const equal = prepareForRender(withCurve("equal")).timeline.tracks[0].clips[0] as any;
+    assert.equal(equal.audio_strip.fades.fade_curve, 1);
+    assert.equal(equal.audio_strip.fades.fade_in, 24);
+    assert.equal(equal.fade_curve, undefined);
+    const smooth = prepareForRender(withCurve("smooth")).timeline.tracks[0].clips[0] as any;
+    assert.equal(smooth.audio_strip.fades.fade_curve, 2);
+    const linear = prepareForRender(withCurve("linear")).timeline.tracks[0].clips[0] as any;
+    assert.equal(linear.audio_strip.fades.fade_curve, 0);
+  });
 });
 
 describe("EditHistory", () => {

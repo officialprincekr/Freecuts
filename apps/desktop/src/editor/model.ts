@@ -1386,11 +1386,21 @@ export function prepareForRender(project: Project): Project {
       }
       const fadeIn = num(clip.fade_in_frames);
       const fadeOut = num(clip.fade_out_frames);
-      if (fadeIn !== undefined || fadeOut !== undefined) {
+      // Fade curve shape: editor string -> core int (0=linear, 1=equal-power,
+      // 2=smooth), matching Android's shapeFade(). The Rust renderer maps it
+      // to the ffmpeg afade `curve=` option (tri/qsin/desi).
+      const fadeCurveValue =
+        clip.fade_curve === "equal" ? 1 : clip.fade_curve === "smooth" ? 2 : clip.fade_curve === "linear" ? 0 : undefined;
+      if (fadeIn !== undefined || fadeOut !== undefined || fadeCurveValue !== undefined) {
         const fades = ((strip.fades ?? {}) as Record<string, unknown>) ?? {};
         strip.fades = {
           fade_in: fadeIn ?? (typeof fades.fade_in === "number" ? fades.fade_in : 0),
           fade_out: fadeOut ?? (typeof fades.fade_out === "number" ? fades.fade_out : 0),
+          fade_curve:
+            fadeCurveValue ??
+            (typeof fades.fade_curve === "number" && Number.isFinite(fades.fade_curve as number)
+              ? (fades.fade_curve as number)
+              : 0),
         };
         stripTouched = true;
       }
@@ -1432,7 +1442,8 @@ export function prepareForRender(project: Project): Project {
         clip.rich_text = { content: clip.text } as Clip["rich_text"];
       }
 
-      // Editor-only keys are consumed by the mapping above.
+      // Editor-only keys are consumed by the mapping above (fade_curve is
+      // consumed into audio_strip.fades.fade_curve).
       for (const key of [
         "brightness", "vibrance", "temperature", "lift", "gammaWheel", "gamma",
         "gainWheel", "gain_wheel", "tone_curve", "volume", "fade_in_frames",

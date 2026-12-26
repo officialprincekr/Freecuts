@@ -357,6 +357,8 @@ struct Span {
     crop: Option<freecuts_core::compositing::Crop>,
     /// One-tap visual effects.
     effects: Vec<freecuts_core::compositing::ClipEffect>,
+    /// Fade curve shape: 0=linear, 1=equal-power, 2=smooth.
+    fade_curve: i32,
 }
 
 struct Segment {
@@ -385,6 +387,8 @@ struct Segment {
     crop: Option<freecuts_core::compositing::Crop>,
     /// One-tap visual effects.
     effects: Vec<freecuts_core::compositing::ClipEffect>,
+    /// Fade curve shape: 0=linear, 1=equal-power, 2=smooth.
+    fade_curve: i32,
 }
 
 /// What an imported file is, decided by extension for input wiring.
@@ -477,6 +481,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                     speed_milli: clip.speed_milli,
                     clip_id: Some(clip.id.0),
                     media_path: clip.media_path.clone(),
+                    fade_curve: clip.audio_strip.fades.fade_curve,
                     source_in: clip.source_in.as_i64(),
                     reversed: clip.reversed,
                     freeze_frame: clip.freeze_frame.map(|f| f.as_i64()),
@@ -534,6 +539,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 opacity_keys: s.opacity_keys.clone(),
                 crop: s.crop,
                 effects: s.effects.clone(),
+                fade_curve: s.fade_curve,
             },
             None => Segment {
                 start: a,
@@ -554,6 +560,7 @@ fn segments(timeline: &Timeline, base_only: bool) -> Result<Vec<Segment>, Render
                 opacity_keys: None,
                 crop: None,
                 effects: Vec::new(),
+                fade_curve: 0,
             },
         };
         // Merge neighbours only within one clip, or gap-to-gap: merging two
@@ -603,6 +610,8 @@ struct AudioLayer {
     /// Clip fade lengths in timeline frames (0 = no fade).
     fade_in: i64,
     fade_out: i64,
+    /// Fade curve shape: 0=linear, 1=equal-power, 2=smooth.
+    fade_curve: i32,
     /// Timeline span of the owning clip (fade positions are relative to it).
     clip_start: i64,
     clip_end: i64,
@@ -646,6 +655,7 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
         gain_db: f32,
         fade_in: i64,
         fade_out: i64,
+        fade_curve: i32,
         eq: Vec<freecuts_core::audio::EqBand>,
     }
     let mut spans: Vec<ASpan> = Vec::new();
@@ -690,6 +700,7 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
                 gain_db: clip.audio_strip.gain_db,
                 fade_in: clip.audio_strip.fades.fade_in.as_i64(),
                 fade_out: clip.audio_strip.fades.fade_out.as_i64(),
+                fade_curve: clip.audio_strip.fades.fade_curve,
                 eq: clip.audio_strip.eq.clone(),
             });
         }
@@ -726,6 +737,7 @@ fn audio_segments(timeline: &Timeline) -> Vec<AudioSeg> {
                     gain_db: s.gain_db,
                     fade_in: s.fade_in,
                     fade_out: s.fade_out,
+                    fade_curve: s.fade_curve,
                     clip_start: s.clip_start,
                     clip_end: s.end.as_i64(),
                     eq: s.eq.clone(),
@@ -843,14 +855,25 @@ fn audio_graph(
             }
             let fps_f = fps_v.max(1.0);
             let len = seg.frames as f64;
+            // ffmpeg afade: `d=` is the fade DURATION; the curve shape is the
+            // separate `curve=` option. Map the clip's fade_curve onto it so
+            // Linear/Equal-power/Smooth match the Android exporter:
+            // linear=tri (ffmpeg default, omitted), equal=qsin (sin curve,
+            // mirrors Android's sin(t*pi/2)), smooth=desi (S-sigmoid).
+            let curve_opt = match layer.fade_curve {
+                1 => ":curve=qsin",
+                2 => ":curve=desi",
+                _ => "",
+            };
             if layer.fade_in > 0 {
                 let lo = (layer.clip_start - seg.start).max(0) as f64;
                 let hi = ((layer.clip_start + layer.fade_in - seg.start) as f64).min(len);
                 if hi > lo {
                     strip.push_str(&format!(
-                        ",afade=t=in:st={:.4}:d={:.4}",
+                        ",afade=t=in:st={:.4}:d={:.4}{}",
                         lo / fps_f,
-                        (hi - lo) / fps_f
+                        (hi - lo) / fps_f,
+                        curve_opt
                     ));
                 }
             }
@@ -859,9 +882,10 @@ fn audio_graph(
                 let hi = ((layer.clip_end - seg.start) as f64).min(len);
                 if hi > lo {
                     strip.push_str(&format!(
-                        ",afade=t=out:st={:.4}:d={:.4}",
+                        ",afade=t=out:st={:.4}:d={:.4}{}",
                         lo / fps_f,
-                        (hi - lo) / fps_f
+                        (hi - lo) / fps_f,
+                        curve_opt
                     ));
                 }
             }
@@ -1561,6 +1585,7 @@ fn overlay_clip_chain(
                 opacity_keys: None,
                 crop: None,
                 effects: Vec::new(),
+                fade_curve: clip.audio_strip.fades.fade_curve,
             };
             let src = source_expr(&tmp, fps, width, height, font);
             format!(
@@ -2291,6 +2316,7 @@ pub fn render_timeline_range(
                 opacity_keys: s.opacity_keys.clone(),
                 crop: s.crop,
                 effects: s.effects.clone(),
+                fade_curve: s.fade_curve,
             })
         })
         .collect();
