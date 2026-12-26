@@ -85,6 +85,9 @@ void main() {
         vec3 despill = c;
         despill.g = min(c.g, (c.r + c.b) * 0.5 + 0.05);
         c = mix(despill, c, alpha);
+        // Opaque surfaces (encoder/preview) ignore alpha: keyed-out pixels
+        // must go black there. Overlay blending multiplies by alpha anyway.
+        c = mix(vec3(0.0), c, step(0.5, alpha));
     }
     fragColor = vec4(clamp(c, 0.0, 1.0), alpha);
 }

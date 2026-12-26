@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   createNestedClip,
   EditHistory,
+  prepareForRender,
   expandNestedClips,
   flattenNestedClip,
   addMarker,
@@ -332,6 +333,48 @@ describe("expandNestedClips (export flattening)", () => {
   it("leaves plain projects untouched", () => {
     const expanded = expandNestedClips(baseProject());
     assert.deepEqual(expanded.timeline.tracks[0].clips.map((c) => c.id), [10, 11]);
+  });
+});
+
+describe("prepareForRender (core schema mapping)", () => {
+  it("maps brightness/volume/ducking/stabilize onto core fields", () => {
+    let p = baseProject();
+    p = setBrightness(p, 1, 10, 0.2)!;
+    p = setVolume(p, 1, 10, 0.5)!;
+    p = setStabilize(p, 1, 10, true)!;
+    p = setDucking(p, 1, 10, true, 0.5)!;
+    const out = prepareForRender(p);
+    const clip = out.timeline.tracks[0].clips[0] as any;
+    assert.equal(clip.color_grade.wheels.lift[0], 0.2);
+    assert.ok(Math.abs(clip.audio_strip.gain_db - -6.02) < 0.05, `gain_db=${clip.audio_strip.gain_db}`);
+    assert.equal(clip.audio_strip.ducking.enabled, true);
+    assert.ok(Math.abs(clip.audio_strip.ducking.duck_db - -6.0) < 0.15);
+    assert.equal(clip.stabilization.mode, "Balanced");
+    // Editor-only keys consumed:
+    assert.equal(clip.brightness, undefined);
+    assert.equal(clip.volume, undefined);
+    assert.equal(clip.stabilize, undefined);
+  });
+
+  it("moves markers into timeline.markers with color field", () => {
+    const p = addMarker(baseProject(), 42, "Intro");
+    const out = prepareForRender(p);
+    const markers = (out.timeline as any).markers;
+    assert.deepEqual(markers, [{ frame: 42, label: "Intro", color: null }]);
+    assert.equal((out as any).markers, undefined);
+  });
+
+  it("maps saturation/vibrance/temperature/tone curve", () => {
+    let p = baseProject();
+    p = setSaturation(p, 1, 10, 1.5)!;
+    p = setVibrance(p, 1, 10, 0.4)!;
+    p = setTemperature(p, 1, 10, 0.5)!;
+    p = { ...p, timeline: { ...p.timeline, tracks: p.timeline.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === 10 ? { ...c, tone_curve: 0.5 } : c)) })) } };
+    const out = prepareForRender(p);
+    const clip = out.timeline.tracks[0].clips[0] as any;
+    assert.ok(Math.abs(clip.color_grade.hsl.saturation - 0.7) < 1e-9);
+    assert.equal(clip.color_grade.white_balance.temperature_k, 7500);
+    assert.equal(clip.color_grade.curves.luma.length, 9);
   });
 });
 

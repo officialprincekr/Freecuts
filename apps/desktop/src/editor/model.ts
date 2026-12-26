@@ -1285,6 +1285,166 @@ export function expandNestedClips(project: Project): Project {
   return next;
 }
 
+/**
+ * Export preparation: expands nested clips, then maps the editor's
+ * top-level clip fields (brightness/volume/ducking/...) onto the core
+ * schema (color_grade wheels+hsl+white balance, audio_strip, stabilization)
+ * so the Rust renderer actually applies them. Mapped editor-only keys are
+ * removed from the prepared copy.
+ */
+export function prepareForRender(project: Project): Project {
+  const next = expandNestedClips(project);
+  const rec = next as unknown as Record<string, unknown>;
+
+  // Markers live on the timeline in the core schema.
+  const topMarkers = (rec.markers ?? []) as Marker[];
+  (next.timeline as unknown as Record<string, unknown>).markers = topMarkers.map((mk) => ({
+    frame: mk.frame,
+    label: mk.label,
+    color: null,
+  }));
+  delete rec.markers;
+
+  for (const track of next.timeline.tracks) {
+    for (const clip of track.clips) {
+      const c = clip as unknown as Record<string, unknown>;
+      const num = (v: unknown): number | undefined =>
+        typeof v === "number" && Number.isFinite(v) ? v : undefined;
+
+      // ---- color_grade mapping ----
+      const grade = ((clip.color_grade ?? {}) as Record<string, unknown>) ?? {};
+      const wheels = ((grade.wheels ?? {}) as Record<string, unknown>) ?? {};
+      const liftArr = Array.isArray(wheels.lift) ? [...(wheels.lift as number[])] : [0, 0, 0, 0];
+      const gammaArr = Array.isArray(wheels.gamma) ? [...(wheels.gamma as number[])] : [1, 1, 1, 1];
+      const gainArr = Array.isArray(wheels.gain) ? [...(wheels.gain as number[])] : [1, 1, 1, 1];
+      let wheelsTouched = false;
+      const brightness = num(clip.brightness);
+      const lift = num(clip.lift);
+      if (brightness !== undefined || lift !== undefined) {
+        const add = (brightness ?? 0) + (lift ?? 0) * 0.22;
+        for (let i = 0; i < 4; i++) liftArr[i] = (liftArr[i] ?? 0) + add;
+        wheelsTouched = true;
+      }
+      const gammaWheel = num(clip.gammaWheel);
+      const gammaTop = num(clip.gamma);
+      const gammaVal = gammaWheel ?? gammaTop;
+      if (gammaVal !== undefined) {
+        const g = Math.max(0.05, 1 + gammaVal * 0.5);
+        for (let i = 0; i < 4; i++) gammaArr[i] = g;
+        wheelsTouched = true;
+      }
+      const contrast = num(clip.contrast);
+      const gainWheel = num(clip.gainWheel) ?? num(clip.gain_wheel);
+      if (contrast !== undefined || gainWheel !== undefined) {
+        const base = contrast ?? gainArr[0] ?? 1;
+        const v = base * (1 + (gainWheel ?? 0) * 0.25);
+        for (let i = 0; i < 4; i++) gainArr[i] = v;
+        wheelsTouched = true;
+      }
+      if (wheelsTouched) grade.wheels = { lift: liftArr, gamma: gammaArr, gain: gainArr };
+
+      const saturation = num(clip.saturation);
+      const vibrance = num(clip.vibrance);
+      if (saturation !== undefined || vibrance !== undefined) {
+        const hsl = ((grade.hsl ?? {}) as Record<string, unknown>) ?? {};
+        let s = typeof hsl.saturation === "number" ? hsl.saturation : 0;
+        if (saturation !== undefined) s = saturation - 1;
+        if (vibrance !== undefined) s += vibrance * 0.5;
+        grade.hsl = { ...hsl, saturation: s };
+      }
+
+      const temperature = num(clip.temperature);
+      if (temperature !== undefined) {
+        const wb = ((grade.white_balance ?? {}) as Record<string, unknown>) ?? {};
+        grade.white_balance = {
+          ...wb,
+          temperature_k: Math.min(12000, Math.max(1000, Math.round(6500 + temperature * 2000))),
+        };
+      }
+
+      const toneCurve = num(clip.tone_curve);
+      if (toneCurve !== undefined) {
+        const curves = ((grade.curves ?? {}) as Record<string, unknown>) ?? {};
+        const exponent = 1 - Math.min(1, Math.max(-1, toneCurve)) * 0.6;
+        const points: [number, number][] = [];
+        for (let i = 0; i <= 8; i++) {
+          const x = i / 8;
+          points.push([x, Math.pow(x, exponent)]);
+        }
+        grade.curves = { ...curves, luma: points };
+      }
+      if (Object.keys(grade).length > 0) clip.color_grade = grade as Clip["color_grade"];
+
+      // ---- audio_strip mapping ----
+      const strip = ((clip.audio_strip ?? {}) as Record<string, unknown>) ?? {};
+      let stripTouched = false;
+      const volume = num(clip.volume);
+      if (volume !== undefined) {
+        const existing = typeof strip.gain_db === "number" ? strip.gain_db : 0;
+        strip.gain_db = volume <= 0 ? -60 : existing + Math.round(20 * Math.log10(volume) * 100) / 100;
+        stripTouched = true;
+      }
+      const fadeIn = num(clip.fade_in_frames);
+      const fadeOut = num(clip.fade_out_frames);
+      if (fadeIn !== undefined || fadeOut !== undefined) {
+        const fades = ((strip.fades ?? {}) as Record<string, unknown>) ?? {};
+        strip.fades = {
+          fade_in: fadeIn ?? (typeof fades.fade_in === "number" ? fades.fade_in : 0),
+          fade_out: fadeOut ?? (typeof fades.fade_out === "number" ? fades.fade_out : 0),
+        };
+        stripTouched = true;
+      }
+      if (clip.ducking !== undefined) {
+        const depth = num(clip.duck_depth) ?? 0.35;
+        strip.ducking = {
+          enabled: clip.ducking === true,
+          duck_db: Math.round(20 * Math.log10(Math.max(0.001, depth)) * 10) / 10,
+          attack_ms: 20,
+          release_ms: 250,
+        };
+        stripTouched = true;
+      }
+      if (strip.normalize_loudness !== undefined) {
+        strip.loudness = strip.normalize_loudness === false ? null : "StreamingMinus14Lufs";
+        delete strip.normalize_loudness;
+        stripTouched = true;
+      }
+      if (stripTouched) clip.audio_strip = strip as Clip["audio_strip"];
+
+      // ---- stabilization / rotation / text ----
+      if (clip.stabilize !== undefined) {
+        clip.stabilization = {
+          mode: clip.stabilize === true ? "Balanced" : "Disabled",
+          smoothing: 30,
+          shakiness: 5,
+          accuracy: 8,
+          crop: "NoClipping",
+          max_zoom_pct: 10,
+        } as Clip["stabilization"];
+      }
+      const rotation = num(clip.rotation);
+      if (rotation !== undefined) {
+        const composite = ((clip.composite ?? {}) as Record<string, unknown>) ?? {};
+        const transform = ((composite.transform ?? {}) as Record<string, unknown>) ?? {};
+        clip.composite = { ...composite, transform: { ...transform, rotation_deg: rotation } } as Clip["composite"];
+      }
+      if (typeof clip.text === "string" && clip.text && !clip.rich_text) {
+        clip.rich_text = { content: clip.text } as Clip["rich_text"];
+      }
+
+      // Editor-only keys are consumed by the mapping above.
+      for (const key of [
+        "brightness", "vibrance", "temperature", "lift", "gammaWheel", "gamma",
+        "gainWheel", "gain_wheel", "tone_curve", "volume", "fade_in_frames",
+        "fade_out_frames", "fade_curve", "ducking", "duck_depth", "stabilize",
+      ]) {
+        delete c[key];
+      }
+    }
+  }
+  return next;
+}
+
 /** First playable media path inside a (possibly nested) clip, for preview. */
 export function nestedFirstMediaPath(project: Project, clip: Clip, depth = 0): string | undefined {
   if (depth > 4) return undefined;

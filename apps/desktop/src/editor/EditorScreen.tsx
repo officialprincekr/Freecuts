@@ -490,7 +490,13 @@ export function EditorScreen({
     if (temp < 0) return `${base} hue-rotate(${temp * 12}deg)`;
     return base;
   })();
-  const previewTransform = previewClip?.stabilize ? "scale(1.08)" : undefined;
+  const previewTransform = (() => {
+    if (!previewClip) return undefined;
+    const parts: string[] = [];
+    if (previewClip.rotation) parts.push(`rotate(${previewClip.rotation}deg)`);
+    if (previewClip.stabilize) parts.push("scale(1.08)");
+    return parts.length > 0 ? parts.join(" ") : undefined;
+  })();
 
   // Follow the playhead in the preview player.
   useEffect(() => {

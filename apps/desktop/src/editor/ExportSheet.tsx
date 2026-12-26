@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
 import { exportText } from "../exportFile";
 import { toast } from "../toast";
-import { expandNestedClips, fpsOf, type Project } from "./model";
+import { fpsOf, prepareForRender, type Project } from "./model";
 
 const RESOLUTIONS = [480, 720, 1080, 1440, 2160];
 const RATES = [24, 25, 30, 50, 60];
@@ -229,7 +229,7 @@ export function ExportSheet({
     setMsg("Rendering on this device…");
     try {
       const path = await invoke<string>("render_project", {
-        projectJson: JSON.stringify(expandNestedClips(project)),
+        projectJson: JSON.stringify(prepareForRender(project)),
         width,
         height,
         codec: "H264",
